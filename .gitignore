@@ -1,0 +1,16 @@
+# dependencies and local tooling
+node_modules/
+.browsers/
+
+# build output
+dist/
+
+# benchmark and test output
+bench/out/
+test-results/
+
+# local data and OS files
+.sheet/
+.DS_Store
+*.log
+.env

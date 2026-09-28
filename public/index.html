@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sheet</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/api/fonts.css?family=Geist&family=Geist+Mono">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="left" class="panel">
+      <header class="file-header">
+        <button id="file-menu-button" class="file-title" aria-haspopup="menu">
+          <span class="logo" aria-hidden="true"></span>
+          <span id="file-name">Untitled</span>
+        </button>
+        <button id="toggle-ui" class="icon-button" title="Hide panels  ⌘\" aria-label="Hide panels"></button>
+      </header>
+      <div class="segmented" role="tablist">
+        <button role="tab" data-left-tab="design" class="active">Design</button>
+        <button role="tab" data-left-tab="theme">Theme</button>
+      </div>
+      <section id="design-tab" class="left-body">
+        <div class="section-head collapsible" id="pages-head">
+          <button class="disclosure" aria-expanded="true" id="pages-toggle"><span class="chev"></span>Pages</button>
+          <button id="add-page" class="icon-button small" title="Add page" aria-label="Add page"></button>
+        </div>
+        <div id="pages" role="listbox" aria-label="Pages"></div>
+        <div class="rule"></div>
+        <div id="layers" role="tree" aria-label="Layers"></div>
+      </section>
+      <section id="theme-tab" class="left-body" hidden></section>
+      <footer class="left-footer">
+        <button id="shortcuts-button" class="text-link">Shortcuts</button>
+        <span class="dot-sep">•</span>
+        <span id="connection" class="text-muted">Local</span>
+      </footer>
+    </aside>
+
+    <nav id="rail" aria-label="Tools"></nav>
+
+    <main id="canvas" tabindex="-1" aria-label="Canvas">
+      <div id="world"></div>
+      <div id="overlay" aria-hidden="true">
+        <div id="hover-box"></div>
+        <div id="drop-line"></div>
+        <div id="marquee"></div>
+        <div id="selection"></div>
+      </div>
+      <div id="empty" hidden>
+        <p class="empty-title">This page is empty</p>
+        <p class="empty-copy">Press <kbd>F</kbd> to add an artboard, paste HTML, or connect an agent.</p>
+        <div class="empty-actions">
+          <button class="button primary" id="empty-artboard">New artboard</button>
+          <button class="button" id="empty-connect">Connect your agent</button>
+        </div>
+      </div>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <aside id="right" class="panel">
+      <header class="right-header">
+        <div id="presence" aria-live="polite"></div>
+        <div class="right-header-actions">
+          <button id="code-button" class="icon-button" title="Code  ⌘⌥C" aria-label="Show code"></button>
+          <button id="zoom-button" class="zoom-button" aria-haspopup="menu">100%</button>
+          <button id="export-button" class="button">Share</button>
+        </div>
+      </header>
+      <div id="inspector"></div>
+    </aside>
+  </div>
+
+  <div id="menu-layer"></div>
+  <dialog id="dialog"></dialog>
+  <input id="file-input" type="file" accept="image/*" hidden>
+  <script type="module" src="/app/main.mjs"></script>
+</body>
+</html>

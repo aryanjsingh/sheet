@@ -1,0 +1,182 @@
+// Workspace state: files on disk, undo history, live subscribers, and agent activity.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { parseHTML } from 'linkedom';
+import { newFile, clone, mutate, MUTATIONS, locate, walk } from '../core/document.mjs';
+import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
+import { chromiumOklab, uncachedGradientColors } from '../core/gradient.mjs';
+import { createAssets } from './assets.mjs';
+
+const parse = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document.body;
+const HISTORY_LIMIT = 150;
+
+export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317', oklab } = {}) {
+  const filesDir = paths.designs;
+  await fs.mkdir(filesDir, { recursive: true });
+  await fs.mkdir(paths.system, { recursive: true });
+  // Design files are saved as "<name> (<id>).json" so they're recognizable in Finder.
+  const fileNames = new Map(); // id → file name on disk
+  const diskName = file => `${String(file.name || 'Untitled').replace(/[/\\:*?"<>|\x00-\x1f]+/g, '-').replace(/^\.+/, '').trim().slice(0, 80) || 'Untitled'} (${file.id}).json`;
+  const events = new EventEmitter();
+  const files = new Map();
+  const history = new Map();
+  const activity = [];
+  const assets = createAssets(paths.assets, origin);
+  let activeFileId = null;
+  let queue = Promise.resolve();
+
+  for (const name of await fs.readdir(filesDir)) {
+    if (!name.endsWith('.json')) continue;
+    try {
+      const f = migrate(JSON.parse(await fs.readFile(path.join(filesDir, name), 'utf8')));
+      files.set(f.id, f);
+      const wanted = diskName(f);
+      if (name !== wanted && !(await fs.access(path.join(filesDir, wanted)).then(() => true, () => false))) { await fs.rename(path.join(filesDir, name), path.join(filesDir, wanted)); fileNames.set(f.id, wanted); }
+      else fileNames.set(f.id, name);
+    }
+    catch (e) { console.error(`Skipping unreadable file ${name}: ${e.message}`); }
+  }
+  try { activeFileId = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'), 'utf8')).activeFileId; } catch {}
+  if (!files.size) { const f = newFile('Untitled'); files.set(f.id, f); await persist(f); }
+  if (!files.has(activeFileId)) activeFileId = [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0].id;
+
+  // Files saved before schema 2 used shorthand styles; bring them to the stored form.
+  function migrate(file) {
+    // Schema 3: boards store overflow: clip explicitly (the export no longer adds it).
+    if ((file.schema || 1) === 2) { for (const p of file.pages) for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; file.schema = 3; }
+    // Schema 4: pages still on the old default canvas color move to the Studio default.
+    if ((file.schema || 1) === 3) { for (const p of file.pages) if (p.background === '#282828') p.background = '#1B1A19'; file.schema = 4; }
+    if ((file.schema || 1) >= 2) return file;
+    for (const { node } of walk(file)) {
+      const keepHeight = node.styles.height === 'fit-content';
+      try { node.styles = finalizeStyles(normalizeStyles(node.styles)); } catch {}
+      if (keepHeight) node.styles.height = 'fit-content';
+    }
+    for (const p of file.pages) { for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; if (p.background === '#282828') p.background = '#1B1A19'; }
+    file.schema = 4;
+    return file;
+  }
+
+  async function persist(file) {
+    const name = diskName(file), previous = fileNames.get(file.id);
+    const tmp = path.join(filesDir, `.${file.id}.json.tmp`);
+    await fs.writeFile(tmp, JSON.stringify(file));
+    await fs.rename(tmp, path.join(filesDir, name));
+    if (previous && previous !== name) await fs.rm(path.join(filesDir, previous), { force: true });
+    fileNames.set(file.id, name);
+  }
+  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId }));
+
+  function getFile(id) {
+    const file = files.get(id || activeFileId);
+    if (!file) throw Error(`File not found: ${id}. Call list_files to see available files.`);
+    return file;
+  }
+  const historyOf = id => { if (!history.has(id)) history.set(id, { past: [], future: [] }); return history.get(id); };
+
+  // Serialize every write so concurrent agent and UI edits never interleave.
+  const serial = task => { const next = queue.then(task); queue = next.catch(() => {}); return next; };
+
+  function apply(fileId, op, args, { source = 'ui', user } = {}) {
+    return serial(async () => {
+      const file = getFile(fileId);
+      let assetNames = {};
+      if (op === 'write_html') { const x = await assets.externalize(file.id, args.html); args = { ...args, html: x.html }; assetNames = x.names; }
+      if (op === 'import_tree') { const x = await assets.externalize(file.id, JSON.stringify(args.artboards)); args = { ...args, artboards: JSON.parse(x.html) }; assetNames = x.names; }
+      if (oklab) {
+        const keys = uncachedGradientColors(JSON.stringify(args));
+        if (keys.length) for (const [k, v] of Object.entries(await oklab(keys).catch(() => ({})))) chromiumOklab.set(k, v);
+      }
+      const draft = clone(file);
+      const result = mutate(draft, op, args, { parse, assetNames, userId: user?.id, userName: user?.name });
+      draft.revision++;
+      draft.updatedAt = new Date().toISOString();
+      if (source === 'agent') markWorking(draft, op, args, result);
+      const h = historyOf(file.id);
+      h.past.push(file); h.future = [];
+      if (h.past.length > HISTORY_LIMIT) h.past.shift();
+      files.set(file.id, draft);
+      await persist(draft);
+      events.emit('change', { fileId: file.id, op, source });
+      return result;
+    });
+  }
+
+  // Which artboards an agent is working on (shown on the canvas until finish_working_on_nodes).
+  function markWorking(file, op, args, result) {
+    const ids = [args.targetNodeId, args.nodeId, ...(args.nodeIds || []), ...(args.updates || []).flatMap(u => u.nodeIds || [u.nodeId]), ...(args.moves || []).map(m => m.nodeId), result?.id].filter(Boolean);
+    for (const id of ids) {
+      const found = locate(file, id);
+      const board = found?.artboard?.id;
+      if (board && !file.working.includes(board)) file.working.push(board);
+    }
+  }
+
+  function setMeta(fileId, patch) {
+    return serial(async () => {
+      const file = getFile(fileId);
+      Object.assign(file, patch);
+      await persist(file);
+      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true });
+    });
+  }
+
+  function undo(fileId, redo = false) {
+    return serial(async () => {
+      const file = getFile(fileId);
+      const h = historyOf(file.id);
+      const from = redo ? h.future : h.past, to = redo ? h.past : h.future;
+      if (!from.length) throw Error(`Nothing to ${redo ? 'redo' : 'undo'}`);
+      const restored = clone(from.pop());
+      to.push(file);
+      restored.revision = file.revision + 1;
+      restored.selection = file.selection.filter(id => locate(restored, id));
+      restored.activePageId = restored.pages.some(p => p.id === file.activePageId) ? file.activePageId : restored.pages[0].id;
+      files.set(file.id, restored);
+      await persist(restored);
+      events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui' });
+      return { revision: restored.revision };
+    });
+  }
+
+  function createFile(name, cloneFrom) {
+    return serial(async () => {
+      let file;
+      if (cloneFrom) { file = clone(getFile(cloneFrom)); file.id = newFile().id; file.name = name || `${file.name} copy`; file.revision = 0; file.working = []; file.selection = []; }
+      else file = newFile(name || 'Untitled');
+      files.set(file.id, file);
+      await persist(file);
+      events.emit('files', {});
+      return file;
+    });
+  }
+
+  async function deleteFile(id) {
+    return serial(async () => {
+      if (files.size === 1) throw Error('Keep at least one file');
+      files.delete(id); history.delete(id);
+      await fs.rm(path.join(filesDir, fileNames.get(id) || `${id}.json`), { force: true });
+      fileNames.delete(id);
+      if (activeFileId === id) { activeFileId = [...files.keys()][0]; await saveIndex(); }
+      events.emit('files', {});
+    });
+  }
+
+  async function open(id) { getFile(id); activeFileId = id; await saveIndex(); events.emit('files', {}); }
+
+  function log(entry) {
+    activity.unshift({ ...entry, time: new Date().toISOString() });
+    activity.length = Math.min(activity.length, 60);
+    events.emit('activity', entry);
+  }
+
+  return {
+    events, parse, apply, assets, undo, setMeta, createFile, deleteFile, open, log, getFile,
+    get activeFileId() { return activeFileId; },
+    list: () => [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(f => ({ id: f.id, name: f.name, updatedAt: f.updatedAt, createdAt: f.createdAt || f.updatedAt, isOpen: f.id === activeFileId, pageCount: f.pages.length })),
+    activity: () => activity,
+    canUndo: id => ({ undo: !!historyOf(id).past.length, redo: !!historyOf(id).future.length }),
+    isMutation: op => MUTATIONS.has(op),
+  };
+}

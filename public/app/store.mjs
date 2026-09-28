@@ -1,0 +1,76 @@
+// Client state: the open file (kept in sync over SSE), local selection and view, and the API.
+import { locate, walk, pageOf } from '/core/document.mjs';
+
+const listeners = new Set();
+export const store = {
+  token: null, origin: '', root: '',
+  file: null, files: [], history: { undo: false, redo: false }, activity: [],
+  selection: [], tool: 'select', connected: false,
+  views: {}, // pageId → { zoom, x, y }
+};
+
+export const on = fn => (listeners.add(fn), () => listeners.delete(fn));
+export const emit = (reason = 'state') => listeners.forEach(fn => fn(reason));
+
+export async function bootstrap() {
+  const res = await fetch('/api/bootstrap');
+  const data = await res.json();
+  Object.assign(store, { token: data.token, origin: data.origin, root: data.root });
+  apply(data);
+  const params = new URLSearchParams(location.search);
+  if (params.get('file') && params.get('file') !== store.file.id) await ui('open_file', { fileId: params.get('file') }).catch(() => {});
+  connect();
+}
+
+function apply(snapshot) {
+  const prevFile = store.file?.id;
+  store.file = snapshot.file;
+  store.files = snapshot.files;
+  store.history = snapshot.history;
+  store.activity = snapshot.activity;
+  if (prevFile && prevFile !== store.file.id) store.selection = [];
+  store.selection = store.selection.filter(id => locate(store.file, id));
+}
+
+function connect() {
+  const source = new EventSource('/api/events');
+  source.onmessage = e => { apply(JSON.parse(e.data)); store.connected = true; emit('remote'); };
+  source.onopen = () => { store.connected = true; emit('connection'); };
+  source.onerror = () => { store.connected = false; emit('connection'); };
+}
+
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${store.token}` }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || res.statusText);
+  return data;
+}
+
+// Editor operations: mutations, undo, selection, files.
+export async function ui(op, args = {}) {
+  const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
+  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page')) { apply(snapshot); emit('remote'); }
+  return result;
+}
+
+// Agent tools, used by the editor for read-only helpers (JSX, screenshots, fonts).
+export async function tool(name, args = {}) {
+  const schemaHasFile = !['get_font_family_info', 'get_guide', 'list_files'].includes(name);
+  const data = await post('/api/tool', { name, args: schemaHasFile ? { fileId: store.file?.id, ...args } : args });
+  const texts = data.content.filter(c => c.type === 'text').map(c => c.text);
+  const last = texts.at(-1);
+  try { return JSON.parse(last); } catch { return last ?? data.content; }
+}
+
+let selectTimer;
+export function select(ids, { silent = false } = {}) {
+  store.selection = [...new Set(ids)].filter(id => locate(store.file, id));
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(() => ui('select', { nodeIds: store.selection }).catch(() => {}), 120);
+  if (!silent) emit('selection');
+}
+
+export const page = () => pageOf(store.file, store.file.activePageId);
+export const nodeOf = id => locate(store.file, id);
+export const selectedNodes = () => store.selection.map(id => locate(store.file, id)).filter(Boolean);
+export const allNodes = () => [...walk(store.file)];

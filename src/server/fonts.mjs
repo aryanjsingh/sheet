@@ -1,0 +1,153 @@
+// Font resolution: Google Fonts (with every registered variable axis, so optical sizing matches
+// the canvas) and fonts installed on this machine (via fontconfig when available).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { isGenericFamily } from '../core/css.mjs';
+
+const run = promisify(execFile);
+const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const REGISTERED_AXES = ['opsz', 'slnt', 'wdth', 'wght']; // alphabetical, as the css2 API requires
+const STYLE_NAMES = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' };
+
+export function createFonts(cacheDir) {
+  let metadata = null, metadataPromise = null;
+  const cssCache = new Map();
+  let localFamilies = null;
+
+  async function google() {
+    if (metadata) return metadata;
+    metadataPromise ||= (async () => {
+      const file = path.join(cacheDir, 'google-fonts.json');
+      let json;
+      try {
+        const stat = await fs.stat(file);
+        if (Date.now() - stat.mtimeMs < 7 * 864e5) json = JSON.parse(await fs.readFile(file, 'utf8'));
+      } catch {}
+      if (!json) {
+        try {
+          const text = await (await fetch('https://fonts.google.com/metadata/fonts', { signal: AbortSignal.timeout(15000) })).text();
+          json = JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
+          await fs.mkdir(cacheDir, { recursive: true });
+          await fs.writeFile(file, JSON.stringify({ familyMetadataList: json.familyMetadataList.map(f => ({ family: f.family, category: f.category, fonts: Object.keys(f.fonts), axes: f.axes })) }));
+          json = JSON.parse(await fs.readFile(file, 'utf8'));
+        } catch {
+          json = { familyMetadataList: [] }; // offline: local fonts still work
+        }
+      }
+      metadata = new Map(json.familyMetadataList.map(f => [f.family.toLowerCase(), { ...f, fonts: Array.isArray(f.fonts) ? f.fonts : Object.keys(f.fonts) }]));
+      return metadata;
+    })();
+    return metadataPromise;
+  }
+
+  async function local() {
+    if (localFamilies) return localFamilies;
+    localFamilies = new Map();
+    try {
+      const { stdout } = await run('fc-list', [':', 'family', 'style', 'weight'], { maxBuffer: 32e6 });
+      for (const line of stdout.split('\n')) {
+        const m = line.match(/^([^:]+):style=([^:,]+)[^:]*:weight=(\d+)/);
+        if (!m) continue;
+        for (const family of m[1].split(',')) {
+          const key = family.trim().toLowerCase();
+          if (key.startsWith('.')) continue;
+          if (!localFamilies.has(key)) localFamilies.set(key, { family: family.trim(), styles: new Map() });
+          const italic = /italic|oblique/i.test(m[2]);
+          const weight = fcWeight(+m[3]);
+          localFamilies.get(key).styles.set(`${weight}${italic ? 'i' : ''}`, m[2].trim());
+        }
+      }
+    } catch {} // fontconfig not installed: availability falls back to "unknown"
+    return localFamilies;
+  }
+
+  function cssUrl(meta) {
+    const hasItalic = meta.fonts.some(f => f.endsWith('i'));
+    const axes = (meta.axes || []).filter(a => REGISTERED_AXES.includes(a.tag)).sort((a, b) => a.tag.localeCompare(b.tag));
+    const family = encodeURIComponent(meta.family).replace(/%20/g, '+');
+    if (axes.length) {
+      const tags = [...(hasItalic ? ['ital'] : []), ...axes.map(a => a.tag)];
+      const range = axes.map(a => `${a.min}..${a.max}`).join(',');
+      const tuples = hasItalic ? [`0,${range}`, `1,${range}`] : [range];
+      return `https://fonts.googleapis.com/css2?family=${family}:${tags.join(',')}@${tuples.join(';')}&display=block`;
+    }
+    const styles = meta.fonts.map(f => ({ italic: f.endsWith('i') ? 1 : 0, weight: parseInt(f) })).sort((a, b) => a.italic - b.italic || a.weight - b.weight);
+    return `https://fonts.googleapis.com/css2?family=${family}:ital,wght@${styles.map(s => `${s.italic},${s.weight}`).join(';')}&display=block`;
+  }
+
+  // @font-face CSS for every web font among `families`; installed fonts need none.
+  async function css(families) {
+    const meta = await google();
+    const parts = [];
+    for (const name of new Set([...families].map(f => String(f).trim()).filter(f => f && !isGenericFamily(f)))) {
+      const entry = meta.get(name.toLowerCase());
+      if (!entry) continue;
+      if (!cssCache.has(entry.family)) {
+        cssCache.set(entry.family, (async () => {
+          const file = path.join(cacheDir, 'css', entry.family.replace(/\W+/g, '_') + '.css');
+          try { return await fs.readFile(file, 'utf8'); } catch {}
+          const res = await fetch(cssUrl(entry), { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(15000) });
+          if (!res.ok) return '';
+          const text = await res.text();
+          await fs.mkdir(path.dirname(file), { recursive: true });
+          await fs.writeFile(file, text);
+          return text;
+        })().catch(() => ''));
+      }
+      parts.push(await cssCache.get(entry.family));
+    }
+    return parts.join('\n');
+  }
+
+  // The shape get_font_family_info returns.
+  async function info(names) {
+    const [meta, installed] = await Promise.all([google(), local()]);
+    const fontsPerFamily = {};
+    for (const name of names) {
+      const key = name.trim().toLowerCase();
+      if (isGenericFamily(key)) {
+        fontsPerFamily[name] = [['Regular', 400, false], ['Italic', 400, true], ['Bold', 700, false], ['Bold Italic', 700, true]].map(([style, weight, isItalic]) => ({ style, weight, isItalic, source: 'System' }));
+        continue;
+      }
+      const g = meta.get(key);
+      if (g) {
+        const axes = Object.fromEntries((g.axes || []).map(a => [a.tag, { tag: a.tag, min: a.min, max: a.max }]));
+        fontsPerFamily[name] = g.fonts.map(f => {
+          const weight = parseInt(f), italic = f.endsWith('i');
+          const style = italic ? (weight === 400 ? 'Italic' : `${STYLE_NAMES[weight]} Italic`) : STYLE_NAMES[weight];
+          return { style, weight, isItalic: italic, source: 'Google Fonts', ...(g.axes?.length ? { axes, coordinates: { wght: weight, ...(axes.opsz ? { opsz: -1 } : {}) } } : {}) };
+        });
+        continue;
+      }
+      const l = installed.get(key);
+      if (l) {
+        fontsPerFamily[name] = [...l.styles.entries()].map(([k, style]) => ({ style, weight: parseInt(k), isItalic: k.endsWith('i'), source: 'Installed' })).sort((a, b) => a.isItalic - b.isItalic || a.weight - b.weight);
+        continue;
+      }
+      fontsPerFamily[name] = [];
+    }
+    const missing = Object.entries(fontsPerFamily).filter(([, v]) => !v.length).map(([k]) => k);
+    return { fontsPerFamily, ...(missing.length ? { notFound: missing, note: 'Not installed and not on Google Fonts. Text will fall back to system-ui.' } : {}) };
+  }
+
+  async function list(query = '', limit = 50) {
+    const [meta, installed] = await Promise.all([google(), local()]);
+    const q = query.toLowerCase();
+    const names = new Set();
+    for (const f of installed.values()) if (f.family.toLowerCase().includes(q)) names.add(f.family);
+    for (const f of meta.values()) if (f.family.toLowerCase().includes(q)) names.add(f.family);
+    return [...names].sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1) || a.localeCompare(b)).slice(0, limit);
+  }
+
+  return { css, info, list, google };
+}
+
+// fontconfig weights (0–210) → CSS weights.
+function fcWeight(w) {
+  const table = [[0, 100], [40, 200], [50, 300], [80, 400], [100, 500], [180, 600], [200, 700], [205, 800], [210, 900]];
+  let best = 400, dist = Infinity;
+  for (const [fc, css] of table) if (Math.abs(fc - w) < dist) { dist = Math.abs(fc - w); best = css; }
+  return best;
+}

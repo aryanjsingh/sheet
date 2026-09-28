@@ -1,0 +1,1400 @@
+[
+  {
+    "name": "open_file",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Sheet file ID to open. Accepts a bare ID or an editor URL containing ?file=<id>."
+        },
+        "pageId": {
+          "description": "Optional page ID to open. Only applied when the file is not already open — if the file is already open the current page is left unchanged so the user is not pulled away from what they are looking at. A page ID in a /file/<id>/<pageId> URL passed as fileId is also accepted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_files",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "description": "Maximum number of files to return. Defaults to 50. Files are sorted by updatedAt, most recent first.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "create_file",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cloneFileId": {
+          "description": "Optional file ID to clone from. If provided, the new file is a copy of this one.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Optional display name for the new file.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "create_page",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Optional display name for the new page (shown in the page list). Defaults to \"Page N\".",
+          "type": "string"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "rename_pages",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pageId": {
+                "type": "string",
+                "description": "The ID of the page to rename. Use get_basic_info to list pages."
+              },
+              "name": {
+                "type": "string",
+                "description": "The new display name for the page (shown in the page list)."
+              }
+            },
+            "required": [
+              "pageId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Array of rename updates. Each item specifies a page ID and its new name."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "updates",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "get_basic_info",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "The page ID that the tool should operate on. When omitted the active page will be used. The active page can change between tool calls, prefer passing explicit page IDs.",
+          "type": "string"
+        },
+        "fileId": {
+          "description": "The file ID that the tool should operate on. When omitted the file the user is viewing is used.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_selection",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "description": "The file ID that the tool should operate on. When omitted the file the user is viewing is used.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_node_info",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the node to inspect"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_children",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the parent node to get children from"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_screenshot",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the node to capture"
+        },
+        "scale": {
+          "description": "Render scale factor. 1 (default) for layout checks and general visual understanding. 2 for reading small text or inspecting fine details.",
+          "type": "number"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_jsx",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the node to generate JSX from"
+        },
+        "format": {
+          "description": "Style format: \"tailwind\" (default) uses Tailwind classes with inline fallback, \"inline-styles\" uses pure inline styles",
+          "type": "string",
+          "enum": [
+            "tailwind",
+            "inline-styles"
+          ]
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_tree_summary",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the root node to summarize"
+        },
+        "depth": {
+          "description": "Maximum depth to traverse (default 3, max 10). Nodes beyond this depth show a child count hint instead.",
+          "type": "number"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_computed_styles",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Array of node IDs to get styles from"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeIds",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_fill_image",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "The ID of the node containing an image fill"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "find_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "Optional. Search every node on this page. Omit (along with nodeId) to search every page in the file. Use get_basic_info to list the pages.",
+          "type": "string"
+        },
+        "nodeId": {
+          "description": "Optional. Search this node and its descendants instead of a whole page or the whole file. Takes priority over pageId.",
+          "type": "string"
+        },
+        "textValue": {
+          "description": "Match Text node content. Case-insensitive; \"*\" is a wildcard anchored to the whole value (\"foo*\", \"*foo*\", \"foo*bar\"). AND-combined with `filters`.",
+          "type": "string"
+        },
+        "filters": {
+          "description": "Style matchers combined with AND — a node must satisfy every one (plus `textValue`, if given).",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "styleName": {
+                "description": "CSS property to match, e.g. \"background-color\" or \"fontSize\". \"*\" wildcard (\"border-*\"). Omit to match any property.",
+                "type": "string"
+              },
+              "styleValue": {
+                "description": "Computed value to match: a literal (\"#ff0000\", \"16px\") or a token (\"--color-primary\" / \"var(--color-primary)\"). \"*\" wildcard; colors match by equivalence (\"#ccc\" == \"rgb(204, 204, 204)\"). A literal color also finds token-bound usages whose token resolves to it, reported as the var reference. Omit to match any value.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_comment_threads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "Optional page ID to list comment threads from. Omit to include all pages.",
+          "type": "string"
+        },
+        "currentPageOnly": {
+          "description": "If true, list only comment threads on the current page. Ignored when pageId is provided.",
+          "type": "boolean"
+        },
+        "nodeId": {
+          "description": "Optional node ID to list comment threads pinned to.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Filter by status. Defaults to \"open\": only unresolved comment threads, which are the ones still needing action. Pass \"resolved\" for finished threads or \"all\" for both.",
+          "type": "string",
+          "enum": [
+            "open",
+            "resolved",
+            "all"
+          ]
+        },
+        "search": {
+          "description": "Case-insensitive search over author display names and visible message text.",
+          "type": "string"
+        },
+        "searchScope": {
+          "description": "Search only the first visible message of each comment thread, or all visible messages. Defaults to \"all-messages\".",
+          "type": "string",
+          "enum": [
+            "first-message",
+            "all-messages"
+          ]
+        },
+        "participantUserId": {
+          "description": "Only return comment threads where this user wrote at least one visible message (thread author or replier). Pass \"current-user\" for the signed-in user you are acting on behalf of. For anyone else, use an authorUserId from earlier results; never guess user IDs.",
+          "type": "string"
+        },
+        "threadAuthorUserId": {
+          "description": "Only return comment threads started by this user (replies by them do not count; use participantUserId for that). Pass \"current-user\" for the signed-in user you are acting on behalf of. For anyone else, use an authorUserId from earlier results; never guess user IDs.",
+          "type": "string"
+        },
+        "sortField": {
+          "description": "Field to sort by. Defaults to \"page\", matching the comment panel.",
+          "type": "string",
+          "enum": [
+            "page",
+            "createdAt",
+            "updatedAt"
+          ]
+        },
+        "sortDirection": {
+          "description": "Sort direction. Defaults to \"asc\".",
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ]
+        },
+        "limit": {
+          "description": "Maximum comment threads to return. Defaults to 50.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "description": "Number of matching comment threads to skip. Defaults to 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "previewLength": {
+          "description": "Maximum characters for each first-message preview. Defaults to 240.",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_comment_thread",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commentThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The ID of the comment thread to read."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "commentThreadId",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "list_comment_thread_authors",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "Optional page ID to only count comment thread activity on that page. Omit to include all pages.",
+          "type": "string"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "set_comment_thread_status",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commentThreadId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The ID of the comment thread to update."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "resolved"
+          ],
+          "description": "The new workflow status. Set \"resolved\" once the feedback is fully addressed; set \"open\" to reopen."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "commentThreadId",
+        "status",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "get_font_family_info",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "familyNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of the font families to look up."
+        }
+      },
+      "required": [
+        "familyNames"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_guide",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "The guide topic to read. Available topics:\n\"sheet-mcp-instructions\" — The complete guide to designing with the Sheet MCP server\n\"mobile-status-bar\" — Status bar markup to paste into mobile artboards\n\"figma-import\" — How to bring Figma designs into Sheet, step by step\n\"image-generation\" — Using images in Sheet"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "export",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "The page ID that the tool should operate on. When omitted the active page will be used. The active page can change between tool calls, prefer passing explicit page IDs.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Export type, defaults to \"image\".",
+          "type": "string",
+          "enum": [
+            "image",
+            "video"
+          ]
+        },
+        "nodes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "nodes-with-exports-only",
+              "description": "Exports all nodes on the target page that already have export settings. Uses pageId when provided, otherwise the page the user is viewing. Ignored when exporting explicit node IDs."
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "avif",
+                        "jpg",
+                        "mp4",
+                        "pdf",
+                        "png",
+                        "svg",
+                        "webm",
+                        "webp"
+                      ],
+                      "description": "Format to export the node as. SVG exports are only supported for SVG nodes. For video, use \"mp4\" (opaque, page background) or \"webm\" (transparent)."
+                    },
+                    "scale": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?(x|w|h|p)$",
+                      "description": "Export scale. A number followed by a unit: \"x\" (multiplier, e.g. \"0.5x\", \"1x\", \"2x\"), \"p\" (pixels on shortest side, e.g. \"720p\", \"1440p\"), \"w\" (target width, e.g. \"512w\"), or \"h\" (target height, e.g. \"512h\")"
+                    },
+                    "durationSeconds": {
+                      "description": "Video duration in seconds. Only applicable when type is \"video\".",
+                      "default": 10,
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 300
+                    },
+                    "pdfQuality": {
+                      "description": "PDF image quality for images. Only applicable when format is \"pdf\".",
+                      "default": "high",
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                      ]
+                    },
+                    "pdfResampling": {
+                      "description": "PDF image resizing resampling strategy. \"detailed\" preserves fine detail with the Lanczos algorithm, \"basic\" produces smaller files and uses the Hamming algorithm. Only applicable when format is \"pdf\".",
+                      "default": "detailed",
+                      "type": "string",
+                      "enum": [
+                        "detailed",
+                        "basic"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "scale"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Used to override the default export settings for the node. Set to an empty array `[]` to export with default settings."
+              },
+              "description": "Record of nodes to export, keyed by nodeId."
+            }
+          ]
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodes",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "export_combined_pdf",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node IDs to combine into a single PDF, one page per node. Pages are auto-ordered by top-to-bottom then left-to-right canvas position."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeIds",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "write_html",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "html": {
+          "type": "string",
+          "description": "HTML string to parse into design nodes. Supports standard HTML elements with inline CSS styles."
+        },
+        "targetNodeId": {
+          "type": "string",
+          "description": "The ID of the target node. In \"insert-children\" mode, new nodes are added as children of this node. In \"replace\" mode, this node is removed and replaced by the parsed HTML."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "insert-children",
+            "replace"
+          ],
+          "description": "\"insert-children\" adds the HTML as children of the target node. \"replace\" removes the target node and puts the parsed HTML in its place."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "html",
+        "targetNodeId",
+        "mode",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "create_artboard",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "description": "The page ID that the tool should operate on. When omitted the active page will be used. The active page can change between tool calls, prefer passing explicit page IDs.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name for the artboard (shown in the layer tree)."
+        },
+        "styles": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "string",
+              "description": "Width of the artboard as a whole pixel value (e.g. \"1440px\")."
+            },
+            "height": {
+              "type": "string",
+              "description": "Height of the artboard as a whole pixel value (e.g. \"900px\")."
+            }
+          },
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "description": "CSS styles for the artboard as a JSON object. Use camelCase property names.\nwidth and height are required — use whole pixel values.\nWhen positioning an artboard make sure to give 80px of space between artboards to avoid overlaps.\nExample: {\"display\": \"flex\", \"flexDirection\": \"column\", \"width\": \"1440px\", \"height\": \"900px\", \"backgroundColor\": \"#f5f5f5\", \"padding\": \"20px\"}"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "name",
+        "styles",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Array of node IDs to delete."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodeIds",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "set_text_content",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nodeId": {
+                "type": "string",
+                "description": "The ID of the Text node to update."
+              },
+              "textContent": {
+                "type": "string",
+                "description": "The new text content."
+              }
+            },
+            "required": [
+              "nodeId",
+              "textContent"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Array of text updates to apply. Each item specifies a node ID and its new text content."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "updates",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "rename_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nodeId": {
+                "type": "string",
+                "description": "The ID of the node to rename."
+              },
+              "name": {
+                "type": "string",
+                "description": "The new display name for the layer."
+              }
+            },
+            "required": [
+              "nodeId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Array of rename updates. Each item specifies a node ID and its new name."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "updates",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "update_styles",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nodeIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The IDs of the nodes to update."
+              },
+              "styles": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "description": "Styles as a JSON object with camelCase property names (e.g. {\"backgroundColor\": \"#fff\", \"padding\": \"20px\"}), like React.CSSProperties."
+              }
+            },
+            "required": [
+              "nodeIds",
+              "styles"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Array of style updates to apply. Each item specifies node IDs and styles to apply to all of them."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "updates",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "duplicate_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The ID of the node to duplicate."
+              },
+              "parentId": {
+                "description": "Optional. The ID of the parent node to place the duplicate under. If omitted, the duplicate is placed under the same parent as the source node.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Array of nodes to duplicate. Each item specifies a node ID and optionally a parent ID for where to place the duplicate. If no parent ID is provided, duplicates are placed under the same parent as their source node."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "nodes",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "move_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "moves": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "nodeId": {
+                    "type": "string",
+                    "description": "The ID of the node to move."
+                  },
+                  "before": {
+                    "type": "string",
+                    "description": "Place the node immediately before this sibling. The target parent is inferred from the sibling."
+                  }
+                },
+                "required": [
+                  "nodeId",
+                  "before"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "nodeId": {
+                    "type": "string",
+                    "description": "The ID of the node to move."
+                  },
+                  "after": {
+                    "type": "string",
+                    "description": "Place the node immediately after this sibling. The target parent is inferred from the sibling."
+                  }
+                },
+                "required": [
+                  "nodeId",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "nodeId": {
+                    "type": "string",
+                    "description": "The ID of the node to move."
+                  },
+                  "parentId": {
+                    "type": "string",
+                    "description": "The ID of the destination parent. Must be able to have children (e.g. Frames). Pass the string `'root'` as a shortcut for the page root of the page the node currently lives on (same as that page's rootNodeId from get_basic_info)."
+                  },
+                  "index": {
+                    "description": "The final index among the destination parent's children. Clamped to [0, childCount]. Use 0 for first, or omit to append at the end.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "nodeId",
+                  "parentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Move operations, applied sequentially. Each operation sees the updated tree from prior operations."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "moves",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "finish_working_on_nodes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "description": "Optional. Specific node IDs to release. If omitted, all working indicators are released.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get_tokens",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "types": {
+          "description": "Filter by design token type(s). Omit to include all types.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "breakpoint",
+              "color",
+              "container",
+              "fontFamily",
+              "fontSize",
+              "fontWeight",
+              "letterSpacing",
+              "lineHeight",
+              "opacity",
+              "radius",
+              "spacing"
+            ]
+          }
+        },
+        "namePattern": {
+          "description": "Glob pattern matched against the full CSS variable name (case-insensitive). Use \"*\" as a wildcard. Examples: \"--color-primary\", \"--color-*\", \"*-500\", \"*brand*\". Omit to skip name filtering.",
+          "type": "string"
+        },
+        "format": {
+          "description": "Output format. \"json\" (default) returns structured tokens. \"css\" returns a vanilla `:root { ... }` stylesheet. \"tailwind\" returns a Tailwind v4 `@theme { ... }` block with namespaced variables.",
+          "type": "string",
+          "enum": [
+            "json",
+            "css",
+            "tailwind"
+          ]
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "create_tokens",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "breakpoint",
+                  "color",
+                  "container",
+                  "fontFamily",
+                  "fontSize",
+                  "fontWeight",
+                  "letterSpacing",
+                  "lineHeight",
+                  "opacity",
+                  "radius",
+                  "spacing"
+                ],
+                "description": "Design token type/category."
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^--[a-zA-Z0-9_-]+$",
+                "description": "CSS custom property name. E.g. \"--color-primary\"."
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "description": "Design token value. For colors, use a CSS color string like \"#ff0000\" or \"oklch(...)\". For sizes (spacing, radius, fontSize, container, breakpoint), use a px string like \"8px\". For fontWeight, use a number (e.g. 400). For lineHeight/letterSpacing, use a string (\"1.5px\") or number. For opacity, use a 0–1 number (e.g. 0.5) or a percent string (e.g. \"50%\"). To alias another design token, use a CSS variable reference like \"var(--color-red)\"."
+              },
+              "description": {
+                "description": "Optional human-readable description of what the design token is for and how it should be used. Max 1024 characters.",
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Design tokens to create. Each entry creates a new design token; duplicate names are allowed but discouraged."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "tokens",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "set_tokens",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^--[a-zA-Z0-9_-]+$",
+                "description": "Target design token by its full CSS custom property name (e.g. \"--color-primary\")."
+              },
+              "newName": {
+                "description": "Optional. Rename the design token. Provide the full CSS custom property name (e.g. \"--color-primary-strong\").",
+                "type": "string",
+                "pattern": "^--[a-zA-Z0-9_-]+$"
+              },
+              "value": {
+                "description": "Optional. New value.",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "description": {
+                "description": "Optional human-readable description of what the design token is for and how it should be used. Max 1024 characters. Pass an empty string to clear.",
+                "type": "string",
+                "maxLength": 1024
+              },
+              "delete": {
+                "description": "Optional. If true, deletes the design token entirely.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Design tokens to update or delete, applied sequentially."
+        },
+        "fileId": {
+          "type": "string",
+          "description": "The file ID that the tool should operate on."
+        }
+      },
+      "required": [
+        "tokens",
+        "fileId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true
+    }
+  }
+]

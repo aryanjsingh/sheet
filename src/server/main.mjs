@@ -1,0 +1,206 @@
+// Sheet server: the editor, its live-update stream, and the MCP endpoint agents connect to.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
+import { createWorkspace } from './workspace.mjs';
+import { createFonts } from './fonts.mjs';
+import { createBrowser } from './browser.mjs';
+import { TOOLS, createToolHandlers } from './tools.mjs';
+import { SERVER_INSTRUCTIONS } from './guide.mjs';
+import { find } from '../core/document.mjs';
+import { PROJECT_ROOT, sheetPaths, prepareDataDir } from './paths.mjs';
+
+// Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
+// Returns { origin, paths, stop }. Used by `npm start` (below) and by the desktop app.
+export async function startSheet({ port = Number(process.env.PORT || 4317), dataDir } = {}) {
+  const root = PROJECT_ROOT;
+  const origin = `http://127.0.0.1:${port}`;
+  const paths = sheetPaths(dataDir);
+  await prepareDataDir(paths);
+  const tokenPath = path.join(paths.system, 'token');
+  let token;
+  try { token = (await fs.readFile(tokenPath, 'utf8')).trim(); } catch { token = randomBytes(24).toString('hex'); await fs.writeFile(tokenPath, token, { mode: 0o600 }); }
+
+  const fonts = createFonts(path.join(paths.system, 'cache'));
+  const browser = createBrowser(fonts);
+  const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys) });
+  const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
+  const validator = new AjvJsonSchemaValidator();
+  const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
+  fonts.google().catch(() => {}); // warm the font catalog
+
+  // ---- tool calls (MCP and the editor share this path) ----
+  async function callTool(name, args = {}, source = 'agent') {
+    const handler = handlers[name];
+    if (!handler) throw Error(`Unknown tool: ${name}`);
+    // Leaving out fileId means the file the user has open (the schema lists it as required).
+    const schema = TOOLS.find(t => t.name === name)?.inputSchema;
+    if (schema?.properties?.fileId && !args.fileId && name !== 'open_file') args = { ...args, fileId: ws.activeFileId };
+    if (schema && !schema.properties?.fileId && 'fileId' in args) { const { fileId, ...rest } = args; args = rest; } // tolerate a habitual fileId
+    const check = validators.get(name)?.(args);
+    if (check && !check.valid) throw Error(`Invalid arguments for ${name}: ${check.errorMessage}`);
+    const start = performance.now();
+    try {
+      const content = await handler(args, { source });
+      if (source === 'agent') ws.log({ name, source, ms: Math.round(performance.now() - start) });
+      return { content };
+    } catch (e) {
+      if (source === 'agent') ws.log({ name, source, ms: Math.round(performance.now() - start), error: e.message });
+      throw e;
+    }
+  }
+
+  // Editor-only operations (not exposed to agents).
+  const UI_OPS = new Set(['create_page', 'rename_pages', 'delete_page', 'set_page_background', 'create_artboard', 'write_html', 'update_styles', 'remove_styles', 'set_text_content', 'rename_nodes', 'delete_nodes', 'duplicate_nodes', 'move_nodes', 'create_tokens', 'set_tokens', 'add_comment', 'reply_comment', 'set_comment_thread_status', 'set_node_flags', 'group_nodes', 'ungroup_nodes', 'rename_file', 'set_exports', 'replace_color', 'import_tree']);
+  async function callUI(op, args) {
+    const fileId = args.fileId || ws.activeFileId;
+    if (UI_OPS.has(op)) return ws.apply(fileId, op, args, { source: 'ui' });
+    switch (op) {
+      case 'undo': return ws.undo(fileId);
+      case 'redo': return ws.undo(fileId, true);
+      case 'select': return ws.setMeta(fileId, { selection: args.nodeIds || [] });
+      case 'set_active_page': return ws.setMeta(fileId, { activePageId: args.pageId, selection: [] });
+      case 'open_file': return ws.open(args.fileId);
+      case 'create_file': return ws.createFile(args.name, args.cloneFileId);
+      case 'delete_file': return ws.deleteFile(args.fileId);
+      case 'finish_working': return ws.setMeta(fileId, { working: [] });
+      case 'fonts': return fonts.list(args.query || '', args.limit || 40);
+      case 'font_info': return fonts.info(args.familyNames);
+      default: throw Error(`Unknown editor operation: ${op}`);
+    }
+  }
+
+  // ---- MCP over streamable HTTP (stateless: one server per request) ----
+  function mcpServer() {
+    const server = new Server({ name: 'sheet', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+    server.setRequestHandler(CallToolRequestSchema, async req => {
+      try { return await callTool(req.params.name, req.params.arguments || {}, 'agent'); }
+      catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; }
+    });
+    return server;
+  }
+
+  // ---- HTTP ----
+  const clients = new Set();
+  function snapshot() {
+    const file = ws.getFile();
+    return { file, files: ws.list(), history: ws.canUndo(file.id), activity: ws.activity().slice(0, 30) };
+  }
+  let pending = null;
+  function broadcast() {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      const data = `data: ${JSON.stringify(snapshot())}\n\n`;
+      for (const res of clients) res.write(data);
+    }, 16);
+  }
+  ws.events.on('change', broadcast);
+  ws.events.on('files', broadcast);
+  ws.events.on('activity', broadcast);
+
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
+  const sendJSON = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+  async function body(req, limit = 12_000_000) {
+    let size = 0; const chunks = [];
+    for await (const c of req) { size += c.length; if (size > limit) throw Object.assign(Error('Request too large'), { status: 413 }); chunks.push(c); }
+    return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+  }
+
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const allowedOrigins = new Set([origin, `http://localhost:${port}`]);
+
+  const server = http.createServer(async (req, res) => {
+    // DNS-rebinding and cross-site protection: only this machine's editor may talk to Sheet.
+    if (!allowedHosts.has(req.headers.host) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) { res.writeHead(403); res.end('Forbidden'); return; }
+    const url = new URL(req.url, origin);
+    try {
+      if (url.pathname === '/mcp') {
+        if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        const server = mcpServer();
+        res.on('close', () => { transport.close(); server.close(); });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, await body(req));
+        return;
+      }
+      if (url.pathname === '/api/bootstrap') { sendJSON(res, 200, { token, origin, root, tools: TOOLS.map(t => t.name), ...snapshot() }); return; }
+      if (url.pathname === '/api/events') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+        res.write(`data: ${JSON.stringify(snapshot())}\n\n`);
+        clients.add(res); req.on('close', () => clients.delete(res));
+        return;
+      }
+      const asset = url.pathname.match(/^\/file-assets\/([^/]+)\/([^/]+)$/);
+      if (asset && req.method === 'GET') {
+        const found = await ws.assets.read(asset[1], asset[2]);
+        if (!found) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', ...(found.type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } : {}) });
+        res.end(found.bytes); return;
+      }
+      if (url.pathname === '/api/health') { sendJSON(res, 200, { app: 'sheet', origin, data: paths.root }); return; }
+    if (url.pathname === '/api/fonts.css') { const css = await fonts.css(url.searchParams.getAll('family')); res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'max-age=3600' }); res.end(css); return; }
+      if (url.pathname.startsWith('/api/')) {
+        if (req.headers.authorization !== `Bearer ${token}`) { sendJSON(res, 401, { error: 'Unauthorized' }); return; }
+        // Mutations answer with the new snapshot so the editor can select what it just created.
+        if (url.pathname === '/api/ui' && req.method === 'POST') { const { op, args } = await body(req); const result = await callUI(op, args || {}) ?? null; sendJSON(res, 200, { result, snapshot: snapshot() }); return; }
+        if (url.pathname === '/api/tool' && req.method === 'POST') { const { name, args } = await body(req); sendJSON(res, 200, await callTool(name, args || {}, 'ui')); return; }
+        if (url.pathname === '/api/export') {
+          const file = ws.getFile(url.searchParams.get('fileId'));
+          const { node } = find(file, url.searchParams.get('nodeId'));
+          const format = url.searchParams.get('format') || 'png';
+          const seconds = Math.min(300, Math.max(1, +url.searchParams.get('seconds') || 10));
+          const bytes = await exportBytes(file, node, { format, scale: url.searchParams.get('scale') || '1x', durationSeconds: seconds });
+          res.writeHead(200, { 'Content-Type': { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', pdf: 'application/pdf', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm' }[format] || 'application/octet-stream', 'Content-Disposition': `attachment; filename="${encodeURIComponent(node.name)}.${format}"` });
+          res.end(bytes); return;
+        }
+        sendJSON(res, 404, { error: 'Not found' }); return;
+      }
+      // Static: the editor UI and the shared core modules it imports.
+      const [base, rel] = url.pathname.startsWith('/core/') ? [path.join(root, 'src/core'), url.pathname.slice(6)] : [path.join(root, 'public'), url.pathname === '/' ? 'index.html' : url.pathname.slice(1)];
+      const file = path.resolve(base, decodeURIComponent(rel));
+      if (!file.startsWith(base + path.sep)) { res.writeHead(403); res.end(); return; }
+      const data = await fs.readFile(file);
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      res.end(data);
+    } catch (e) {
+      if (res.headersSent) { res.end(); return; }
+      sendJSON(res, e.status || (e.code === 'ENOENT' ? 404 : 400), { error: e.message });
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', e => reject(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${port} is already in use`), { code: 'EADDRINUSE' }) : e));
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  const heartbeat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
+  let stopping = null;
+  async function stop() {
+    stopping ||= (async () => {
+      clearInterval(heartbeat);
+      for (const c of clients) c.end();
+      await browser.close();
+      await new Promise(r => { server.close(r); server.closeAllConnections?.(); setTimeout(r, 1500).unref(); });
+    })();
+    return stopping;
+  }
+  return { origin, paths, stop };
+}
+
+// `node src/server/main.mjs` / `npm start`: run until Ctrl-C.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const sheet = await startSheet().catch(e => { console.error(e.message); process.exit(1); });
+  console.log(`Sheet is running at ${sheet.origin}`);
+  console.log(`Your files: ${sheet.paths.root}`);
+  console.log(`Connect an agent:  claude mcp add --transport http sheet ${sheet.origin}/mcp`);
+  const quit = () => sheet.stop().then(() => process.exit(0));
+  process.on('SIGINT', quit);
+  process.on('SIGTERM', quit);
+}
