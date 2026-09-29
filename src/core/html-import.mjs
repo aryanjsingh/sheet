@@ -206,6 +206,10 @@ function imageName(src, ctx) {
   return file.replace(/\.[a-z0-9]{2,5}$/i, '');
 }
 
+// A textarea's content is raw text to some parsers: character references (&#10;, &amp;…) are decoded here.
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00A0' };
+const decodeEntities = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITIES[e.toLowerCase()] ?? m);
+
 function emptyNode(ctx, name, styles, parent, named = false) {
   // Empty elements are Rectangles — except a named one (layer-name), which is a Frame to fill
   // later. An image fill names the layer after the image's file.
@@ -228,7 +232,7 @@ function formNode(el, tag, ctx, boxStyles, textStyles, name, parent) {
     return box;
   }
   const value = tag === 'select' ? ([...el.querySelectorAll('option')].find(o => o.hasAttribute('selected')) || el.querySelector('option'))?.textContent.trim() || ''
-    : tag === 'textarea' ? el.textContent : el.getAttribute('value') || '';
+    : tag === 'textarea' ? decodeEntities(el.textContent) : el.getAttribute('value') || '';
   const placeholder = !value && el.getAttribute('placeholder') || '';
   const outer = fixShrink({ id: ctx.newId(), type: 'frame', name: name || { input: 'Input', textarea: 'Text Area', select: 'Select' }[tag], styles: { ...(tag === 'textarea' ? {} : { display: 'flex', alignItems: 'center' }), ...boxStyles }, children: [] }, parent);
   const inner = { id: ctx.newId(), type: 'frame', name: 'Frame', styles: { height: 'fit-content', width: '100%', ...(placeholder ? { opacity: '0.5' } : {}), overflow: 'clip' }, children: [] };

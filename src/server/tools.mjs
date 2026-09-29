@@ -119,14 +119,15 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
       const { node } = found;
       return [header(f), json({
         ...(await nodeGeometry(f, found)),
-        isVisible: !node.hidden, isLocked: !!node.locked, parentId: parentIdOf(found),
+        isVisible: !node.hidden && node.styles.display !== 'none', isLocked: !!node.locked, parentId: parentIdOf(found),
         childIds: node.children.map(c => c.id), childCount: childCount(node),
         artboardId: node.type === 'artboard' ? null : found.artboard.id, textContent: node.type === 'text' ? node.text : null,
       })];
     },
     async get_children(a) {
       const f = read(a.fileId);
-      const target = container(f, a.nodeId);
+      // Any layer's children (an SVG's elements included), or a page's artboards.
+      const target = locate(f, a.nodeId)?.node || container(f, a.nodeId);
       const children = [];
       for (const c of target.children || []) {
         const g = await nodeGeometry(f, locate(f, c.id));
