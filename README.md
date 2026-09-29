@@ -6,7 +6,6 @@
 
 Sheet runs on your Mac. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-0C8CE9.svg)](LICENSE)
 ![Platform: macOS](https://img.shields.io/badge/platform-macOS-2C2C2C.svg)
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-2C2C2C.svg)
 ![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-0C8CE9.svg)
@@ -228,4 +227,4 @@ Everything the project needs stays inside the project folder:
 
 ## License
 
-[MIT](LICENSE) © aryanjsingh
+© aryanjsingh. All rights reserved.
