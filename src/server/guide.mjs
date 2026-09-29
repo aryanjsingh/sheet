@@ -213,7 +213,7 @@ To bring in designs from Figma, read the step-by-step workflow with \`get_guide(
 
 ## Images
 
-Sheet does not generate AI images; read \`get_guide({ topic: "image-generation" })\` for what to use instead. Unless the user provides images, use plain placeholders such as solid fills and SVG shapes.`;
+Sheet does not generate AI images, but it downloads real photos from any https URL. Photo-led designs (portfolios, travel, food, e-commerce, most landing pages) should use real photography; read \`get_guide({ topic: "image-generation" })\` for how.`;
 
 // An iOS-style status bar, laid out like the system bar (82×22 icon strip): rounded signal bars,
 // fan-shaped Wi-Fi bands with rounded ends, and a smooth battery, drawn from geometry.
@@ -279,12 +279,17 @@ Instance node IDs can look like "I700:1100;2000:1000", with semicolons separatin
 
 const IMAGES = `## Images in Sheet
 
-Sheet does not generate AI images.
+Sheet does not generate AI images. It does use real photographs: any https image URL is downloaded into the file and served from `/file-assets/<fileId>/…`.
 
-Use these instead:
-- **Images the user provides**: \`<img src="sheet-asset:///absolute/path/image.png">\`, an https URL, or a data:image URL. Sheet copies every image into the file and serves it from \`/file-assets/<fileId>/…\`.
-- **Placeholders**: solid fills, gradients and SVG shapes. They keep the layout honest without pretending to be final imagery.
-- **If the user asks for generated imagery**: tell them Sheet can't generate images; offer to leave clearly marked placeholders sized for the final assets, or to use images they supply.
+- **Photo-led designs need real photos.** Portfolios, travel, food, fashion, real estate, hospitality, e-commerce, editorial and most landing pages look unfinished with drawn placeholders. Use real photography by URL:
+  - Unsplash, when you know a photo that fits: `https://images.unsplash.com/photo-<id>?w=1600&q=80` (size `w` to about twice the displayed width).
+  - Otherwise a real photo that always loads: `https://picsum.photos/seed/<word>/<width>/<height>` (the same seed always returns the same photo; change the word to get another).
+  - Give each image a meaningful `alt`: it becomes the layer name.
+  - Use `object-fit: cover` and crop deliberately; one large, well-chosen photo beats a grid of small ones.
+- **People:** real portrait photos for avatars and testimonials make screens feel lived in; initials circles are fine for dense lists.
+- **Images the user provides:** `<img src="sheet-asset:///absolute/path/image.png">`, an https URL, or a data:image URL.
+- **Placeholders** (solid fills, gradients, SVG shapes) are for product UI chrome, illustrations and diagrams — not a substitute for photography where a real product would show a photo.
+- **If the user asks for generated imagery:** tell them Sheet can't generate images; offer real photography by URL, images they supply, or clearly marked placeholders sized for the final assets.
 
 Read an image fill back with get_fill_image; read SVG layers with get_jsx.`;
 

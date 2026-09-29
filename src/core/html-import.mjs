@@ -203,7 +203,9 @@ function textNode(ctx, text, textStyles, extra, parent, name) {
 function imageName(src, ctx) {
   if (!src || src.startsWith('data:')) return '';
   const file = ctx.assetNames?.[src] || decodeURIComponent(src.split(/[?#]/)[0].split('/').filter(Boolean).pop() || '');
-  return file.replace(/\.[a-z0-9]{2,5}$/i, '');
+  const base = file.replace(/\.[a-z0-9]{2,5}$/i, '');
+  // Numbers and hash-like ids ("500", "photo-1506905925346-21bd…") say nothing: the layer is just an image.
+  return /^\d+$|^(photo-)?[\da-f]{8,}(-[\da-f]+)*$|^[\w-]{20,}$/i.test(base) ? 'Image' : base;
 }
 
 // A textarea's content is raw text to some parsers: character references (&#10;, &amp;…) are decoded here.
