@@ -106,13 +106,18 @@ export function createFonts(cacheDir) {
   }
 
   // The shape get_font_family_info returns.
+  const SYSTEM_FACES = { 'system-ui': 'SF Pro', 'ui-sans-serif': 'SF Pro', '-apple-system': 'SF Pro', 'ui-serif': 'New York', 'ui-monospace': 'SF Mono' };
   async function info(names) {
     const [meta, installed] = await Promise.all([google(), local()]);
     const fontsPerFamily = {}, generic = [];
     for (const name of names) {
       const key = name.trim().toLowerCase();
-      // Generic CSS families (system-ui, sans-serif…) aren't fonts: they look different on every machine and
-      // have no fixed set of weights, so they're reported as unavailable and agents pick a named family.
+      // The system UI families are real fonts on this Mac (SF Pro, New York, SF Mono: variable, 100–900).
+      // Other generic families (sans-serif, serif…) look different on every machine and are reported as unavailable.
+      if (SYSTEM_FACES[key]) {
+        fontsPerFamily[name] = [false, true].flatMap(italic => [100, 200, 300, 400, 500, 600, 700, 800, 900].map(weight => ({ style: italic ? (weight === 400 ? 'Italic' : `${STYLE_NAMES[weight]} Italic`) : STYLE_NAMES[weight], weight, isItalic: italic, source: `System (${SYSTEM_FACES[key]})` })));
+        continue;
+      }
       if (isGenericFamily(key)) { fontsPerFamily[name] = []; generic.push(name); continue; }
       const g = meta.get(key);
       if (g) {

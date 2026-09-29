@@ -186,6 +186,21 @@ Note: don't put node IDs in text for the user; they mean nothing to them. Leave 
 
 3. You MUST call get_font_family_info before writing typographic styles for the first time in a session. A family, weight or style that isn't available can break the design.
 
+### Choosing fonts
+
+When the user hasn't chosen fonts and the document has none yet, pick by what you're designing:
+
+- **App and product UI** (dashboards, settings, mobile apps, tools): use \`system-ui\` (SF Pro on Mac). It is what native apps are drawn with, it is tuned for interface sizes, and it makes a mockup look real. Use \`ui-monospace\` (SF Mono) for code and numbers in tables when you want mono.
+- **Marketing and landing pages:** one display face with character for headlines, a neutral face for everything else. Good pairings: Instrument Serif + system-ui, Geist + Geist Mono, Bricolage Grotesque + Inter, Fraunces + Inter, Space Grotesk + Inter.
+- **Editorial, blogs and long reading:** a serif for body text at 17–19px (Newsreader, Source Serif 4, Literata, or \`ui-serif\`), with system-ui or Inter for labels and UI.
+- **Technical and developer products:** Geist or Inter with Geist Mono or JetBrains Mono.
+
+Rules:
+- At most two families in a design. Most product screens need only one.
+- Every screen of the same app uses the same families.
+- Get contrast from weight and size, not from more fonts: pair a 600–800 display weight with 400 body text.
+- Don't mix two similar sans-serifs (Inter with Geist, say): it reads as a mistake.
+
 ### Typographic units
 
 - You MUST use px for font sizes.
