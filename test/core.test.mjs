@@ -321,3 +321,28 @@ test('a copied web page imports as positioned layers with its flex rows kept', (
   assert.equal(brand.text, 'Brand');
   assert.equal(brand.styles.fontFamily.split(',')[0].replace(/["']/g, ''), 'Helvetica Neue');
 });
+
+test('text written into an artboard inherits its text styles, as in CSS', () => {
+  const { write, node } = setup({ color: '#202820', fontFamily: 'Inter' });
+  const r = write('<div style="font-size:34px;font-weight:700">Notes</div>');
+  const t = node(r.createdNodes[0].id);
+  assert.equal(t.styles.color, '#202820');
+  assert.match(t.styles.fontFamily, /Inter/);
+});
+
+test('children of a flex row stay separate layers instead of one run of text', () => {
+  const { write, node } = setup();
+  const r = write('<div layer-name="Nav" style="display:flex;gap:40px"><span>Coffee</span><span style="color:#2F6F62">Subscriptions</span></div>');
+  const nav = node(r.createdNodes[0].id);
+  assert.equal(nav.type, 'frame');
+  assert.deepEqual(nav.children.map(c => [c.type, c.text]), [['text', 'Coffee'], ['text', 'Subscriptions']]);
+  assert.equal(nav.children[1].styles.color, '#2F6F62');
+});
+
+test('duplicating one layer several times in a call keeps the copies in order', () => {
+  const { file, write, node } = setup();
+  const row = write('<div style="display:flex"><div layer-name="A" style="width:10px;height:10px;background:#000"></div></div>');
+  const a = row.createdNodes[1].id;
+  const r = mutate(file, 'duplicate_nodes', { nodes: [{ id: a }, { id: a }] });
+  assert.deepEqual(node(row.createdNodes[0].id).children.map(c => c.id), [a, ...r.duplicatedNodes.map(d => d.newId)]);
+});

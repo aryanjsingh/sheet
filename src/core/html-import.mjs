@@ -1,7 +1,8 @@
 // HTML → Sheet nodes. The import rules:
 // - Text styles are inherited at import and baked into each Text node; Frames carry none. Text styles on the
 //   target container and its ancestors (e.g. color and font-family on an artboard) are inherited too.
-// - Rich text is flattened: <span>/<strong>/… inside text keep their text but not their styles.
+// - Rich text is flattened: <span>/<strong>/… inside text keep their text but not their styles. Inside a flex or
+//   grid container each child is its own layer instead, since CSS lays them out as separate items.
 // - No browser default styles: <h1>, <p>, <button> are plain text (16px system-ui, #000).
 // - Default line height is 1.2 × font size rounded up to an even pixel.
 // - A text element with box styles (padding, background, border…) becomes Frame + Text.
@@ -61,7 +62,9 @@ function convert(el, inherited, parent, ctx, depth = 0) {
   }
 
   const kids = [...el.childNodes].filter(c => !(c.nodeType === 3 && !c.textContent.trim() && !/ /.test(c.textContent)) && c.nodeType !== 8);
-  if (isTextOnly(el)) {
+  // Children of a flex or grid container are separate items (as in CSS), not one run of rich text.
+  const layoutContainer = /^(inline-)?(flex|grid)$/.test(boxStyles.display || '') && el.children.length > 0;
+  if (!layoutContainer && isTextOnly(el)) {
     const text = flattenText(el);
     if (!text.trim()) return emptyNode(ctx, name, boxStyles, parent);
     const hasBox = Object.keys(boxStyles).some(k => BOX_PROPS.test(k));

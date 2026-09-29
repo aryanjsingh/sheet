@@ -214,6 +214,7 @@ export function mutate(file, op, a, env = {}) {
     }
     case 'duplicate_nodes': {
       const duplicatedNodes = [];
+      const lastCopy = new Map(); // several copies of one layer in a call line up in order after it
       for (const item of a.nodes) {
         const { node, parent, page } = find(file, item.id);
         const copy = clone(node);
@@ -228,7 +229,9 @@ export function mutate(file, op, a, env = {}) {
           target.children.push(copy);
         } else {
           if (copy.type === 'artboard') { copy.type = 'frame'; delete copy.styles.left; delete copy.styles.top; }
-          target.children.splice(target === parent ? parent.children.indexOf(node) + 1 : target.children.length, 0, copy);
+          const after = target === parent ? (lastCopy.get(node.id) || node) : null;
+          target.children.splice(after ? target.children.indexOf(after) + 1 : target.children.length, 0, copy);
+          lastCopy.set(node.id, copy);
         }
         duplicatedNodes.push({ sourceId: node.id, newId: copy.id, name: copy.name, component: component(copy), ...placement(file, copy), descendantIdMap });
       }

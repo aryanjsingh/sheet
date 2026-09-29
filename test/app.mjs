@@ -2,6 +2,9 @@
 // that editor shortcuts survive the macOS Edit menu, and that quitting stops the server.
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 const pass = m => console.log(`  ✓ ${m}`);
 // Poll a condition evaluated in the page (evaluate awaits async code; waitForFunction does not).
 async function until(page, fn, arg, ms = 8000) {
@@ -9,7 +12,9 @@ async function until(page, fn, arg, ms = 8000) {
   while (Date.now() < end) { if (await page.evaluate(fn, arg)) return; await new Promise(r => setTimeout(r, 100)); }
   throw Error('Timed out waiting for the editor');
 }
-const app = await electron.launch({ args: ['app/main.mjs'], env: { ...process.env, SHEET_DATA_DIR: process.env.SHEET_DATA_DIR || '' } });
+// A throwaway data folder, so the check never writes into the user's own ~/Sheet files.
+const dataDir = process.env.SHEET_DATA_DIR || await mkdtemp(path.join(tmpdir(), 'sheet-app-'));
+const app = await electron.launch({ args: ['app/main.mjs'], env: { ...process.env, SHEET_DATA_DIR: dataDir } });
 try {
   const page = await app.firstWindow();
   await page.waitForSelector('#rail [data-tool]', { timeout: 30000 });
@@ -20,8 +25,10 @@ try {
   assert.equal((await mcp.json()).result.tools.length, 35);
   pass('MCP is up while the app is open (35 tools)');
   const rpc = (method, params) => fetch('http://127.0.0.1:4317/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }) }).then(r => r.json());
+  const boards = () => page.evaluate(async () => (await import('/app/store.mjs')).store.file.pages[0].children.length);
+  const initial = await boards();
   await rpc('tools/call', { name: 'create_artboard', arguments: { name: 'App check', styles: { width: '400px', height: '300px', backgroundColor: '#FFFFFF' } } });
-  await until(page, async () => (await import('/app/store.mjs')).store.file.pages[0].children.length > 0);
+  await until(page, async n => (await import('/app/store.mjs')).store.file.pages[0].children.length > n, initial);
   pass('an agent edit over MCP appears in the app window');
   // Shortcuts: select an artboard, ⌘D duplicates, ⌘Z undoes — through Electron's menu layer.
   const count = () => page.evaluate(async () => (await import('/app/store.mjs')).store.file.pages[0].children.length);
