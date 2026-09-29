@@ -200,7 +200,8 @@ To bring in designs from Figma, read the step-by-step workflow with \`get_guide(
 
 Sheet does not generate AI images; read \`get_guide({ topic: "image-generation" })\` for what to use instead. Unless the user provides images, use plain placeholders such as solid fills and SVG shapes.`;
 
-// An iOS-style status bar: Sheet's own drawing, laid out like the system bar (82×22 icon strip).
+// An iOS-style status bar, laid out like the system bar (82×22 icon strip): rounded signal bars,
+// fan-shaped Wi-Fi bands with rounded ends, and a smooth battery, drawn from geometry.
 const STATUS_BAR = `## Mobile status bar
 
 Start every mobile artboard with a status bar at the very top; it makes a mockup feel real. Do NOT draw your own: the icons are fiddly, easy to get wrong, and waste tokens.
@@ -215,11 +216,11 @@ Paste this as the first child of the mobile artboard. Don't change its spacing, 
   </div>
   <div layer-name="Icons" style="display: flex; flex-direction: column; flex: 1; align-items: center; justify-content: center;">
     <svg width="82" height="22" viewBox="0 0 82 22" style="flex-shrink: 0" fill="white">
-      <path d="M2.6 13h1c.6 0 1 .4 1 1v2.5c0 .6-.4 1-1 1h-1c-.6 0-1-.4-1-1V14c0-.6.4-1 1-1Zm5.2-2.5h1c.6 0 1 .4 1 1v5c0 .6-.4 1-1 1h-1c-.6 0-1-.4-1-1v-5c0-.6.4-1 1-1Zm5.2-2.5h1c.6 0 1 .4 1 1v7.5c0 .6-.4 1-1 1h-1c-.6 0-1-.4-1-1V9c0-.6.4-1 1-1Zm5.2-2.5h1c.6 0 1 .4 1 1v10c0 .6-.4 1-1 1h-1c-.6 0-1-.4-1-1v-10c0-.6.4-1 1-1Z" />
-      <path d="M36.6 5.6c3.3 0 6.3 1.3 8.5 3.4l-1.5 1.5a10 10 0 0 0-14 0l-1.5-1.5c2.2-2.1 5.2-3.4 8.5-3.4Zm0 4.3c2.1 0 4 .8 5.4 2.1l-1.5 1.5a5.6 5.6 0 0 0-7.8 0l-1.5-1.5c1.4-1.3 3.3-2.1 5.4-2.1Zm0 4.3c1 0 1.9.4 2.5 1l-2.5 2.5-2.5-2.5c.6-.6 1.5-1 2.5-1Z" />
-      <path fill-rule="evenodd" d="M58.3 5h12.4c2.1 0 3.2 0 4 .4a4 4 0 0 1 1.9 1.9c.4.8.4 1.9.4 4v.4c0 2.1 0 3.2-.4 4a4 4 0 0 1-1.9 1.9c-.8.4-1.9.4-4 .4H58.3c-2.1 0-3.2 0-4-.4a4 4 0 0 1-1.9-1.9c-.4-.8-.4-1.9-.4-4v-.4c0-2.1 0-3.2.4-4a4 4 0 0 1 1.9-1.9c.8-.4 1.9-.4 4-.4Zm0 1c-1.8 0-2.7 0-3.4.3a3 3 0 0 0-1.3 1.3c-.3.7-.3 1.6-.3 3.4v.4c0 1.8 0 2.7.3 3.4a3 3 0 0 0 1.3 1.3c.7.3 1.6.3 3.4.3h12.4c1.8 0 2.7 0 3.4-.3a3 3 0 0 0 1.3-1.3c.3-.7.3-1.6.3-3.4v-.4c0-1.8 0-2.7-.3-3.4a3 3 0 0 0-1.3-1.3c-.7-.3-1.6-.3-3.4-.3Z" style="opacity: .35" />
-      <path d="M58 7h13c1.4 0 2.1 0 2.6.3.5.2.9.6 1.1 1.1.3.5.3 1.2.3 2.6v1c0 1.4 0 2.1-.3 2.6-.2.5-.6.9-1.1 1.1-.5.3-1.2.3-2.6.3H58c-1.4 0-2.1 0-2.6-.3-.5-.2-.9-.6-1.1-1.1-.3-.5-.3-1.2-.3-2.6v-1c0-1.4 0-2.1.3-2.6.2-.5.6-.9 1.1-1.1.5-.3 1.2-.3 2.6-.3Z" />
-      <path d="M78 9.4c.8.3 1.3 1.1 1.3 2.1s-.5 1.8-1.3 2.1V9.4Z" style="opacity: .35" />
+      <path d="M2.5 13h1.2a1 1 0 0 1 1 1v2.5a1 1 0 0 1 -1 1h-1.2a1 1 0 0 1 -1 -1v-2.5a1 1 0 0 1 1 -1ZM7.7 10.5h1.2a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-1.2a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1ZM12.9 8h1.2a1 1 0 0 1 1 1v7.5a1 1 0 0 1 -1 1h-1.2a1 1 0 0 1 -1 -1v-7.5a1 1 0 0 1 1 -1ZM18.1 5.5h1.2a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-1.2a1 1 0 0 1 -1 -1v-10a1 1 0 0 1 1 -1Z" />
+      <path d="M28.23 8.6A12.2 12.2 0 0 1 44.91 8.6A0.48 0.48 0 0 1 44.92 9.29L43.84 10.35A0.48 0.48 0 0 1 43.18 10.36A9.73 9.73 0 0 0 29.96 10.36A0.48 0.48 0 0 1 29.3 10.35L28.22 9.29A0.48 0.48 0 0 1 28.23 8.6ZM31.18 11.49A8.07 8.07 0 0 1 41.96 11.49A0.48 0.48 0 0 1 41.97 12.19L40.8 13.34A0.48 0.48 0 0 1 40.15 13.36A5.47 5.47 0 0 0 32.99 13.36A0.48 0.48 0 0 1 32.34 13.34L31.17 12.19A0.48 0.48 0 0 1 31.18 11.49ZM34.22 14.42A3.87 3.87 0 0 1 38.92 14.42A0.48 0.48 0 0 1 38.96 15.15L36.71 17.36A0.2 0.2 0 0 1 36.43 17.36L34.18 15.15A0.48 0.48 0 0 1 34.22 14.42Z" />
+      <path fill-rule="evenodd" d="M56.47 5H72.53C74.99 5 77 7.01 77 9.47V13.53C77 15.99 74.99 18 72.53 18H56.47C54.01 18 52 15.99 52 13.53V9.47C52 7.01 54.01 5 56.47 5ZM56.47 6H72.53C74.44 6 76 7.56 76 9.47V13.53C76 15.44 74.44 17 72.53 17H56.47C54.56 17 53 15.44 53 13.53V9.47C53 7.56 54.56 6 56.47 6Z" style="opacity: .35" />
+      <path d="M56.47 7H72.53C73.89 7 75 8.11 75 9.47V13.53C75 14.89 73.89 16 72.53 16H56.47C55.11 16 54 14.89 54 13.53V9.47C54 8.11 55.11 7 56.47 7Z" />
+      <path d="M78 9.5v4.08c0.8 -.3 1.33 -1.1 1.33 -2.04s-0.53 -1.74 -1.33 -2.04Z" style="opacity: .4" />
     </svg>
   </div>
 </div>
