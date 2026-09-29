@@ -104,13 +104,12 @@ export function createFonts(cacheDir) {
   // The shape get_font_family_info returns.
   async function info(names) {
     const [meta, installed] = await Promise.all([google(), local()]);
-    const fontsPerFamily = {};
+    const fontsPerFamily = {}, generic = [];
     for (const name of names) {
       const key = name.trim().toLowerCase();
-      if (isGenericFamily(key)) {
-        fontsPerFamily[name] = [['Regular', 400, false], ['Italic', 400, true], ['Bold', 700, false], ['Bold Italic', 700, true]].map(([style, weight, isItalic]) => ({ style, weight, isItalic, source: 'System' }));
-        continue;
-      }
+      // Generic CSS families (system-ui, sans-serif…) aren't fonts: they look different on every machine and
+      // have no fixed set of weights, so they're reported as unavailable and agents pick a named family.
+      if (isGenericFamily(key)) { fontsPerFamily[name] = []; generic.push(name); continue; }
       const g = meta.get(key);
       if (g) {
         const axes = Object.fromEntries((g.axes || []).map(a => [a.tag, { tag: a.tag, min: a.min, max: a.max }]));
@@ -129,7 +128,7 @@ export function createFonts(cacheDir) {
       fontsPerFamily[name] = [];
     }
     const missing = Object.entries(fontsPerFamily).filter(([, v]) => !v.length).map(([k]) => k);
-    return { fontsPerFamily, ...(missing.length ? { notFound: missing, note: 'Not installed and not on Google Fonts. Text will fall back to system-ui.' } : {}) };
+    return { fontsPerFamily, generic, ...(missing.length ? { notFound: missing, note: 'Not installed and not on Google Fonts. Text will fall back to system-ui.' } : {}) };
   }
 
   async function list(query = '', limit = 50) {

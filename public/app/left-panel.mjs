@@ -10,7 +10,7 @@ let dragId = null, renaming = null, leftTab = 'design', pagesOpen = true;
 // ---------- header & file menu ----------
 $('#toggle-ui').innerHTML = icons.sidebar;
 $('#add-page').innerHTML = icons.plus;
-$('#file-menu-button').addEventListener('click', e => menu(e.currentTarget, [
+function fileMenu(e) { menu(e.currentTarget, [
   { heading: 'Files' },
   ...store.files.map(f => ({ label: f.name, checked: f.id === store.file.id, run: () => f.id !== store.file.id && ui('open_file', { fileId: f.id }).then(() => { store.selection = []; history.replaceState(null, '', `/?file=${f.id}`); }).catch(fail) })),
   'sep',
@@ -19,7 +19,9 @@ $('#file-menu-button').addEventListener('click', e => menu(e.currentTarget, [
   { label: 'Rename…', run: renameFile },
   'sep',
   { label: 'Delete file…', disabled: store.files.length < 2, run: () => dialog({ title: `Delete “${store.file.name}”?`, body: '<p>This removes the file from this computer. It can\'t be undone.</p>', actions: [{ label: 'Cancel' }, { label: 'Delete', danger: true, run: () => ui('delete_file', { fileId: store.file.id }) }] }) },
-]));
+]); }
+$('#file-menu-button').addEventListener('click', fileMenu);
+$('#strip-files').addEventListener('click', fileMenu);
 function renameFile() {
   dialog({ title: 'Rename file', body: `<label for="rename-input">Name</label><input id="rename-input" type="text" value="${esc(store.file.name)}">`, actions: [{ label: 'Cancel' }, { label: 'Rename', primary: true, run: d => ui('rename_file', { name: d.querySelector('#rename-input').value }) }] });
 }

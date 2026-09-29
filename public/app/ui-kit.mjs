@@ -1,5 +1,6 @@
 // Small UI primitives: toast, menu, dialog, tooltip, and scrubbable number labels.
 import { icons } from './icons.mjs';
+import { placeMenu } from './viewport.mjs';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -18,8 +19,14 @@ export function toast(message, { error = false, duration = 2600 } = {}) {
 export const fail = e => toast(e?.message || String(e), { error: true, duration: 4000 });
 
 // ---- menus ----
-let openMenu = null;
-export function closeMenu() { openMenu?.remove(); openMenu = null; }
+let openMenu = null, menuAnchor = null, repositionMenu = null, menuObserver = null;
+export function closeMenu({ restoreFocus = false } = {}) {
+  const anchor = menuAnchor;
+  menuObserver?.disconnect();
+  openMenu?.remove();
+  openMenu = menuAnchor = repositionMenu = menuObserver = null;
+  if (restoreFocus && anchor?.isConnected) anchor.focus?.({ preventScroll: true });
+}
 /**
  * items: [{ label, shortcut, run, disabled, checked } | 'sep' | { heading }]
  * anchor: element or {x, y}
@@ -38,35 +45,48 @@ export function menu(anchor, items, { className = '', search = false, align = 's
       b.addEventListener('click', () => { closeMenu(); item.run?.(); });
       el.append(b);
     }
+    if (openMenu === el) position();
   };
   if (search) {
     const input = h('<input class="menu-search" placeholder="Search…" aria-label="Search">');
     input.addEventListener('input', () => { filter = input.value.toLowerCase(); render(); search.onInput?.(input.value, (next) => { items = next; render(); }); });
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') el.querySelector('button:not(:disabled)')?.click(); if (e.key === 'Escape') closeMenu(); });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') el.querySelector('button:not(:disabled)')?.click(); });
     el.append(input);
     setTimeout(() => input.focus());
   }
   render();
   $('#menu-layer').append(el);
-  const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
-  const w = el.offsetWidth, hgt = el.offsetHeight;
-  let x = align === 'end' ? r.right - w : r.left, y = r.bottom + 4;
-  if (y + hgt > innerHeight - 8) { y = Math.max(8, r.top - hgt - 4); el.style.setProperty('--origin', 'bottom left'); }
-  x = Math.max(8, Math.min(x, innerWidth - w - 8));
-  Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+  function position() {
+    if (!el.isConnected) return;
+    const isElement = typeof anchor.getBoundingClientRect === 'function';
+    if (isElement && (!anchor.isConnected || !anchor.getClientRects().length || getComputedStyle(anchor).visibility === 'hidden')) return closeMenu();
+    const r = isElement ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
+    const p = placeMenu(r, { width: el.offsetWidth, height: el.offsetHeight }, { width: innerWidth, height: innerHeight }, align);
+    Object.assign(el.style, { left: `${p.left}px`, top: `${p.top}px` });
+    el.style.setProperty('--origin', p.origin);
+  }
   openMenu = el;
+  menuAnchor = anchor;
+  repositionMenu = position;
+  position();
+  if (!el.isConnected) return el;
+  menuObserver = new ResizeObserver(position);
+  menuObserver.observe(el);
+  if (anchor instanceof Element) menuObserver.observe(anchor);
   el.addEventListener('keydown', e => {
     const buttons = [...el.querySelectorAll('button:not(:disabled)')];
     const i = buttons.indexOf(document.activeElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); buttons[(i + 1) % buttons.length]?.focus(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length]?.focus(); }
-    if (e.key === 'Escape') closeMenu();
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu({ restoreFocus: true }); }
   });
   if (!search) setTimeout(() => el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }));
   return el;
 }
 addEventListener('pointerdown', e => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
+addEventListener('resize', () => { repositionMenu?.(); hideTooltip(); });
+addEventListener('scroll', e => { if (openMenu && !openMenu.contains(e.target)) repositionMenu?.(); hideTooltip(); }, true);
 
 // ---- dialog ----
 export function dialog({ title, body, actions = [], onOpen, wide = false }) {
@@ -98,6 +118,10 @@ export async function copy(text) {
 
 // ---- tooltips (first one delays, neighbours appear instantly) ----
 let tipEl, tipTimer, warmUntil = 0;
+function hideTooltip() {
+  clearTimeout(tipTimer);
+  if (tipEl) { tipEl.remove(); tipEl = null; warmUntil = Date.now() + 600; }
+}
 export function tooltip(target, label, shortcut) {
   target.setAttribute('aria-label', label);
   target.addEventListener('pointerenter', () => {
@@ -107,13 +131,19 @@ export function tooltip(target, label, shortcut) {
       tipEl = h(`<div class="tip">${esc(label)}${shortcut ? `<kbd>${esc(shortcut)}</kbd>` : ''}</div>`);
       document.body.append(tipEl);
       const r = target.getBoundingClientRect();
-      Object.assign(tipEl.style, { left: `${r.right + 8}px`, top: `${r.top + r.height / 2 - tipEl.offsetHeight / 2}px` });
+      const w = tipEl.offsetWidth, hgt = tipEl.offsetHeight;
+      const x = r.right + 8 + w <= innerWidth - 8 ? r.right + 8 : r.left - w - 8;
+      Object.assign(tipEl.style, {
+        left: `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`,
+        top: `${Math.max(8, Math.min(r.top + r.height / 2 - hgt / 2, innerHeight - hgt - 8))}px`,
+      });
     };
     Date.now() < warmUntil ? show() : (tipTimer = setTimeout(show, 450));
   });
-  target.addEventListener('pointerleave', () => { clearTimeout(tipTimer); if (tipEl) { tipEl.remove(); tipEl = null; warmUntil = Date.now() + 600; } });
-  target.addEventListener('pointerdown', () => { clearTimeout(tipTimer); tipEl?.remove(); tipEl = null; });
+  target.addEventListener('pointerleave', hideTooltip);
+  target.addEventListener('pointerdown', hideTooltip);
 }
+addEventListener('blur', hideTooltip);
 
 // Drag a field label horizontally to change its number (Shift = ×10).
 export function scrubbable(label, input, commit) {

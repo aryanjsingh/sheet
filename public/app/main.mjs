@@ -2,7 +2,7 @@
 import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, h, esc, menu, dialog, toast, fail, copy, tooltip } from './ui-kit.mjs';
-import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, isTyping, startEditing, drawOverlay } from './canvas.mjs';
+import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, isTyping, startEditing } from './canvas.mjs';
 import { render as renderLeft } from './left-panel.mjs';
 import { render as renderInspector, connectDialog, toggleCode } from './inspector.mjs';
 import { renderNode } from '/core/render.mjs';
@@ -31,11 +31,10 @@ on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAl
 
 // ---------- window strip (desktop app) ----------
 if (/Electron/.test(navigator.userAgent)) document.documentElement.classList.add('in-app');
-$('#strip-files').addEventListener('click', () => $('#file-menu-button').click());
 $('#strip-tab').addEventListener('dblclick', () => $('#file-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
 
 // ---------- header ----------
-$('#toggle-ui').addEventListener('click', () => { $('#app').classList.toggle('ui-hidden'); requestAnimationFrame(drawOverlay); });
+$('#toggle-ui').addEventListener('click', () => { $('#app').classList.toggle('ui-hidden'); });
 $('#zoom-button').addEventListener('click', e => menu(e.currentTarget, [
   { label: 'Zoom in', shortcut: '⌘+', run: () => setZoom(view().zoom * 1.25) },
   { label: 'Zoom out', shortcut: '⌘−', run: () => setZoom(view().zoom / 1.25) },
@@ -54,9 +53,16 @@ $('#empty-artboard').addEventListener('click', newArtboardDialog);
 $('#empty-connect').addEventListener('click', connectDialog);
 $('#shortcuts-button').addEventListener('click', shortcutsDialog);
 
+// The agent avatar looks busy while it's marked as working, or for a short while after its last call;
+// a timer re-checks when that window closes (nothing else would redraw it once the agent goes quiet).
+let presenceTimer;
 function renderPresence() {
   const recent = store.activity.find(a => a.source === 'agent');
-  const active = store.file.working.length > 0 || (recent && Date.now() - new Date(recent.time) < 20000);
+  // An agent that has said it's done (finish_working_on_nodes) is idle right away.
+  const since = recent && recent.name !== 'finish_working_on_nodes' ? Date.now() - new Date(recent.time) : Infinity;
+  const active = store.file.working.length > 0 || since < 8000;
+  clearTimeout(presenceTimer);
+  if (!store.file.working.length && since < 8000) presenceTimer = setTimeout(renderPresence, 8000 - since + 50);
   $('#presence').innerHTML = `<span class="avatar you" title="You">Y</span>${store.activity.some(a => a.source === 'agent') || store.file.working.length ? `<span class="avatar agent ${active ? 'active' : ''}" title="${active ? 'Agent is working' : 'Agent connected'}">${icons.agent}</span>` : ''}`;
 }
 on(() => renderPresence());

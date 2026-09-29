@@ -1,5 +1,6 @@
 // HTML → Sheet nodes. The import rules:
-// - Text styles are inherited at import and baked into each Text node; Frames carry none.
+// - Text styles are inherited at import and baked into each Text node; Frames carry none. Text styles on the
+//   target container and its ancestors (e.g. color and font-family on an artboard) are inherited too.
 // - Rich text is flattened: <span>/<strong>/… inside text keep their text but not their styles.
 // - No browser default styles: <h1>, <p>, <button> are plain text (16px system-ui, #000).
 // - Default line height is 1.2 × font size rounded up to an even pixel.
@@ -25,7 +26,7 @@ export function importHTML(body, ctx) {
   ctx.warnings ||= [];
   ctx.count = 0;
   const parent = { styles: ctx.parentStyles || { display: 'flex', flexDirection: 'column' } };
-  return [...body.childNodes].map(el => convert(el, {}, parent, ctx)).flat().filter(Boolean);
+  return [...body.childNodes].map(el => convert(el, { ...(ctx.inherited || {}) }, parent, ctx)).flat().filter(Boolean);
 }
 
 function ownStyles(el, ctx) {

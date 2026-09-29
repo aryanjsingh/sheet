@@ -64,6 +64,7 @@ HTML and CSS rules:
 - Use <pre> or white-space: pre for code blocks and indented text.
 - Do NOT use emoji as icons. Use SVG icons or images.
 - Rich text isn't supported: a code snippet should be one element with a single text color and pre whitespace.
+- Text inherits text styles (color, font-family, font-size…) from its ancestors, including the frame or artboard you write into, as in CSS.
 - Name layers in the layer tree with the layer-name attribute, e.g. <div layer-name="Hero">.
 - Local images MUST be absolute paths in an img starting with sheet-asset://, e.g. <img src="sheet-asset:///Users/name/image.svg">.
 - For images, read the "image-generation" guide.`,

@@ -170,10 +170,11 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
     },
     async get_font_family_info(a) {
       // Errors first for unavailable families, then the styles of each family found.
-      const { fontsPerFamily } = await fonts.info(a.familyNames);
+      const { fontsPerFamily, generic } = await fonts.info(a.familyNames);
       const errors = Object.entries(fontsPerFamily).filter(([, v]) => !v.length).map(([k]) => `Font family "${k}" is not available.`);
       const found = Object.fromEntries(Object.entries(fontsPerFamily).filter(([, v]) => v.length).map(([k, v]) => [k, v.map(({ source, ...f }) => f)]));
-      return [json({ ...(errors.length ? { errors } : {}), fontsPerFamily: found })];
+      const hint = generic.length ? { hint: `${generic.map(g => `"${g}"`).join(', ')} ${generic.length > 1 ? 'are generic CSS families' : 'is a generic CSS family'}, not a font: it renders differently on every machine and has no fixed weights. Use a named family, e.g. Inter for a native-feeling sans-serif.` } : {};
+      return [json({ ...(errors.length ? { errors } : {}), ...(Object.keys(found).length ? { fontsPerFamily: found } : {}), ...hint })];
     },
     async find_nodes(a) {
       const f = read(a.fileId);

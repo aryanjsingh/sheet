@@ -6,7 +6,7 @@ export const store = {
   token: null, origin: '', root: '',
   file: null, files: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
-  views: {}, // pageId → { zoom, x, y }
+  views: {}, // [fileId, pageId] → pan, zoom, fit mode and last canvas size
 };
 
 export const on = fn => (listeners.add(fn), () => listeners.delete(fn));

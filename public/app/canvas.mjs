@@ -5,6 +5,7 @@ import { isGenericFamily } from '/core/css.mjs';
 import { store, on, emit, ui, select, page, nodeOf } from './store.mjs';
 import { $, h, esc, toast, fail } from './ui-kit.mjs';
 import { shownMode } from './sizing.mjs';
+import { fitView, recenterView, MIN_ZOOM } from './viewport.mjs';
 
 const canvas = $('#canvas'), world = $('#world');
 const hoverBox = $('#hover-box'), selectionLayer = $('#selection'), dropLine = $('#drop-line'), marquee = $('#marquee');
@@ -17,15 +18,16 @@ const fileFontStyle = document.head.appendChild(document.createElement('style'))
 
 // ---------- view ----------
 export function view() {
-  const pid = store.file.activePageId;
-  return (store.views[pid] ||= { zoom: 0.5, x: 80, y: 80, fitted: false });
+  const key = JSON.stringify([store.file.id, store.file.activePageId]);
+  return (store.views[key] ||= { zoom: 0.5, x: 80, y: 80, fitted: false, fitIds: null, viewport: visibleArea() });
 }
 function applyView() {
   const v = view();
   world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
   for (const b of boards.values()) fitLabel(b, v.zoom);
-  $('#zoom-button').textContent = `${Math.round(v.zoom * 100)}%`;
+  $('#zoom-button').textContent = `${Number((v.zoom * 100).toFixed(v.zoom < 0.1 ? 1 : 0))}%`;
   drawOverlay();
+  renderPins();
 }
 // Board names stay at screen size and never run past their board: truncated with "…", hidden when there's no room.
 function fitLabel(b, zoom) {
@@ -42,7 +44,8 @@ export function visibleArea() {
 }
 export function setZoom(zoom, anchor = { x: visibleArea().cx, y: visibleArea().cy }) {
   const v = view();
-  const z = Math.min(64, Math.max(0.02, zoom));
+  v.fitIds = null;
+  const z = Math.min(64, Math.max(MIN_ZOOM, zoom));
   v.x = anchor.x - (anchor.x - v.x) * (z / v.zoom);
   v.y = anchor.y - (anchor.y - v.y) * (z / v.zoom);
   v.zoom = z;
@@ -60,13 +63,32 @@ export function zoomToFit(ids) {
   if (!rects.length) return;
   const x0 = Math.min(...rects.map(r => r.x)), y0 = Math.min(...rects.map(r => r.y));
   const x1 = Math.max(...rects.map(r => r.x + r.w)), y1 = Math.max(...rects.map(r => r.y + r.h));
-  const pad = 48, a = visibleArea();
-  const zoom = Math.min(1, (a.width - pad * 2) / (x1 - x0), (a.height - pad * 2 - 24) / (y1 - y0));
-  v.zoom = Math.max(0.02, zoom);
-  v.x = a.left + (a.width - (x1 - x0) * v.zoom) / 2 - x0 * v.zoom;
-  v.y = a.top + Math.max(pad + 16, (a.height - (y1 - y0) * v.zoom) / 2) - y0 * v.zoom;
+  const a = visibleArea();
+  Object.assign(v, fitView({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, a));
+  v.fitted = true;
+  v.fitIds = ids?.length ? [...ids] : []; // [] fits the page; null keeps a manual pan/zoom.
+  v.viewport = a;
   applyView();
+  return true;
 }
+
+// Watch the actual canvas, including panel toggles and responsive grid changes.
+// Fit mode keeps the artwork visible; manual views keep the same world point at the center.
+function resizeViewport() {
+  if (!store.file) return false;
+  const v = view(), area = visibleArea(), before = v.viewport;
+  if (!area.width || !area.height) return false;
+  v.viewport = area;
+  if (!v.fitted || !before || (before.width === area.width && before.height === area.height)) return false;
+  if (v.fitIds !== null && zoomToFit(v.fitIds)) return true;
+  v.fitIds = null;
+  Object.assign(v, recenterView(v, before, area));
+  applyView();
+  return true;
+}
+// ResizeObserver runs after layout and before paint. Updating only transforms here
+// avoids a frame of stale artwork when the panels change the canvas dimensions.
+new ResizeObserver(resizeViewport).observe(canvas);
 const toWorld = (clientX, clientY) => { const c = canvas.getBoundingClientRect(), v = view(); return { x: (clientX - c.left - v.x) / v.zoom, y: (clientY - c.top - v.y) / v.zoom }; };
 
 // ---------- fonts ----------
@@ -109,21 +131,37 @@ export function render() {
     fitLabel(b, view().zoom);
     const working = file.working.includes(a.id);
     b.el.classList.toggle('working', working);
-    b.label.querySelector('.agent-chip')?.remove();
-    if (working) b.label.append(h('<span class="agent-chip">Agent working</span>'));
+    const chip = b.label.querySelector('.agent-chip');
+    if (working && !chip) b.label.append(h('<span class="agent-chip">Agent working</span>'));
+    if (!working && chip) chip.remove();
     const key = JSON.stringify(a);
     if (key !== b.key && !(editing && b.content.contains(editing.el))) {
+      const before = b.key ? new Set([...b.content.querySelectorAll('[data-id]')].map(e => e.dataset.id)) : null;
       b.key = key;
       b.content.innerHTML = renderNode(a, { ids: true, artboard: true });
       snapTextWidths(b.content);
+      // The outline and the working glow follow the artboard's own corners (a rounded phone stays round).
+      const root = b.content.firstElementChild;
+      b.content.style.borderRadius = root ? getComputedStyle(root).borderRadius : '';
+      if (before && working) revealNew(b.content, before);
     }
     if (world.children[index] !== b.el) world.insertBefore(b.el, world.children[index] || null); // DOM order = page order
   });
   for (const [id, b] of boards) if (!seen.has(id)) { b.el.remove(); boards.delete(id); }
   $('#empty').hidden = pg.children.length > 0;
   if (!view().fitted && pg.children.length) { view().fitted = true; requestAnimationFrame(() => zoomToFit()); }
-  renderPins();
-  applyView();
+  applyView(); // Measurements must use this page's transform, including when returning to a resized page.
+  resizeViewport();
+}
+
+// Layers an agent just added fade in with a brief outline, so the build is easy to follow.
+function revealNew(content, before) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const el of content.querySelectorAll('[data-id]')) {
+    if (before.has(el.dataset.id) || !before.has(el.parentElement?.closest('[data-id]')?.dataset.id)) continue;
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    el.animate([{ outline: '1.5px solid rgba(12, 140, 233, 0.9)', outlineOffset: '0px' }, { outline: '1.5px solid rgba(12, 140, 233, 0)', outlineOffset: '0px' }], { duration: 900, easing: 'ease-out' });
+  }
 }
 
 function renderPins() {
@@ -141,6 +179,12 @@ function renderPins() {
 }
 
 export const elementFor = id => world.querySelector(`[data-id="${CSS.escape(id)}"]`);
+// A layer's corner radii at the current zoom, for outlines drawn over it.
+function screenRadius(el) {
+  const cs = getComputedStyle(el), z = view().zoom;
+  const corner = v => v.split(' ').map(p => /px$/.test(p) ? `${parseFloat(p) * z}px` : p).join(' ');
+  return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(corner).join(' ');
+}
 function screenRect(el) { const r = el.getBoundingClientRect(), c = canvas.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; }
 
 // ---------- overlay ----------
@@ -149,14 +193,14 @@ export function drawOverlay() {
   hoverBox.style.display = 'none';
   if (hoverId && !store.selection.includes(hoverId) && !gesture) {
     const el = elementFor(hoverId);
-    if (el) { const r = screenRect(el); Object.assign(hoverBox.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); }
+    if (el) { const r = screenRect(el); Object.assign(hoverBox.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderRadius: screenRadius(el) }); }
   }
   for (const b of boards.values()) b.el.classList.toggle('selected', store.selection.includes(b.el.dataset.board));
   const rects = store.selection.map(id => ({ id, el: elementFor(id) })).filter(x => x.el);
   if (!rects.length || editing) return;
   for (const { el } of rects) {
     const r = screenRect(el);
-    selectionLayer.append(h(`<div class="sel ${rects.length > 1 ? 'secondary' : ''}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`));
+    selectionLayer.append(h(`<div class="sel ${rects.length > 1 ? 'secondary' : ''}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;border-radius:${screenRadius(el)}"></div>`));
   }
   const all = rects.map(x => screenRect(x.el));
   const x0 = Math.min(...all.map(r => r.x)), y0 = Math.min(...all.map(r => r.y)), x1 = Math.max(...all.map(r => r.x + r.w)), y1 = Math.max(...all.map(r => r.y + r.h));
@@ -286,7 +330,7 @@ function capture(e, move, up) {
 function startPan(e) {
   const v = view(), x0 = e.clientX, y0 = e.clientY, vx = v.x, vy = v.y;
   gesture = 'pan'; canvas.classList.add('panning');
-  capture(e, ev => { v.x = vx + ev.clientX - x0; v.y = vy + ev.clientY - y0; applyView(); });
+  capture(e, ev => { v.fitIds = null; v.x = vx + ev.clientX - x0; v.y = vy + ev.clientY - y0; applyView(); });
 }
 
 function startMarquee(e) {
@@ -540,13 +584,12 @@ canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const c = canvas.getBoundingClientRect();
   if (e.ctrlKey || e.metaKey) setZoom(view().zoom * Math.exp(-e.deltaY * (e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 50 ? 0.01 : 0.002)), { x: e.clientX - c.left, y: e.clientY - c.top });
-  else { const v = view(); v.x -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX; v.y -= e.shiftKey && !e.deltaX ? 0 : e.deltaY; applyView(); }
+  else { const v = view(); v.fitIds = null; v.x -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX; v.y -= e.shiftKey && !e.deltaX ? 0 : e.deltaY; applyView(); }
 }, { passive: false });
 
 addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && !isTyping(e)) { spaceDown = true; canvas.classList.add('space'); if (document.activeElement === document.body || canvas.contains(document.activeElement)) e.preventDefault(); } });
 addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; canvas.classList.remove('space'); } });
 addEventListener('blur', () => { spaceDown = false; canvas.classList.remove('space'); });
-addEventListener('resize', drawOverlay);
 export const isTyping = e => e.target.closest?.('input, textarea, select, [contenteditable="plaintext-only"], [contenteditable="true"]');
 
 export function setTool(tool) {
