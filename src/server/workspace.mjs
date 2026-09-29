@@ -11,7 +11,7 @@ import { createAssets } from './assets.mjs';
 const parse = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document.body;
 const HISTORY_LIMIT = 150;
 
-export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317', oklab } = {}) {
+export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317', oklab, resolveFont } = {}) {
   const filesDir = paths.designs;
   await fs.mkdir(filesDir, { recursive: true });
   await fs.mkdir(paths.system, { recursive: true });
@@ -97,6 +97,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       }
       const draft = clone(file);
       const result = mutate(draft, op, args, { parse, assetNames, userId: user?.id, userName: user?.name });
+      if (resolveFont) await resolveFonts(draft, op, args, result);
       draft.revision++;
       draft.updatedAt = new Date().toISOString();
       if (source === 'agent') markWorking(draft, op, args, result);
@@ -117,6 +118,26 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const found = locate(file, id);
       const board = found?.artboard?.id;
       if (board && !file.working.includes(board)) file.working.push(board);
+    }
+  }
+
+  // Text layers that were written or restyled store the font they will actually use (see fonts.resolve).
+  async function resolveFonts(file, op, args, result) {
+    const ids = op === 'write_html' || op === 'import_tree' ? (result?.createdNodes || []).map(n => n.id)
+      : op === 'update_styles' ? (args.updates || []).filter(u => Object.keys(u.styles || {}).some(k => /^font(-?family|-?weight|-?style)?$|^fontFamily$|^fontWeight$|^fontStyle$/i.test(k))).flatMap(u => u.nodeIds || [])
+      : [];
+    const nodes = [];
+    const collect = n => { if (n.type === 'text') nodes.push(n); n.children?.forEach(collect); };
+    for (const id of new Set(ids)) { const found = locate(file, id); if (found) collect(found.node); }
+    for (const n of nodes) {
+      const family = n.styles.fontFamily;
+      if (!family || /var\(/.test(family)) continue;
+      const r = await resolveFont(family, n.styles.fontWeight || '400', n.styles.fontStyle === 'italic').catch(() => null);
+      if (!r) continue;
+      n.styles.fontFamily = r.fontFamily;
+      n.styles.fontWeight = r.fontWeight;
+      if (r.fontVariationSettings) n.styles.fontVariationSettings = r.fontVariationSettings;
+      else if (/^"wght" /.test(n.styles.fontVariationSettings || '')) delete n.styles.fontVariationSettings;
     }
   }
 

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { find, locate, pageOf, walk, component, summary, container } from '../core/document.mjs';
-import { fontStack, normalizeStyles } from '../core/css.mjs';
+import { fontStack, normalizeStyles, displayFamily } from '../core/css.mjs';
 import { toJSX } from '../core/jsx.mjs';
 import { tokenCSS, familiesIn } from '../core/render.mjs';
 import { GUIDES } from './guide.mjs';
@@ -40,12 +40,13 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
   }
   async function basicInfo(file, pid) {
     const page = pageOf(file, pid);
-    const families = new Set(); for (const p of file.pages) for (const a of p.children) familiesIn(a, families);
+    const families = new Set();
+    for (const { node } of walk(file)) if (node.styles?.fontFamily && !/var\(/.test(node.styles.fontFamily)) families.add(displayFamily(node.styles.fontFamily));
     return {
       fileName: file.name, pageName: page.name, pageId: page.id, url: `${origin}/?file=${file.id}&page=${page.id}`, rootNodeId: `root_node_${page.id}`,
       nodeCount: [...walk(file)].length + 1, artboardCount: page.children.length, artboards: await artboardInfo(file, page),
       pages: file.pages.map(p => ({ id: p.id, name: p.name, isActive: p.id === file.activePageId })),
-      fontFamilies: [...families].map(f => /^system-ui$|^sans-serif$/i.test(f) ? 'System Sans-Serif' : f).filter((f, i, all) => all.indexOf(f) === i),
+      fontFamilies: [...families],
       tokens: { items: file.tokens.map(t => ({ name: t.name, type: t.type, value: t.value })) },
     };
   }
@@ -170,11 +171,10 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
     },
     async get_font_family_info(a) {
       // Errors first for unavailable families, then the styles of each family found.
-      const { fontsPerFamily, generic } = await fonts.info(a.familyNames);
+      const { fontsPerFamily } = await fonts.info(a.familyNames);
       const errors = Object.entries(fontsPerFamily).filter(([, v]) => !v.length).map(([k]) => `Font family "${k}" is not available.`);
       const found = Object.fromEntries(Object.entries(fontsPerFamily).filter(([, v]) => v.length).map(([k, v]) => [k, v.map(({ source, ...f }) => f)]));
-      const hint = generic.length ? { hint: `${generic.map(g => `"${g}"`).join(', ')} ${generic.length > 1 ? 'are generic CSS families' : 'is a generic CSS family'}, not a font: it renders differently on every machine and has no fixed weights. Use a named family, e.g. Inter for a native-feeling sans-serif.` } : {};
-      return [json({ ...(errors.length ? { errors } : {}), ...(Object.keys(found).length ? { fontsPerFamily: found } : {}), ...hint })];
+      return [json({ ...(errors.length ? { errors } : {}), ...(Object.keys(found).length ? { fontsPerFamily: found } : {}) })];
     },
     async find_nodes(a) {
       const f = read(a.fileId);

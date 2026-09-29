@@ -7,8 +7,11 @@ const ROOT_DEFAULTS = { fontSynthesis: 'none', WebkitFontSmoothing: 'antialiased
 // Styles as exported: boxSizing on every element, root rendering defaults, the font
 // fallback stack, text's default white-space omitted, keys sorted case-insensitively.
 // The exported root loses its own placement; a layer with absolute children becomes their
-// containing block; the text rendering defaults only appear when the subtree has text.
+// containing block; the text rendering defaults only appear when the subtree has text, and the
+// root's line font (12px/16px) only when it holds inline-level layers.
 const hasText = n => n.type === 'text' || (n.children || []).some(c => !c.hidden && hasText(c));
+// Inline-level layers sit on a line whose height comes from the inherited font (12px/16px).
+const hasInline = n => (n.children || []).some(c => !c.hidden && (/^inline/.test(c.styles.display || '') || hasInline(c)));
 function exportStyles(node, root, inFlowAfterAbsolute = false) {
   const s = { boxSizing: 'border-box', ...node.styles };
   for (const [k, v] of Object.entries(s)) if (isDefault(k, v)) delete s[k];
@@ -19,12 +22,13 @@ function exportStyles(node, root, inFlowAfterAbsolute = false) {
     const omitSize = node.jsxSize === false || (node.jsxSize === undefined && s.position === 'absolute' && /px$/.test(s.width || '') && /px$/.test(s.height || ''));
     if (omitSize) { delete s.width; delete s.height; }
   }
-  if (root) for (const k of ['position', 'left', 'top', 'right', 'bottom', 'zIndex']) delete s[k];
+  if (root) for (const k of ['position', 'left', 'top', 'right', 'bottom', 'inset', 'zIndex']) delete s[k];
   if (!s.position && (node.children || []).some(c => !c.hidden && c.styles.position === 'absolute')) s.position = 'relative';
   if (!s.position && inFlowAfterAbsolute) s.position = 'relative';
   if (s.fontFamily) s.fontFamily = fontStack(s.fontFamily);
   if (node.type === 'text' && /^pre(-wrap)?$/.test(s.whiteSpace || '') && !node.text.includes('\n')) delete s.whiteSpace;
   if (root && hasText(node)) Object.assign(s, ROOT_DEFAULTS);
+  if (root && node.type !== 'text' && hasInline(node)) { s.fontSize ??= '12px'; s.lineHeight ??= '16px'; }
   return Object.fromEntries(Object.entries(s).sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase())));
 }
 

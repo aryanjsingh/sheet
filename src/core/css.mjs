@@ -1,5 +1,5 @@
 // CSS helpers shared by the server and the browser editor. No Node or DOM dependencies.
-import { normalizeBackgroundImage, parseColor, splitCommas, toHex } from './gradient.mjs';
+import { normalizeBackgroundImage, parseColor, splitCommas, toHex, outOfSrgb, toOklchString } from './gradient.mjs';
 
 export const camel = name => name.startsWith('--') ? name : name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 export const kebab = name => name.startsWith('--') ? name : name.replace(/[A-Z]/g, c => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-');
@@ -54,6 +54,8 @@ export function normalizeStyles(input = {}) {
     assertSafeValue(key, value);
     for (const [k, v] of Object.entries(expand(key, normalizeValue(value)))) Object.assign(out, canonical(k, v));
   }
+  // Rotation always turns a layer around its center.
+  if (out.rotate && !/^-?0(deg)?$/.test(out.rotate)) out.transformOrigin = out.position === 'absolute' ? '0% 0%' : '50% 50%';
   return out;
 }
 
@@ -61,7 +63,7 @@ export function normalizeStyles(input = {}) {
 // "color x y blur [spread] [inset]", overflow hidden → clip, bare 0 → 0px, and text decoration
 // lines with an explicit 1px thickness plus text-underline-position: from-font.
 const LENGTH_KEYS = /^(width|height|minWidth|maxWidth|minHeight|maxHeight|top|left|right|bottom|inset|flexBasis|gap|rowGap|columnGap|padding\w*|margin\w*|border\w*Width|border\w*Radius|outlineWidth|outlineOffset|fontSize|textIndent|textUnderlineOffset|textDecorationThickness)$/;
-const hexOf = v => { const c = parseColor(v); return c && !/^var\(/.test(v) ? toHex(c) : v; };
+const hexOf = v => { const c = parseColor(v); return c && !/^var\(/.test(v) ? (outOfSrgb(c) ? toOklchString(c) : toHex(c)) : v; };
 function shadow(value) {
   if (/^none$/i.test(value)) return value;
   return splitCommas(value).map(layer => {
@@ -137,11 +139,19 @@ function expand(key, value) {
     const color = parts.find(p => p !== width && p !== style);
     return { [key + 'Width']: width || '1px', [key + 'Style']: style || 'solid', ...(color ? { [key + 'Color']: color } : {}) };
   }
-  if (key === 'transform') {
-    const rotate = value.match(/^rotate\(\s*(-?[\d.]+deg)\s*\)$/i);
-    if (rotate) return { rotate: rotate[1], transformOrigin: '0% 0%' };
+  if (key === 'transform') return transformShorthand(value);
+  if (key === 'inset') { const [t, r = t, b = t, l = r] = splitTopLevel(value); return { top: t, right: r, bottom: b, left: l }; }
+  if (key === 'gap') { const [row, column = row] = splitTopLevel(value); return row === column ? { gap: row } : { rowGap: row, columnGap: column }; }
+  if (/^gridTemplate(Columns|Rows)$/.test(key)) return { [key]: value.replace(/\s*,\s*/g, ', ') };
+  if (key === 'scale') return { rotate: '0deg' };
+  if (key === 'rotate') return { rotate: value };
+  if (key === 'flex') return flexShorthand(value);
+  if (key === 'font') return fontShorthand(value);
+  if (key === 'lineHeight') {
+    // Unitless and em line heights are stored as percentages; "normal" falls back to the text default.
+    if (/^-?[\d.]+(em)?$/.test(value)) return { lineHeight: `${trimNum(parseFloat(value) * 100)}%` };
+    if (value === 'normal') return {};
   }
-  if (key === 'rotate') return { rotate: value, transformOrigin: '0% 0%' };
   // No motion: animations and transitions are dropped, but the \`animation\` shorthand leaves the
   // three longhands it resets behind.
   if (key === 'animation') return { animationRangeEnd: 'normal', animationRangeStart: 'normal', animationTimeline: 'auto' };
@@ -150,6 +160,29 @@ function expand(key, value) {
   return { [key]: value };
 }
 const ALIGN_KEYS = new Set(['alignItems', 'alignSelf', 'alignContent', 'justifyContent', 'justifyItems', 'justifySelf']);
+const trimNum = n => String(Math.round(n * 1000) / 1000);
+// flex: <grow> [<shrink>] [<basis>] as longhands ("1" → grow 1, basis 0%; "none" → shrink 0).
+function flexShorthand(value) {
+  if (value === 'none') return { flexGrow: '0', flexShrink: '0', flexBasis: 'auto' };
+  if (value === 'auto') return { flexGrow: '1', flexShrink: '1', flexBasis: 'auto' };
+  if (value === 'initial') return { flexGrow: '0', flexShrink: '1', flexBasis: 'auto' };
+  const parts = splitTopLevel(value), nums = parts.filter(p => /^[\d.]+$/.test(p)), basis = parts.find(p => !/^[\d.]+$/.test(p));
+  return { flexGrow: nums[0] ?? '1', flexShrink: nums[1] ?? '1', flexBasis: basis ?? (nums.length ? '0%' : 'auto') };
+}
+// font: [style] [variant] [weight] size[/line-height] family → longhands.
+function fontShorthand(value) {
+  const m = value.match(/^((?:(?:italic|oblique|normal|small-caps|bold|bolder|lighter|\d{3})\s+)*)([\d.]+(?:px|em|rem|%|pt))(?:\s*\/\s*([\d.]+(?:px|em|rem|%)?|normal))?\s+(.+)$/i);
+  if (!m) return { font: value };
+  const out = { fontSizeAdjust: 'none', fontSize: m[2], fontFamily: m[4].trim() };
+  for (const t of m[1].trim().split(/\s+/).filter(Boolean)) {
+    if (/^(italic|oblique)$/i.test(t)) out.fontStyle = t;
+    else if (/^\d{3}$/.test(t)) out.fontWeight = t;
+    else if (/^bold$/i.test(t)) out.fontWeight = '700';
+    else if (/^small-caps$/i.test(t)) out.fontVariant = t;
+  }
+  if (m[3] && m[3] !== 'normal') out.lineHeight = /^[\d.]+$/.test(m[3]) ? `${trimNum(parseFloat(m[3]) * 100)}%` : m[3];
+  return out;
+}
 
 // ---- Stored form ----
 // Box values are kept as the smallest longhand set: uniform → padding, equal pairs →
@@ -175,6 +208,21 @@ function foldBox(styles, prefix) {
   if (t === b) put(prefix + 'Block', t); else { put(prefix + 'Top', t); put(prefix + 'Bottom', b); }
   if (l === r) put(prefix + 'Inline', l); else { put(prefix + 'Left', l); put(prefix + 'Right', r); }
 }
+// Margins are stored as individual sides.
+function sidesOf(styles, prefix) {
+  const keys = Object.keys(styles).filter(k => k === prefix || k === prefix + 'Block' || k === prefix + 'Inline' || SIDES.some(s => k === prefix + s));
+  if (!keys.length) return;
+  const s = {};
+  for (const k of keys) {
+    const v = styles[k] === 'unset' || styles[k] === 'initial' ? '0px' : styles[k];
+    delete styles[k];
+    if (k === prefix) { const [t, r = t, b = t, l = r] = splitTopLevel(v); Object.assign(s, { Top: t, Right: r, Bottom: b, Left: l }); }
+    else if (k === prefix + 'Block') { const [a, b = a] = splitTopLevel(v); s.Top = a; s.Bottom = b; }
+    else if (k === prefix + 'Inline') { const [a, b = a] = splitTopLevel(v); s.Left = a; s.Right = b; }
+    else s[k.slice(prefix.length)] = v;
+  }
+  for (const side of SIDES) if (s[side] !== undefined && !ZERO.test(s[side])) styles[prefix + side] = s[side];
+}
 function foldRadius(styles) {
   const keys = Object.keys(styles).filter(k => k === 'borderRadius' || CORNERS.some(c => k === `border${c}Radius`));
   if (!keys.length || String(styles.borderRadius || '').includes('/')) return;
@@ -192,17 +240,17 @@ function foldRadius(styles) {
 // Values left out because they are the CSS default.
 const DEFAULTS = {
   gap: ZERO, rowGap: ZERO, columnGap: ZERO, justifyContent: /^(start|normal)$/, alignItems: /^(normal|stretch)$/, alignContent: /^normal$/,
-  flexDirection: /^row$/, flexWrap: /^nowrap$/, fontWeight: /^(400|normal)$/, fontStyle: /^normal$/, opacity: /^1(\.0+)?$/,
+  flexDirection: /^row$/, flexWrap: /^nowrap$/, fontStyle: /^normal$/, opacity: /^1(\.0+)?$/, flexShrink: /^1$/, flexBasis: /^auto$/,
   textTransform: /^none$/, textDecoration: /^none$/, letterSpacing: /^(normal|0(px|em)?)$/, position: /^static$/,
   overflow: /^visible$/, flexGrow: /^0$/, rotate: /^0(deg)?$/, filter: /^none$/, boxShadow: /^none$/,
 };
 // Values left out of JSX exports because they are the CSS default.
-export const isDefault = (k, v) => (k !== 'overflow' && (DEFAULTS[k]?.test(String(v)) ?? false)) || (k === 'textAlign' && /^(left|start)$/.test(String(v)))
+export const isDefault = (k, v) => (k !== 'overflow' && (DEFAULTS[k]?.test(String(v)) ?? false)) || (k === 'fontWeight' && /^(400|normal)$/.test(String(v))) || (k === 'textAlign' && /^(left|start)$/.test(String(v)))
   || (/^(padding|margin)(Top|Right|Bottom|Left|Block|Inline)?$|Radius$/.test(k) && ZERO.test(String(v)));
 
 export function finalizeStyles(styles) {
   foldBox(styles, 'padding');
-  foldBox(styles, 'margin');
+  sidesOf(styles, 'margin');
   foldRadius(styles);
   for (const [k, re] of Object.entries(DEFAULTS)) if (styles[k] !== undefined && re.test(String(styles[k]))) delete styles[k];
   if (!styles.rotate && styles.transformOrigin === '0% 0%') delete styles.transformOrigin;
@@ -246,13 +294,59 @@ export function fontFamilies(value = '') {
   return value.split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
 }
 // Render a stored family with a fallback stack: "Inter", system-ui, sans-serif. A stack that names its own
-// generic fallback keeps it ("Georgia", serif stays serif; plain sans-serif stays the browser's sans-serif).
+// generic fallback is kept as written ("Georgia", serif stays serif; plain sans-serif stays the browser's sans-serif).
 export function fontStack(value) {
   if (/^\s*var\(/.test(String(value))) return String(value).trim(); // a token: keep the reference
   const families = fontFamilies(value);
   const quote = f => GENERIC.has(f.toLowerCase()) ? f : `"${f}"`;
   if (!families.length) return 'system-ui, sans-serif';
-  if (families.some(f => GENERIC.has(f.toLowerCase()))) return families.map(quote).join(', ');
+  if (families.some(f => GENERIC.has(f.toLowerCase()))) return String(value).trim().replace(/\s*,\s*/g, ', ');
   return [...families.map(quote), 'system-ui', 'sans-serif'].join(', ');
 }
 export const isGenericFamily = f => GENERIC.has(String(f).toLowerCase());
+// The family a stored stack shows as: '"Georgia-Bold", "Georgia", system-ui, sans-serif' → "Georgia"
+// (a leading PostScript face name is skipped); the system stacks show as "System Sans-Serif" and so on.
+export function displayFamily(value) {
+  const f = fontFamilies(value);
+  if (!f.length) return 'System Sans-Serif';
+  if (/^(system-ui|sans-serif|-apple-system)$/i.test(f[0])) return 'System Sans-Serif';
+  if (/^ui-serif$/i.test(f[0])) return 'System Serif';
+  if (/^ui-monospace$/i.test(f[0])) return 'System Monospace';
+  if (f[1] && !isGenericFamily(f[1]) && f[0].replace(/\s/g, '').startsWith(f[1].replace(/\s/g, ''))) return f[1];
+  return f[0];
+}
+
+// A transform is kept as its rotation and translation (scale and skew are dropped): translations alone
+// stay as written ("translateY(-50%)" → "0px -50%"); anything else is reduced through its matrix.
+const ANGLE = { deg: 1, rad: 180 / Math.PI, turn: 360, grad: 0.9 };
+function transformShorthand(value) {
+  if (value === 'none') return {};
+  const fns = [...value.matchAll(/([a-z0-9]+)\(([^)]*)\)/gi)].map(m => [m[1].toLowerCase(), m[2].split(/\s*,\s*|\s+/).filter(Boolean)]);
+  if (fns.length && fns.every(([f]) => /^translate[xy]?$/.test(f))) {
+    let x = '0px', y = '0px';
+    for (const [f, [a, b]] of fns) { if (f === 'translatey') y = a; else { x = a; if (f === 'translate' && b) y = b; } }
+    return { translate: y === '0px' || y === '0' ? x : `${x} ${y}` };
+  }
+  const deg = a => { const m = String(a).match(/^(-?[\d.]+)(deg|rad|turn|grad)?$/); return m ? parseFloat(m[1]) * ANGLE[m[2] || 'deg'] : 0; };
+  const px = a => parseFloat(a) || 0;
+  let m = [1, 0, 0, 1, 0, 0];
+  const mul = ([a, b, c, d, e, f]) => { const [A, B, C, D, E, F] = m; m = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F]; };
+  for (const [f, args] of fns) {
+    if (f === 'matrix') mul(args.map(Number));
+    else if (f === 'translate') mul([1, 0, 0, 1, px(args[0]), px(args[1])]);
+    else if (f === 'translatex') mul([1, 0, 0, 1, px(args[0]), 0]);
+    else if (f === 'translatey') mul([1, 0, 0, 1, 0, px(args[0])]);
+    else if (f === 'rotate' || f === 'rotatez') { const r = deg(args[0]) * Math.PI / 180; mul([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); }
+    else if (f === 'scale') mul([Number(args[0]), 0, 0, Number(args[1] ?? args[0]), 0, 0]);
+    else if (f === 'scalex') mul([Number(args[0]), 0, 0, 1, 0, 0]);
+    else if (f === 'scaley') mul([1, 0, 0, Number(args[0]), 0, 0]);
+    else if (f === 'skew' || f === 'skewx') mul([1, 0, Math.tan(deg(args[0]) * Math.PI / 180), 1, 0, 0]);
+    else if (f === 'skewy') mul([1, Math.tan(deg(args[0]) * Math.PI / 180), 0, 1, 0, 0]);
+  }
+  const round = n => Math.round(n * 100) / 100 || 0;
+  const rotate = round(Math.atan2(m[1], m[0]) * 180 / Math.PI), x = round(m[4]), y = round(m[5]);
+  const out = {};
+  if (x || y) out.translate = y ? `${x}px ${y}px` : `${x}px`;
+  if (rotate || !out.translate) out.rotate = `${rotate}deg`;
+  return out;
+}

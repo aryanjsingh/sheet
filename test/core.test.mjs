@@ -22,7 +22,7 @@ test('rich text is flattened into one Text node; span styles are dropped', () =>
   assert.equal(n.type, 'text');
   assert.equal(n.text, 'A B C');
   assert.equal(n.styles.color, '#333333');
-  assert.equal(n.styles.fontWeight, undefined);
+  assert.equal(n.styles.fontWeight, '400');
   assert.equal(n.styles.lineHeight, '18px');
 });
 
@@ -66,11 +66,11 @@ test('text with padding/background becomes Frame + Text; layout styles stay on p
   assert.equal(plain.styles.whiteSpace, 'pre-wrap', 'absolute auto-width text keeps the default wrapping');
 });
 
-test('empty elements: Rectangle unless flex/grid container', () => {
+test('empty elements are Rectangles, flex containers too', () => {
   const { write, node } = setup();
   const r = write('<div style="width:5px;height:5px;background:red"></div><div style="display:flex"></div>');
   assert.equal(node(r.createdNodes[0].id).type, 'rectangle');
-  assert.equal(node(r.createdNodes[1].id).type, 'frame');
+  assert.equal(node(r.createdNodes[1].id).type, 'rectangle');
 });
 
 test('fixed size on the parent main axis gets flex-shrink 0', () => {
@@ -97,11 +97,12 @@ test('SVG keeps vector markup and gets unique gradient ids per write', () => {
   assert.equal(a.styles.flexShrink, '0');
 });
 
-test('images become frames with a background image; unsafe sources are rejected', () => {
+test('images become rectangles with a background image; unsafe sources are rejected', () => {
   const { write, node } = setup();
   const r = write('<img src="https://example.com/a.jpg" style="width:60px;height:40px;object-fit:cover"><img src="javascript:alert(1)">');
   const img = node(r.createdNodes[0].id);
-  assert.equal(img.type, 'frame');
+  assert.equal(img.type, 'rectangle');
+  assert.equal(img.name, 'a');
   assert.equal(img.styles.backgroundImage, 'url(https://example.com/a.jpg)');
   assert.equal(img.styles.backgroundSize, 'cover');
   assert.equal(r.createdNodes.length, 1);
@@ -116,10 +117,14 @@ test('scripts, handlers and javascript urls never survive', () => {
   assert.throws(() => normalizeStyles({ background: 'url(javascript:alert(1))' }), /Unsafe|url/);
 });
 
-test('style normalization: uppercase hex, oklab gradients, top-left rotation', () => {
+test('style normalization: uppercase hex, oklab gradients, rotation and translation', () => {
   assert.deepEqual(normalizeStyles({ color: '#0f0', 'background-color': '#abcdef' }), { color: '#00FF00', backgroundColor: '#ABCDEF' });
   assert.equal(normalizeStyles({ backgroundImage: 'linear-gradient(90deg,#fff,#000)' }).backgroundImage, 'linear-gradient(in oklab 90deg, oklab(100% 0 0) 0%, oklab(0% 0 0) 100%)');
-  assert.deepEqual(normalizeStyles({ transform: 'rotate(20deg)' }), { rotate: '20deg', transformOrigin: '0% 0%' });
+  assert.deepEqual(normalizeStyles({ transform: 'rotate(20deg)' }), { rotate: '20deg', transformOrigin: '50% 50%' });
+  assert.deepEqual(normalizeStyles({ position: 'absolute', transform: 'rotate(20deg)' }), { position: 'absolute', rotate: '20deg', transformOrigin: '0% 0%' });
+  assert.deepEqual(normalizeStyles({ transform: 'translate(5px, 6px) rotate(0.5turn) scale(2)' }), { translate: '5px 6px', rotate: '180deg', transformOrigin: '50% 50%' });
+  assert.deepEqual(normalizeStyles({ transform: 'translateY(-50%)' }), { translate: '0px -50%' });
+  assert.deepEqual(normalizeStyles({ inset: '2px 3px', gap: '4px 8px' }), { top: '2px', right: '3px', bottom: '2px', left: '3px', rowGap: '4px', columnGap: '8px' });
   assert.deepEqual(normalizeStyles({ border: '1.5px solid #3DA9C9' }), { borderWidth: '1.5px', borderStyle: 'solid', borderColor: '#3DA9C9' });
   assert.deepEqual(normalizeStyles({ width: 12, opacity: 0.5 }), { width: '12px', opacity: '0.5' });
 });
@@ -289,7 +294,7 @@ for (const [design, fixture, maxInline, maxTailwind] of [['localcan-hero', 'loca
 
 test('font stacks keep their own generic fallback; bare names fall back to system-ui', () => {
   assert.equal(fontStack('Inter'), '"Inter", system-ui, sans-serif');
-  assert.equal(fontStack('Georgia, "Times New Roman", serif'), '"Georgia", "Times New Roman", serif');
+  assert.equal(fontStack('Georgia, "Times New Roman", serif'), 'Georgia, "Times New Roman", serif');
   assert.equal(fontStack('sans-serif'), 'sans-serif');
   assert.equal(fontStack('system-ui, sans-serif'), 'system-ui, sans-serif');
   assert.equal(fontStack(''), 'system-ui, sans-serif');
@@ -316,18 +321,21 @@ test('a copied web page imports as positioned layers with its flex rows kept', (
   assert.equal(nav.styles.position, 'absolute');
   assert.equal(nav.styles.display, 'flex');
   assert.equal(nav.styles.justifyContent, 'space-between');
-  const brand = nav.children[0];
+  // Non-wrapping text with a set width: the width stays on a Frame around content-sized text.
+  assert.deepEqual([nav.children[0].type, nav.children[0].styles.width], ['frame', '60px']);
+  const brand = nav.children[0].children[0];
   assert.equal(brand.type, 'text');
   assert.equal(brand.text, 'Brand');
+  assert.deepEqual([brand.styles.width, brand.styles.whiteSpace], ['max-content', 'pre']);
   assert.equal(brand.styles.fontFamily.split(',')[0].replace(/["']/g, ''), 'Helvetica Neue');
 });
 
-test('text written into an artboard inherits its text styles, as in CSS', () => {
+test('text written into an artboard takes none of its styles: each Text is complete', () => {
   const { write, node } = setup({ color: '#202820', fontFamily: 'Inter' });
   const r = write('<div style="font-size:34px;font-weight:700">Notes</div>');
   const t = node(r.createdNodes[0].id);
-  assert.equal(t.styles.color, '#202820');
-  assert.match(t.styles.fontFamily, /Inter/);
+  assert.equal(t.styles.color, '#000000');
+  assert.equal(t.styles.fontFamily, 'system-ui, sans-serif');
 });
 
 test('children of a flex row stay separate layers instead of one run of text', () => {
@@ -345,4 +353,28 @@ test('duplicating one layer several times in a call keeps the copies in order', 
   const a = row.createdNodes[1].id;
   const r = mutate(file, 'duplicate_nodes', { nodes: [{ id: a }, { id: a }] });
   assert.deepEqual(node(row.createdNodes[0].id).children.map(c => c.id), [a, ...r.duplicatedNodes.map(d => d.newId)]);
+});
+
+test('import layout rules: content-sized non-wrapping text, lone inline children, tables, placement', () => {
+  const { write, node } = setup();
+  const [col, row] = write('<div style="white-space:nowrap">A</div><div style="display:flex"><div style="white-space:nowrap">B</div></div>').createdNodes.map(n => node(n.id));
+  assert.deepEqual([col.styles.width, col.styles.whiteSpace], ['max-content', 'pre']);
+  assert.deepEqual([row.children[0].styles.width, row.children[0].styles.whiteSpace], ['max-content', 'pre-wrap'], 'an item of a flex row wraps');
+  const lone = node(write('<div><span>alone</span></div>').createdNodes[0].id);
+  assert.deepEqual([lone.type, lone.children[0].styles.display], ['frame', 'inline-block']);
+  assert.equal(node(write('<div><span>a</span><span>b</span></div>').createdNodes[0].id).text, 'ab');
+  const label = node(write('<div><label>Name</label></div>').createdNodes[0].id);
+  assert.equal(label.children[0].styles.display, undefined, 'a label is not inline-block');
+  const table = node(write('<table><tr><td>A</td><td>B</td></tr></table>').createdNodes[0].id);
+  assert.deepEqual([table.children.length, table.children[0].children[0].children.map(c => c.text)], [1, ['A', 'B']], 'rows sit in a table body');
+  const box = node(write('<div style="position:relative;width:20px;height:20px"><div style="position:absolute;left:0;top:0;margin:5px;width:4px;height:4px;background:red"></div></div>').createdNodes[0].id);
+  assert.deepEqual([box.styles.position, box.children[0].styles.left, box.children[0].styles.marginLeft], ['relative', '5px', undefined]);
+  assert.equal(node(write('<div style="position:relative;width:4px;height:4px;background:red"></div>').createdNodes[0].id).styles.position, undefined);
+});
+
+test('JSX: a root holding inline-level layers carries the 12px/16px line font', () => {
+  const { write, node } = setup();
+  const n = node(write('<div style="padding:1px"><div style="display:inline-block;width:10px;height:10px;background:red"></div></div>').createdNodes[0].id);
+  assert.match(toJSX(n, { format: 'inline-styles' }), /fontSize: '12px', lineHeight: '16px', padding: '1px'/);
+  assert.match(toJSX(n, { format: 'tailwind' }), /className="p-px text-xs\/4"/);
 });

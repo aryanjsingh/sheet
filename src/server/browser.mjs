@@ -44,7 +44,15 @@ export function createBrowser(fonts) {
         const out = {};
         for (const el of document.querySelectorAll('[data-id]')) {
           const r = el.getBoundingClientRect();
-          out[el.dataset.id] = { x: r.left - root.left, y: r.top - root.top, width: r.width, height: r.height };
+          const box = { x: r.left - root.left, y: r.top - root.top, width: r.width, height: r.height };
+          // A rotated layer (or one inside a rotated layer) reports its own, unrotated size.
+          let turned = false;
+          for (let e = el; e && !turned; e = e.parentElement) turned = getComputedStyle(e).rotate !== 'none';
+          if (turned) {
+            const cs = getComputedStyle(el);
+            if (el instanceof HTMLElement) Object.assign(box, { width: parseFloat(cs.width) || el.offsetWidth, height: parseFloat(cs.height) || el.offsetHeight });
+          }
+          out[el.dataset.id] = box;
         }
         return out;
       }, artboard.id);

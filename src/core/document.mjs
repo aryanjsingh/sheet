@@ -59,20 +59,10 @@ function defaultArtboardPosition(page, width) {
 }
 
 // Import HTML for the server (linkedom) or the browser (DOMParser); the caller supplies `parse`.
-// Text styles that new text written into a container inherits: those set on the container and its ancestors
-// (nearest wins), as CSS would. A text style on an artboard or frame applies to text written into it later.
-export function inheritedTextStyles(file, id) {
-  const chain = [];
-  for (let found = id && locate(file, id); found; found = found.parent && locate(file, found.parent.id)) chain.unshift(found.node);
-  const out = {};
-  for (const node of chain) for (const [k, v] of Object.entries(node.styles || {})) if (INHERITED_TEXT_PROPS.has(k)) out[k] = v;
-  return out;
-}
-
 export function importInto(file, html, targetStyles, parse, warnings = [], assetNames = {}, options = {}) {
   if (typeof html !== 'string' || html.length > 5_000_000) throw Error('HTML must be a string under 5 MB');
   const body = parse(html);
-  const nodes = importHTML(body, { newId: () => nextId(file), findNode: id => locate(file, id)?.node, parentStyles: targetStyles, warnings, assetNames, ...options });
+  const nodes = importHTML(body, { newId: () => nextId(file), findNode: id => locate(file, id)?.node, parentStyles: targetStyles, warnings, assetNames, tokenNames: new Set((file.tokens || []).map(t => t.name)), ...options });
   if (!nodes.length) throw Error('No supported elements found in the HTML');
   return nodes;
 }
@@ -157,12 +147,12 @@ export function mutate(file, op, a, env = {}) {
       if (a.mode === 'replace') {
         const { node, parent } = find(file, a.targetNodeId);
         if (node.type === 'artboard') throw Error('Replace an artboard\'s children instead of the artboard itself');
-        const nodes = importInto(file, a.html, parent.styles, env.parse, warnings, env.assetNames, { inherited: inheritedTextStyles(file, parent.id) });
+        const nodes = importInto(file, a.html, parent.styles, env.parse, warnings, env.assetNames);
         parent.children.splice(parent.children.indexOf(node), 1, ...nodes);
         return { createdNodes: summarizeCreated(file, nodes), ...(warnings.length ? { warnings } : {}) };
       }
       const target = container(file, a.targetNodeId);
-      const nodes = importInto(file, a.html, target.styles, env.parse, warnings, env.assetNames, { inherited: target.type ? inheritedTextStyles(file, target.id) : {} });
+      const nodes = importInto(file, a.html, target.styles, env.parse, warnings, env.assetNames);
       target.children.push(...nodes);
       return { createdNodes: summarizeCreated(file, nodes), ...(warnings.length ? { warnings } : {}) };
     }

@@ -7,7 +7,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 // Every artboard renders with these defaults (they also appear in its JSX export).
 export const BASE_CSS = `
 .sheet-root,.sheet-root *{box-sizing:border-box}
-.sheet-root{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-synthesis:none;overflow-wrap:anywhere;text-underline-position:from-font}
+.sheet-root{font-family:system-ui,sans-serif;font-size:12px;line-height:16px;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-synthesis:none;overflow-wrap:anywhere;text-underline-position:from-font}
 .sheet-root svg{display:block}
 .sheet-root [data-hidden]{display:none!important}`;
 
@@ -25,6 +25,8 @@ export function cssFor(node, { artboard = false } = {}) {
   // Unitless numbers (some stored positions) are pixels.
   for (const [k, v] of Object.entries(s)) if (typeof v === 'number' && PX_KEYS.test(k)) s[k] = `${v}px`;
   if (node.type === 'text' && !s.whiteSpace) s.whiteSpace = 'pre-wrap';
+  // Image fills are drawn once, not tiled, unless a repeat is set.
+  if (/url\(/.test(s.backgroundImage || '') && !s.backgroundRepeat) s.backgroundRepeat = 'no-repeat';
   // max-content text never shrinks below its width (nowrap text is stored this way).
   if (node.type === 'text' && s.width === 'max-content' && !s.minWidth) s.minWidth = 'max-content';
   if (s.textDecoration && /line-through|underline/.test(s.textDecoration) && !/\d/.test(s.textDecoration)) s.textDecoration += ' 1px';
@@ -52,7 +54,8 @@ export function isHugText(node, parent) {
 // Self-contained so it can be passed to page.evaluate() as well as called in the editor.
 export function settleText(root = document) {
   const els = [...root.querySelectorAll('[data-hug]')];
-  for (const el of els) el.style.width = '';
+  // Measure each at its own width (data-hug: max-content, or empty for auto), not a width rounded earlier.
+  for (const el of els) el.style.width = el.dataset.hug;
   const widths = els.map(el => parseFloat(getComputedStyle(el).width));
   els.forEach((el, i) => { if (widths[i] > 0) el.style.width = `${Math.ceil(widths[i] - 0.01)}px`; });
 
@@ -118,7 +121,7 @@ export const snapTextWidths = settleText;
  * @param opts   { ids: data-id attributes, names: layer-name attributes, artboard: node is the root artboard }
  */
 export function renderNode(node, opts = {}, parent = null) {
-  const idAttr = (opts.ids ? ` data-id="${esc(node.id)}"` : '') + (opts.names ? ` layer-name="${esc(node.name)}"` : '') + (isHugText(node, parent) ? ' data-hug' : '');
+  const idAttr = (opts.ids ? ` data-id="${esc(node.id)}"` : '') + (opts.names ? ` layer-name="${esc(node.name)}"` : '') + (isHugText(node, parent) ? ` data-hug="${node.styles.width === 'max-content' ? 'max-content' : ''}"` : '');
   const hidden = node.hidden ? ' data-hidden' : '';
   const style = esc(cssFor(node, { artboard: opts.artboard }));
   if (node.type === 'svg') {

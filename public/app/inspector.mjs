@@ -4,7 +4,7 @@ import { store, on, ui, tool, selectedNodes, page, nodeOf } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, esc, menu, dialog, toast, fail, copy, scrubbable } from './ui-kit.mjs';
 import { elementFor, drawOverlay } from './canvas.mjs';
-import { kebab, camel, parseDeclarations, splitTopLevel } from '/core/css.mjs';
+import { kebab, camel, parseDeclarations, splitTopLevel, displayFamily } from '/core/css.mjs';
 import { sizeMode, shownMode, modeLabel } from './sizing.mjs';
 
 const panel = $('#inspector');
@@ -189,7 +189,7 @@ function fillSection(nodes) {
 const WEIGHTS = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' };
 function textSection(nodes) {
   const v = k => same(nodes, k);
-  const family = v('fontFamily') == null ? 'Mixed' : (v('fontFamily') || 'System').split(',')[0].replace(/["']/g, '');
+  const family = v('fontFamily') == null ? 'Mixed' : displayFamily(v('fontFamily') || 'system-ui');
   const weight = v('fontWeight') || '400';
   const ls = v('letterSpacing');
   const lsPct = ls == null ? '' : /em$/.test(ls) ? `${fmt(parseFloat(ls) * 100)}%` : ls === '' ? '0%' : ls;
@@ -378,7 +378,7 @@ function bind(nodes) {
     const commit = (raw, live) => {
       let styles;
       if (key === 'left' || key === 'top') styles = { [key]: `${px(raw)}px` };
-      else if (key === 'rotate') styles = px(raw) ? { rotate: `${px(raw)}deg`, transformOrigin: '0% 0%' } : { rotate: 'unset', transformOrigin: 'unset' };
+      else if (key === 'rotate') styles = px(raw) ? { rotate: `${px(raw)}deg` } : { rotate: 'unset', transformOrigin: 'unset' };
       else if (key === 'opacity') styles = { opacity: String(Math.max(0, Math.min(100, px(raw))) / 100) };
       else if (key === 'letterSpacing') styles = { letterSpacing: /px$/.test(raw.trim()) ? raw.trim() : `${px(raw) / 100}em` };
       else if (key === 'width' || key === 'height') {
@@ -420,7 +420,7 @@ function bind(nodes) {
   }));
   q('[data-fit-all]')?.addEventListener('click', () => { const { node, parent } = nodeOf(n.id); set({ ...sizeStyles(node, parent, 'x', 'fit'), ...sizeStyles(node, parent, 'y', 'fit') }, [node]); });
   q('[data-fill-all]')?.addEventListener('click', () => { const { node, parent } = nodeOf(n.id); if (node.type !== 'artboard') set({ ...sizeStyles(node, parent, 'x', 'fill'), ...sizeStyles(node, parent, 'y', 'fill') }, [node]); });
-  q('[data-rotate90]')?.addEventListener('click', () => set({ rotate: `${(px(n.styles.rotate) + 90) % 360}deg`, transformOrigin: '0% 0%' }, nodes));
+  q('[data-rotate90]')?.addEventListener('click', () => set({ rotate: `${(px(n.styles.rotate) + 90) % 360}deg` }, nodes));
   qa('[data-flip]').forEach(b => b.addEventListener('click', () => {
     const [sx = 1, sy = sx] = String(n.styles.scale || '1 1').split(/\s+/).map(Number);
     const next = b.dataset.flip === 'x' ? [-sx, sy] : [sx, -sy];
@@ -646,7 +646,7 @@ async function fontPicker(anchor, nodes) {
   menu(anchor, toItems(initial), { className: 'fonts', search: { onInput: (q, update) => { clearTimeout(timer); timer = setTimeout(async () => update(toItems(await ui('fonts', { query: q, limit: 60 }).catch(() => []))), 120); } } });
 }
 async function weightPicker(anchor, nodes) {
-  const family = (nodes[0].styles.fontFamily || 'system-ui').split(',')[0].replace(/["']/g, '');
+  const family = displayFamily(nodes[0].styles.fontFamily || 'system-ui').replace(/^System Sans-Serif$/, 'system-ui');
   const info = await ui('font_info', { familyNames: [family] }).catch(() => null);
   const styles = info?.fontsPerFamily?.[family]?.length ? info.fontsPerFamily[family] : Object.keys(WEIGHTS).map(w => ({ weight: +w, isItalic: false, style: WEIGHTS[w] }));
   const cur = `${nodes[0].styles.fontWeight || 400}${nodes[0].styles.fontStyle === 'italic' ? 'i' : ''}`;

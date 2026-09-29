@@ -57,6 +57,7 @@ try {
     await page.addScriptTag({ content: capture });
     const t0 = performance.now();
     const copied = await page.evaluate(() => window.__sheetCapture.page());
+    if (process.env.SAVE_HTML) await writeFile(path.join(out, `${target.name}.html`), copied.html);
     const captureMs = Math.round(performance.now() - t0);
     await context.close();
 

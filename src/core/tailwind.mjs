@@ -84,6 +84,9 @@ function classFor(k, v, s) {
     case 'position': return ['absolute', 'relative', 'fixed', 'sticky', 'static'].includes(v) ? v : null;
     case 'zIndex': return /^-?\d+$/.test(v) ? (v.startsWith('-') ? `-z-${v.slice(1)}` : `z-${v}`) : null;
     case 'overflow': return `overflow-${v}`;
+    case 'gridTemplateColumns': return `grid-cols-[${v.replace(/,\s*/g, ',').replace(/\s+/g, '_')}]`;
+    case 'gridTemplateRows': return `grid-rows-[${v.replace(/,\s*/g, ',').replace(/\s+/g, '_')}]`;
+    case 'backgroundOrigin': return { 'border-box': 'bg-origin-border', 'padding-box': 'bg-origin-padding', 'content-box': 'bg-origin-content' }[v];
     case 'overflowX': return `overflow-x-${v}`;
     case 'overflowY': return `overflow-y-${v}`;
     case 'overflowWrap': return { anywhere: 'wrap-anywhere', 'break-word': 'wrap-break-word', normal: 'wrap-normal' }[v];
@@ -100,13 +103,14 @@ function classFor(k, v, s) {
       const size = TEXT[v] || token(v, 'text') || `[${v}]`;
       const lh = s.lineHeight;
       if (!lh) return `text-${size}`;
+      if (/%$/.test(lh)) return `text-[${v}] leading-[${lh}]`;
       const m = lh.match(/^([\d.]+)px$/);
       const mod = m && Number.isInteger(+m[1]) ? trim(+m[1] / 4) : token(lh) || `[${lh}]`;
       return `text-${size}/${mod}`;
     }
     case 'lineHeight': return s.fontSize ? '' : `leading-${space(v)}`;
     case 'fontWeight': return WEIGHTS[v] ? `font-${WEIGHTS[v]}` : `font-[${v}]`;
-    case 'fontFamily': return token(v, 'font') ? `font-${token(v, 'font')}` : `font-[${v.replace(/"/g, "'").replace(/,\s+/g, ',').replace(/ /g, '_')}]`;
+    case 'fontFamily': return /^system-ui,\s*sans-serif$/.test(v) ? 'font-sans' : token(v, 'font') ? `font-${token(v, 'font')}` : `font-[${v.replace(/"/g, "'").replace(/,\s+/g, ',').replace(/ /g, '_')}]`;
     case 'fontStyle': return v === 'italic' ? 'italic' : v === 'normal' ? 'not-italic' : null;
     case 'letterSpacing': return `tracking-${TRACKING[v] || token(v, 'tracking') || `[${v}]`}`;
     case 'textAlign': return { left: 'text-left', center: 'text-center', right: 'text-right', justify: 'text-justify', start: 'text-start', end: 'text-end' }[v];
@@ -124,7 +128,7 @@ function classFor(k, v, s) {
     }
     case 'borderColor': case 'borderTopColor': case 'borderRightColor': case 'borderBottomColor': case 'borderLeftColor': {
       const side = SIDE[k.slice(6, -5)] ? `-${SIDE[k.slice(6, -5)]}` : '';
-      return `border${side}-${color(v)}`;
+      return `border${side}-${token(v, 'color') || `[${String(v).replace(/\s+/g, '_')}]`}`;
     }
     default: return null;
   }
@@ -139,6 +143,8 @@ export function tailwindFor(node, styles, { root = false } = {}) {
     if (s.overflowWrap === 'anywhere') { rootLead.push('wrap-anywhere'); delete s.overflowWrap; }
     if (s.WebkitFontSmoothing === 'antialiased') rootTail.push('antialiased');
     delete s.WebkitFontSmoothing; delete s.MozOsxFontSmoothing;
+    // A layer's line font (for inline-level children) closes its classes: text-xs/4.
+    if (node.type !== 'text' && s.fontSize) { rootTail.push(classFor('fontSize', s.fontSize, s)); delete s.fontSize; delete s.lineHeight; }
   }
   const keys = Object.keys(s);
   const rank = k => {

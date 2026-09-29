@@ -46,17 +46,21 @@ export function createFonts(cacheDir) {
     if (localFamilies) return localFamilies;
     localFamilies = new Map();
     try {
-      const { stdout } = await run('fc-list', [':', 'family', 'style', 'weight'], { maxBuffer: 32e6 });
+      const { stdout } = await run('fc-list', [':', 'family', 'style', 'weight', 'postscriptname'], { maxBuffer: 32e6 });
       for (const line of stdout.split('\n')) {
-        const m = line.match(/^([^:]+):style=([^:,]+)[^:]*:weight=(\d+)/);
+        const m = line.match(/^([^:]+):style=([^:,]+)[^:]*:weight=([\d.]+)(?::postscriptname=(\S+))?/);
         if (!m) continue;
         for (const family of m[1].split(',')) {
           const key = family.trim().toLowerCase();
           if (key.startsWith('.')) continue;
-          if (!localFamilies.has(key)) localFamilies.set(key, { family: family.trim(), styles: new Map() });
+          if (!localFamilies.has(key)) localFamilies.set(key, { family: family.trim(), styles: new Map(), faces: new Map() });
           const italic = /italic|oblique/i.test(m[2]);
           const weight = fcWeight(+m[3]);
-          localFamilies.get(key).styles.set(`${weight}${italic ? 'i' : ''}`, m[2].trim());
+          const k = `${weight}${italic ? 'i' : ''}`;
+          const narrow = /condensed|narrow|compressed|extended|wide/i.test(m[2]);
+          const f = localFamilies.get(key);
+          // One face per weight and style; a normal-width face wins over a condensed or wide one.
+          if (!f.faces.has(k) || (f.faces.get(k).narrow && !narrow)) { f.faces.set(k, { weight, italic, postscript: m[4], narrow }); f.styles.set(k, m[2].trim()); }
         }
       }
     } catch {} // fontconfig not installed: availability falls back to "unknown"
@@ -140,7 +144,53 @@ export function createFonts(cacheDir) {
     return [...names].sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1) || a.localeCompare(b)).slice(0, limit);
   }
 
-  return { css, info, list, google };
+  // The font a text layer will actually use, as stored: the first available family in the stack (Google
+  // Fonts first, then fonts installed here, with the face's PostScript name in front), then
+  // "system-ui, sans-serif". Weights snap to the nearest available face; a variable font keeps an
+  // in-between weight with a matching "wght" variation. With no available family, generic families
+  // become full fallback stacks.
+  const resolved = new Map();
+  async function resolve(stack, weight = '400', italic = false) {
+    const key = `${stack}|${weight}|${italic}`;
+    if (resolved.has(key)) return resolved.get(key);
+    const [meta, installed] = await Promise.all([google(), local()]);
+    const w = Number(weight) || 400;
+    const nearest = weights => weights.reduce((best, x) => Math.abs(x - w) < Math.abs(best - w) || (Math.abs(x - w) === Math.abs(best - w) && x > best) ? x : best, weights[0]);
+    const families = String(stack).split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+    let out = null, generic = null;
+    for (const family of families) {
+      const k = family.toLowerCase();
+      // A generic family (or the system font's alias) ends the search: the text uses it.
+      if (isGenericFamily(k) || k === '-apple-system' || k === 'blinkmacsystemfont') { generic = k; break; }
+      const g = meta.get(k);
+      if (g) {
+        const variable = (g.axes || []).some(a => a.tag === 'wght');
+        const faces = g.fonts.filter(f => f.endsWith('i') === italic).map(f => parseInt(f));
+        const fw = variable || !faces.length ? w : nearest(faces);
+        out = { fontFamily: `"${g.family}", system-ui, sans-serif`, fontWeight: String(fw), ...(variable && fw % 100 ? { fontVariationSettings: `"wght" ${fw}` } : {}) };
+        break;
+      }
+      const l = installed.get(k);
+      if (l?.faces?.size) {
+        const faces = [...l.faces.values()].filter(f => f.italic === italic);
+        const list = faces.length ? faces : [...l.faces.values()];
+        const fw = nearest(list.map(f => f.weight));
+        const face = list.find(f => f.weight === fw);
+        out = { fontFamily: `${face.postscript && face.postscript !== l.family ? `"${face.postscript}", ` : ''}"${l.family}", system-ui, sans-serif`, fontWeight: String(fw) };
+        break;
+      }
+    }
+    if (!out) {
+      const fontFamily = /^(ui-)?serif$/.test(generic || '') ? 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif'
+        : /^(ui-)?monospace$/.test(generic || '') ? 'ui-monospace, "SFMono-Regular", "SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace'
+        : 'system-ui, sans-serif';
+      out = { fontFamily, fontWeight: String(Math.min(900, Math.max(100, Math.round(w / 100) * 100))) };
+    }
+    resolved.set(key, out);
+    return out;
+  }
+
+  return { css, info, list, google, resolve };
 }
 
 // fontconfig weights (0–210) → CSS weights.

@@ -29,7 +29,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
 
   const fonts = createFonts(path.join(paths.system, 'cache'));
   const browser = createBrowser(fonts);
-  const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys) });
+  const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys), resolveFont: (family, weight, italic) => fonts.resolve(family, weight, italic) });
   const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
   const validator = new AjvJsonSchemaValidator();
   const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));

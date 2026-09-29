@@ -96,6 +96,21 @@ export function toOklabString(color) {
   const alpha = color.alpha ?? 1;
   return `oklab(${trim(L * 100, 1)}% ${ab(a)} ${ab(b)}${alpha < 1 ? ` / ${trim(alpha * 100, 1)}%` : ''})`;
 }
+// OKLab/OKLCH colors outside sRGB (a hex value would clip them) stay in OKLCH, written as
+// "oklch(60% 0.200 250)".
+export function outOfSrgb(color) {
+  if (!color?.oklab) return false;
+  const [L, a, b] = color.oklab;
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].some(c => c < -0.001 || c > 1.001);
+}
+export function toOklchString(color) {
+  const [L, a, b] = color.oklab;
+  const C = Math.hypot(a, b), H = ((Math.atan2(b, a) * 180 / Math.PI) + 360) % 360;
+  const alpha = color.alpha ?? 1;
+  return `oklch(${trim(L * 100, 2)}% ${C.toFixed(3)} ${trim(H, 2)}${alpha < 1 ? ` / ${trim(alpha * 100, 1)}%` : ''})`;
+}
+
 export function toHex(color) {
   const rgb = color.srgb || oklabToSrgb(color.oklab);
   const alpha = color.alpha ?? 1;

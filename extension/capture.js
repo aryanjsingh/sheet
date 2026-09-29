@@ -422,11 +422,16 @@
         transform = `matrix(${[m.a, m.b, m.c, m.d].map(v => r2(v * 10000) / 10000).join(', ')}, 0, 0)`;
       }
     }
+    // Absolute layers turn about their top left in Sheet: place that corner where the page draws it.
+    if (transform && place.mode === 'abs') {
+      const m = new DOMMatrixReadOnly(s.transform);
+      x += w / 2 - (m.a * w + m.c * h) / 2; y += h / 2 - (m.b * w + m.d * h) / 2;
+    }
     const pos = place.mode === 'abs'
       ? { position: 'absolute', left: `${r2(x - place.origin.x)}px`, top: `${r2(y - place.origin.y)}px` }
       : { 'flex-shrink': '0', ...(['Top', 'Right', 'Bottom', 'Left'].some(k => px(s[`margin${k}`])) ? { margin: `${s.marginTop} ${s.marginRight} ${s.marginBottom} ${s.marginLeft}` } : {}), ...(s.alignSelf !== 'auto' ? { 'align-self': s.alignSelf } : {}), ...flowShift(s) };
     const size = { width: `${r2(w)}px`, height: `${r2(h)}px` };
-    const extra = { ...(transform ? { transform, 'transform-origin': '50% 50%' } : {}), ...(s.zIndex !== 'auto' && s.position !== 'static' ? { 'z-index': s.zIndex } : {}) };
+    const extra = { ...(transform ? { transform, 'transform-origin': place.mode === 'abs' ? '0 0' : '50% 50%' } : {}), ...(s.zIndex !== 'auto' && s.position !== 'static' ? { 'z-index': s.zIndex } : {}) };
     const name = ` layer-name="${esc(nameOf(el))}"`;
 
     if (tag === 'svg') {
