@@ -299,7 +299,7 @@ function pagePanel() {
     const last = calls.at(-1);
     if (last && last.name === a.name && !a.error && !last.error) last.count++; else calls.push({ ...a, count: 1 });
   }
-  return section('Page', colorRow('pageBackground', pg.background || '#282828'), '', { name: 'page' })
+  return section('Page', colorRow('pageBackground', pg.background || '#1E1E1E'), '', { name: 'page' })
     + section('MCP', `<button class="p-wide" id="connect-agent">Connect your agent</button>${calls.length ? `<div class="activity">${calls.slice(0, 8).map(a => `<div class="activity-row ${a.error ? 'err' : ''}" title="${esc(a.error || '')}"><span>${esc(a.name)}${a.count > 1 ? ` <span class="when">×${a.count}</span>` : ''}</span><span class="when">${timeAgo(a.time)}</span></div>`).join('')}</div>` : ''}`, '', { name: 'mcp' });
 }
 function timeAgo(t) { const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; }

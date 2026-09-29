@@ -1,16 +1,16 @@
 // Hover to highlight, click to copy. ↑ picks the parent, ↓ goes back down, Esc cancels.
 (() => {
   if (document.getElementById('__sheet-picker')) return;
-  const ACCENT = '#5E92F4';
+  const ACCENT = '#0C8CE9';
   const host = document.createElement('div');
   host.id = '__sheet-picker';
   host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    .box{position:fixed;border:2px solid ${ACCENT};background:rgba(94,146,244,.08);border-radius:2px;transition:all 60ms ease-out}
+    .box{position:fixed;border:2px solid ${ACCENT};background:rgba(12,140,233,.08);border-radius:2px;transition:all 60ms ease-out}
     .tag{position:fixed;padding:3px 7px;border-radius:5px;background:${ACCENT};color:#fff;font:600 11px/15px ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
-    .bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:9px 14px;border-radius:10px;background:#2A2A2A;color:#EAEAEA;font:500 12px/16px ui-sans-serif,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)}
-    .bar b{color:#fff} kbd{font:inherit;padding:1px 5px;border-radius:4px;background:#3D3D3D;color:#fff}
+    .bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:9px 14px;border-radius:10px;background:#1E1E1E;color:#FFFFFF;font:500 12px/16px ui-sans-serif,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+    .bar b{color:#fff} kbd{font:inherit;padding:1px 5px;border-radius:4px;background:#444444;color:#fff}
   </style><div class="box" hidden></div><div class="tag" hidden></div><div class="bar">Click to copy for <b>Sheet</b> · <kbd>↑</kbd> parent · <kbd>Esc</kbd> cancel</div>`;
   document.documentElement.append(host);
   const box = root.querySelector('.box'), tag = root.querySelector('.tag'), bar = root.querySelector('.bar');

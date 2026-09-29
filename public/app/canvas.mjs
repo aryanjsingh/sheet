@@ -85,7 +85,7 @@ document.fonts.addEventListener('loadingdone', () => { for (const b of boards.va
 // ---------- rendering ----------
 export function render() {
   const file = store.file, pg = page();
-  canvas.style.setProperty('--page-bg', pg.background || '#282828');
+  canvas.style.setProperty('--page-bg', pg.background || '#1E1E1E');
   tokenStyle.textContent = tokenCSS(file.tokens);
   const faces = fontFaceCSS(file.fonts);
   if (fileFontStyle.textContent !== faces) fileFontStyle.textContent = faces;

@@ -1,11 +1,11 @@
-:root { color-scheme: dark; --bg: #2A2A2A; --card: #333333; --line: #3D3D3D; --text: #EAEAEA; --muted: #8E8E8E; --accent: #5E92F4; }
+:root { color-scheme: dark; --bg: #2C2C2C; --card: #383838; --line: #444444; --text: #FFFFFF; --muted: #FFFFFFB2; --accent: #0C8CE9; }
 * { box-sizing: border-box; }
 body { margin: 0; width: 280px; background: var(--bg); color: var(--text); font: 13px/1.35 ui-sans-serif, -apple-system, system-ui, sans-serif; }
 main { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
 header { display: flex; align-items: center; gap: 8px; padding: 2px 2px 8px; font-weight: 600; }
 header img { border-radius: 5px; }
 button { all: unset; display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
-button:hover { box-shadow: inset 0 0 0 1px #4A4A4A; }
+button:hover { box-shadow: inset 0 0 0 1px #FFFFFF66; }
 button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 button.primary { background: var(--accent); box-shadow: none; color: #fff; }
 button.primary small { color: rgba(255, 255, 255, 0.82); }
@@ -14,5 +14,5 @@ button small { color: var(--muted); font-size: 11.5px; }
 button[disabled] { opacity: 0.55; pointer-events: none; }
 kbd { font: inherit; padding: 0 4px; border-radius: 4px; background: var(--line); color: var(--text); }
 #status { margin: 6px 2px 0; color: var(--muted); font-size: 12px; }
-#status.ok { color: #7ED6A0; }
-#status.error { color: #FF8A70; }
+#status.ok { color: #7cc4f8; }
+#status.error { color: #fca397; }

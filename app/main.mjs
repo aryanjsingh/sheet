@@ -41,7 +41,7 @@ async function start() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600,
-    title: 'Sheet', backgroundColor: '#2A2A2A', show: false,
+    title: 'Sheet', backgroundColor: '#2C2C2C', show: false,
     titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 },
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
   });
