@@ -29,6 +29,11 @@ for (const t of TOOLS) {
 }
 on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === store.tool)); });
 
+// ---------- window strip (desktop app) ----------
+if (/Electron/.test(navigator.userAgent)) document.documentElement.classList.add('in-app');
+$('#strip-files').addEventListener('click', () => $('#file-menu-button').click());
+$('#strip-tab').addEventListener('dblclick', () => $('#file-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+
 // ---------- header ----------
 $('#toggle-ui').addEventListener('click', () => { $('#app').classList.toggle('ui-hidden'); requestAnimationFrame(drawOverlay); });
 $('#zoom-button').addEventListener('click', e => menu(e.currentTarget, [

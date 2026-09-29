@@ -6,12 +6,12 @@
 
 Sheet runs on your Mac. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-FF5A36.svg)](LICENSE)
-![Platform: macOS](https://img.shields.io/badge/platform-macOS-242220.svg)
-![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-242220.svg)
-![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-FF5A36.svg)
+[![License: MIT](https://img.shields.io/badge/license-MIT-5E92F4.svg)](LICENSE)
+![Platform: macOS](https://img.shields.io/badge/platform-macOS-2A2A2A.svg)
+![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-2A2A2A.svg)
+![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-5E92F4.svg)
 
-<img src="docs/images/editor.png" alt="The Sheet editor: layers on the left, a mobile screen and a landing page on the canvas, the design panel on the right, and the tool dock at the bottom" width="100%">
+<img src="docs/images/editor.png" alt="The Sheet editor: pages and layers on the left beside the tool rail, a mobile screen and a landing page on the canvas, and the design panel on the right" width="100%">
 
 </div>
 
@@ -67,7 +67,7 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 ## Features
 
 **Editor**
-- A full-window canvas with floating panels and a tool dock: move, hand, frame, rectangle, pen, text, insert and comment.
+- A canvas between docked panels, with a tool rail: move, hand, frame, rectangle, pen, text, insert and comment.
 - Paste a copied web page (see above) and it becomes an artboard at the page's exact size.
 - Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
 - **Layers panel:** collapsible tree with drag-to-nest, inline rename, and hide and lock toggles.

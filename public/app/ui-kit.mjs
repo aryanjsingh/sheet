@@ -107,9 +107,7 @@ export function tooltip(target, label, shortcut) {
       tipEl = h(`<div class="tip">${esc(label)}${shortcut ? `<kbd>${esc(shortcut)}</kbd>` : ''}</div>`);
       document.body.append(tipEl);
       const r = target.getBoundingClientRect();
-      // Tools in the bottom dock get their tip above; everything else to the right.
-      if (target.closest('#rail')) Object.assign(tipEl.style, { left: `${r.left + r.width / 2 - tipEl.offsetWidth / 2}px`, top: `${r.top - tipEl.offsetHeight - 10}px` });
-      else Object.assign(tipEl.style, { left: `${r.right + 8}px`, top: `${r.top + r.height / 2 - tipEl.offsetHeight / 2}px` });
+      Object.assign(tipEl.style, { left: `${r.right + 8}px`, top: `${r.top + r.height / 2 - tipEl.offsetHeight / 2}px` });
     };
     Date.now() < warmUntil ? show() : (tipTimer = setTimeout(show, 450));
   });

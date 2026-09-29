@@ -7,8 +7,8 @@ export const clone = x => structuredClone(x);
 const randomId = () => Math.random().toString(36).slice(2, 8).toUpperCase() + Date.now().toString(36).slice(-4).toUpperCase();
 
 export function newFile(name = 'Untitled') {
-  const file = { id: randomId(), schema: 4, name, pages: [], tokens: [], comments: [], selection: [], working: [], revision: 0, nextId: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-  const page = { id: 'p-1-0', name: 'Page 1', background: '#1B1A19', children: [] };
+  const file = { id: randomId(), schema: 5, name, pages: [], tokens: [], comments: [], selection: [], working: [], revision: 0, nextId: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  const page = { id: 'p-1-0', name: 'Page 1', background: '#282828', children: [] };
   file.pages.push(page);
   file.activePageId = page.id;
   return file;
@@ -102,7 +102,7 @@ export function mutate(file, op, a, env = {}) {
     case 'create_page': {
       const n = file.pages.length + 1;
       let id = `p-${n}-0`; while (file.pages.some(p => p.id === id)) id += 'x';
-      const page = { id, name: a.name || `Page ${n}`, background: '#1B1A19', children: [] };
+      const page = { id, name: a.name || `Page ${n}`, background: '#282828', children: [] };
       file.pages.push(page);
       return { pageId: page.id, name: page.name };
     }

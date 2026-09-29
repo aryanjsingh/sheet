@@ -45,16 +45,17 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   function migrate(file) {
     // Schema 3: boards store overflow: clip explicitly (the export no longer adds it).
     if ((file.schema || 1) === 2) { for (const p of file.pages) for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; file.schema = 3; }
-    // Schema 4: pages still on the old default canvas color move to the Studio default.
-    if ((file.schema || 1) === 3) { for (const p of file.pages) if (p.background === '#282828') p.background = '#1B1A19'; file.schema = 4; }
+    // Schema 4 changed the default canvas color; schema 5 restores the neutral #282828 (4 is kept as a step).
+    if ((file.schema || 1) === 3) file.schema = 4;
+    if ((file.schema || 1) === 4) { for (const p of file.pages) if (p.background === '#1B1A19') p.background = '#282828'; file.schema = 5; }
     if ((file.schema || 1) >= 2) return file;
     for (const { node } of walk(file)) {
       const keepHeight = node.styles.height === 'fit-content';
       try { node.styles = finalizeStyles(normalizeStyles(node.styles)); } catch {}
       if (keepHeight) node.styles.height = 'fit-content';
     }
-    for (const p of file.pages) { for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; if (p.background === '#282828') p.background = '#1B1A19'; }
-    file.schema = 4;
+    for (const p of file.pages) { for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; if (p.background === '#1B1A19') p.background = '#282828'; }
+    file.schema = 5;
     return file;
   }
 

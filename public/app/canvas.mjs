@@ -35,17 +35,10 @@ function fitLabel(b, zoom) {
   b.label.style.visibility = width < 16 ? 'hidden' : '';
 }
 
-// The part of the canvas not covered by the floating panels and the tool dock.
+// The canvas area (panels are docked beside it, so all of it is visible).
 export function visibleArea() {
   const c = canvas.getBoundingClientRect();
-  const area = { left: 0, top: 0, right: c.width, bottom: c.height };
-  if (!$('#app').classList.contains('ui-hidden')) {
-    const l = $('#left').getBoundingClientRect(), r = $('#right').getBoundingClientRect(), d = $('#rail').getBoundingClientRect();
-    if (l.width) area.left = l.right - c.left;
-    if (r.width && getComputedStyle($('#right')).display !== 'none') area.right = r.left - c.left;
-    if (d.height) area.bottom = d.top - c.top;
-  }
-  return { ...area, width: area.right - area.left, height: area.bottom - area.top, cx: (area.left + area.right) / 2, cy: (area.top + area.bottom) / 2 };
+  return { left: 0, top: 0, right: c.width, bottom: c.height, width: c.width, height: c.height, cx: c.width / 2, cy: c.height / 2 };
 }
 export function setZoom(zoom, anchor = { x: visibleArea().cx, y: visibleArea().cy }) {
   const v = view();
@@ -92,7 +85,7 @@ document.fonts.addEventListener('loadingdone', () => { for (const b of boards.va
 // ---------- rendering ----------
 export function render() {
   const file = store.file, pg = page();
-  canvas.style.setProperty('--page-bg', pg.background || '#1B1A19');
+  canvas.style.setProperty('--page-bg', pg.background || '#282828');
   tokenStyle.textContent = tokenCSS(file.tokens);
   const faces = fontFaceCSS(file.fonts);
   if (fileFontStyle.textContent !== faces) fileFontStyle.textContent = faces;

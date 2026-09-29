@@ -43,7 +43,7 @@ function renderPages() {
   const el = $('#pages');
   el.hidden = !pagesOpen;
   el.replaceChildren(...store.file.pages.map(p => {
-    const row = h(`<div class="page-row ${p.id === store.file.activePageId ? 'active' : ''}" role="option" aria-selected="${p.id === store.file.activePageId}" tabindex="0"><span class="page-name">${esc(p.name)}</span></div>`);
+    const row = h(`<div class="page-row ${p.id === store.file.activePageId ? 'active' : ''}" role="option" aria-selected="${p.id === store.file.activePageId}" tabindex="0"><span class="page-icon">${icons.page}</span><span class="page-name">${esc(p.name)}</span></div>`);
     row.addEventListener('click', () => p.id !== store.file.activePageId && ui('set_active_page', { pageId: p.id }).then(() => { store.selection = []; emit('page'); }).catch(fail));
     row.addEventListener('dblclick', () => inlineRename(row.querySelector('.page-name'), p.name, name => ui('rename_pages', { updates: [{ pageId: p.id, name }] })));
     row.addEventListener('contextmenu', e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [
@@ -178,6 +178,7 @@ function renderTheme() {
 
 export function render() {
   $('#file-name').textContent = store.file.name;
+  $('#strip-file-name').textContent = store.file.name;
   document.title = `${store.file.name} — Sheet`;
   renderPages();
   if (leftTab === 'design') renderLayers(); else renderTheme();
