@@ -279,15 +279,15 @@ Instance node IDs can look like "I700:1100;2000:1000", with semicolons separatin
 
 const IMAGES = `## Images in Sheet
 
-Sheet does not generate AI images. It does use real photographs: any https image URL is downloaded into the file and served from `/file-assets/<fileId>/…`.
+Sheet does not generate AI images. It does use real photographs: any https image URL is downloaded into the file and served from \`/file-assets/<fileId>/…\`.
 
 - **Photo-led designs need real photos.** Portfolios, travel, food, fashion, real estate, hospitality, e-commerce, editorial and most landing pages look unfinished with drawn placeholders. Use real photography by URL:
-  - Unsplash, when you know a photo that fits: `https://images.unsplash.com/photo-<id>?w=1600&q=80` (size `w` to about twice the displayed width).
-  - Otherwise a real photo that always loads: `https://picsum.photos/seed/<word>/<width>/<height>` (the same seed always returns the same photo; change the word to get another).
-  - Give each image a meaningful `alt`: it becomes the layer name.
-  - Use `object-fit: cover` and crop deliberately; one large, well-chosen photo beats a grid of small ones.
+  - Unsplash, when you know a photo that fits: \`https://images.unsplash.com/photo-<id>?w=1600&q=80\` (size \`w\` to about twice the displayed width).
+  - Otherwise a real photo that always loads: \`https://picsum.photos/seed/<word>/<width>/<height>\` (the same seed always returns the same photo; change the word to get another).
+  - Give each image a meaningful \`alt\`: it becomes the layer name.
+  - Use \`object-fit: cover\` and crop deliberately; one large, well-chosen photo beats a grid of small ones.
 - **People:** real portrait photos for avatars and testimonials make screens feel lived in; initials circles are fine for dense lists.
-- **Images the user provides:** `<img src="sheet-asset:///absolute/path/image.png">`, an https URL, or a data:image URL.
+- **Images the user provides:** \`<img src="sheet-asset:///absolute/path/image.png">\`, an https URL, or a data:image URL.
 - **Placeholders** (solid fills, gradients, SVG shapes) are for product UI chrome, illustrations and diagrams — not a substitute for photography where a real product would show a photo.
 - **If the user asks for generated imagery:** tell them Sheet can't generate images; offer real photography by URL, images they supply, or clearly marked placeholders sized for the final assets.
 
