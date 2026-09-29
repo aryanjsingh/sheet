@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { parseHTML } from 'linkedom';
-import { newFile, clone, mutate, MUTATIONS, locate, walk } from '../core/document.mjs';
+import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto } from '../core/document.mjs';
 import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
 import { chromiumOklab, uncachedGradientColors } from '../core/gradient.mjs';
 import { createAssets } from './assets.mjs';
@@ -50,6 +50,8 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     if ((file.schema || 1) === 4) { for (const p of file.pages) if (p.background === '#1B1A19') p.background = '#282828'; file.schema = 5; }
     // Schema 6: the default canvas becomes #1E1E1E.
     if ((file.schema || 1) === 5) { for (const p of file.pages) if (p.background === '#282828' || p.background === '#1B1A19') p.background = '#1E1E1E'; file.schema = 6; }
+    // Schema 7: an SVG's drawing elements become layers of their own.
+    if ((file.schema || 1) === 6) { svgLayers(file); file.schema = 7; }
     if ((file.schema || 1) >= 2) return file;
     for (const { node } of walk(file)) {
       const keepHeight = node.styles.height === 'fit-content';
@@ -57,8 +59,21 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       if (keepHeight) node.styles.height = 'fit-content';
     }
     for (const p of file.pages) { for (const a of p.children) if (!a.styles.overflow) a.styles.overflow = 'clip'; if (p.background === '#1B1A19' || p.background === '#282828') p.background = '#1E1E1E'; }
-    file.schema = 6;
+    svgLayers(file);
+    file.schema = 7;
     return file;
+  }
+  // Re-import SVGs stored as one block of markup (schema < 7) so their elements become layers.
+  function svgLayers(file) {
+    for (const { node } of [...walk(file)]) {
+      if (node.type !== 'svg' || node.svg?.inner === undefined) continue;
+      try {
+        const size = node.svg.styleSize ? '' : ` width="${parseFloat(node.styles.width) || ''}" height="${parseFloat(node.styles.height) || ''}"`;
+        const [fresh] = importInto(file, `<svg${size} ${node.svg.attrs}>${node.svg.inner}</svg>`, {}, parse, [], {}, { keepSvgIds: true });
+        node.svg = { ...fresh.svg, ...(node.svg.rootOrder ? { rootOrder: node.svg.rootOrder } : {}), ...(node.svg.styleSize ? { styleSize: true } : {}) };
+        node.children = fresh.children;
+      } catch {}
+    }
   }
 
   async function persist(file) {

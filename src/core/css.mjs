@@ -140,6 +140,11 @@ function expand(key, value) {
     return { [key + 'Width']: width || '1px', [key + 'Style']: style || 'solid', ...(color ? { [key + 'Color']: color } : {}) };
   }
   if (key === 'transform') return transformShorthand(value);
+  if (key === 'outline') {
+    // The color part is stored like any color: outline: 1px solid red → 1px solid #FF0000.
+    const parts = splitTopLevel(value);
+    return { outline: parts.map(p => /^-?[\d.]+(px|em|rem)?$|^(thin|medium|thick|none|auto|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(p) ? p : hexOf(p)).join(' ') };
+  }
   if (key === 'inset') { const [t, r = t, b = t, l = r] = splitTopLevel(value); return { top: t, right: r, bottom: b, left: l }; }
   if (key === 'gap') { const [row, column = row] = splitTopLevel(value); return row === column ? { gap: row } : { rowGap: row, columnGap: column }; }
   if (/^gridTemplate(Columns|Rows)$/.test(key)) return { [key]: value.replace(/\s*,\s*/g, ', ') };
@@ -194,10 +199,16 @@ function foldBox(styles, prefix) {
   const keys = Object.keys(styles).filter(k => k === prefix || k === prefix + 'Block' || k === prefix + 'Inline' || SIDES.some(s => k === prefix + s));
   if (!keys.length) return;
   const s = { Top: '0px', Right: '0px', Bottom: '0px', Left: '0px' };
+  let written = 0; // how many values the shorthand was written with (when it's the only padding)
   for (const k of keys) {
     const v = styles[k] === 'unset' || styles[k] === 'initial' ? '0px' : styles[k];
     delete styles[k];
-    if (k === prefix) { const [t, r = t, b = t, l = r] = splitTopLevel(v); Object.assign(s, { Top: t, Right: r, Bottom: b, Left: l }); }
+    if (k === prefix) {
+      const parts = splitTopLevel(v);
+      const [t, r = t, b = t, l = r] = parts;
+      Object.assign(s, { Top: t, Right: r, Bottom: b, Left: l });
+      if (keys.length === 1) written = parts.length;
+    }
     else if (k === prefix + 'Block') { const [a, b = a] = splitTopLevel(v); s.Top = a; s.Bottom = b; }
     else if (k === prefix + 'Inline') { const [a, b = a] = splitTopLevel(v); s.Left = a; s.Right = b; }
     else s[k.slice(prefix.length)] = v;
@@ -205,18 +216,27 @@ function foldBox(styles, prefix) {
   const { Top: t, Right: r, Bottom: b, Left: l } = s;
   const put = (k, v) => { if (!ZERO.test(v)) styles[k] = v; };
   if (t === r && r === b && b === l) return put(prefix, t);
-  if (t === b) put(prefix + 'Block', t); else { put(prefix + 'Top', t); put(prefix + 'Bottom', b); }
-  if (l === r) put(prefix + 'Inline', l); else { put(prefix + 'Left', l); put(prefix + 'Right', r); }
+  // Equal pairs → Block/Inline. Equal left and right alone fold into Inline beside Top/Bottom —
+  // unless all four sides were written out, which keeps each side.
+  if (t === b && l === r) { put(prefix + 'Block', t); put(prefix + 'Inline', l); return; }
+  if (written === 3 || (written !== 4 && l === r)) { put(prefix + 'Top', t); put(prefix + 'Bottom', b); put(prefix + 'Inline', l); return; }
+  put(prefix + 'Top', t); put(prefix + 'Right', r); put(prefix + 'Bottom', b); put(prefix + 'Left', l);
 }
 // Margins are stored as individual sides.
 function sidesOf(styles, prefix) {
   const keys = Object.keys(styles).filter(k => k === prefix || k === prefix + 'Block' || k === prefix + 'Inline' || SIDES.some(s => k === prefix + s));
   if (!keys.length) return;
   const s = {};
+  let written = 0; // (read only by padding)
   for (const k of keys) {
     const v = styles[k] === 'unset' || styles[k] === 'initial' ? '0px' : styles[k];
     delete styles[k];
-    if (k === prefix) { const [t, r = t, b = t, l = r] = splitTopLevel(v); Object.assign(s, { Top: t, Right: r, Bottom: b, Left: l }); }
+    if (k === prefix) {
+      const parts = splitTopLevel(v);
+      const [t, r = t, b = t, l = r] = parts;
+      Object.assign(s, { Top: t, Right: r, Bottom: b, Left: l });
+      if (keys.length === 1) written = parts.length;
+    }
     else if (k === prefix + 'Block') { const [a, b = a] = splitTopLevel(v); s.Top = a; s.Bottom = b; }
     else if (k === prefix + 'Inline') { const [a, b = a] = splitTopLevel(v); s.Left = a; s.Right = b; }
     else s[k.slice(prefix.length)] = v;

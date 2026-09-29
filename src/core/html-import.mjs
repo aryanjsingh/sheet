@@ -7,7 +7,7 @@
 // - No browser default styles: <h1>, <p> are plain text (16px system-ui, weight 400, #000).
 // - Default line height is 1.2 × font size rounded up to an even pixel.
 // - A text element with box styles (padding, background, border…) becomes Frame + Text.
-// - Empty elements become Rectangles.
+// - Empty elements become Rectangles (a named one, with layer-name, a Frame).
 // - Children with a fixed px size on the parent's main axis get flex-shrink: 0.
 // - <img> becomes a Rectangle with a background image, named after its alt text or else its file name.
 // - Form fields become an "Input" / "Text Area" / "Select" Frame with one clipped line of text.
@@ -16,11 +16,13 @@
 //   (absolutely positioned ones about their top left).
 // - var(--token, fallback) uses the fallback when the file has no such token.
 // - SVG ids are made unique per write.
+import { orderStyles } from './style-order.mjs';
+import { PRESENTATION, PAINT_ORDER, SHAPES, RAW, VISUAL, GROUPS, paintValue, svgElementName } from './svg.mjs';
 import { parseDeclarations, normalizeStyles, finalizeStyles, TEXT_PROPS, INHERITED_TEXT_PROPS, BOX_PROPS, defaultLineHeight } from './css.mjs';
 
 const INLINE = new Set(['span', 'strong', 'em', 'b', 'i', 'a', 'small', 'code', 'sup', 'sub', 'mark', 'u', 's', 'label', 'abbr', 'cite', 'q', 'time', 'kbd', 'var', 'del', 'ins']);
 const SKIP = new Set(['script', 'style', 'link', 'meta', 'iframe', 'object', 'embed', 'template', 'noscript', 'head', 'title', 'base', 'form', 'video', 'audio', 'canvas']);
-const SVG_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'defs', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern', 'use', 'symbol', 'text', 'tspan', 'filter', 'fegaussianblur', 'feoffset', 'feblend', 'fecolormatrix', 'feflood', 'fecomposite', 'femerge', 'femergenode', 'image', 'title', 'desc']);
+const SVG_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'defs', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern', 'use', 'symbol', 'text', 'tspan', 'filter', 'fegaussianblur', 'feoffset', 'feblend', 'fecolormatrix', 'feflood', 'fecomposite', 'femerge', 'femergenode', 'image', 'title', 'desc', 'marker', 'a', 'switch']);
 const SVG_CASE = { lineargradient: 'linearGradient', radialgradient: 'radialGradient', clippath: 'clipPath', fegaussianblur: 'feGaussianBlur', feoffset: 'feOffset', feblend: 'feBlend', fecolormatrix: 'feColorMatrix', feflood: 'feFlood', fecomposite: 'feComposite', femerge: 'feMerge', femergenode: 'feMergeNode', viewbox: 'viewBox', preserveaspectratio: 'preserveAspectRatio', gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', clippathunits: 'clipPathUnits', patternunits: 'patternUnits', stddeviation: 'stdDeviation', maskunits: 'maskUnits', 'xlink:href': 'href' };
 const DEFAULT_TEXT = { color: '#000000', fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontWeight: '400' };
 // Layers named after the element they came from.
@@ -35,8 +37,16 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 export function importHTML(body, ctx) {
   ctx.warnings ||= [];
   ctx.count = 0;
+  ctx.sourceKeys = new WeakMap(); ctx.order = new Map();
   const parent = { styles: ctx.parentStyles || { display: 'flex', flexDirection: 'column' } };
-  return [...body.childNodes].map(el => convert(el, {}, parent, ctx)).flat().filter(Boolean);
+  const nodes = [...body.childNodes].map(el => convert(el, {}, parent, ctx)).flat().filter(Boolean);
+  // Styles are stored in their canonical order (the written ones as written).
+  const order = n => {
+    if (n.type !== 'svg-element') n.styles = orderStyles(n.styles, ctx.order.get(n.id), { text: n.type === 'text' });
+    n.children?.forEach(order);
+  };
+  nodes.forEach(order);
+  return nodes;
 }
 
 // var(--name, fallback) → fallback when the file has no --name token.
@@ -49,11 +59,27 @@ function resolveFallbacks(value, ctx) {
 
 function ownStyles(el, ctx) {
   const decls = parseDeclarations(el.getAttribute('style') || '').map(([k, v]) => [k, resolveFallbacks(v, ctx)]);
-  try { return finalizeStyles(normalizeStyles(Object.fromEntries(decls))); }
+  try {
+    const styles = normalizeStyles(Object.fromEntries(decls));
+    ctx.sourceKeys?.set(el, Object.keys(styles)); // written order, for the stored order
+    return finalizeStyles(styles);
+  }
   catch (e) { ctx.warnings.push(`${el.localName}: ${e.message} (element skipped styles)`); return {}; }
 }
 
 function convert(el, inherited, parent, ctx, depth = 0) {
+  const out = convertNode(el, inherited, parent, ctx, depth);
+  if (out && !Array.isArray(out) && el.nodeType === 1) {
+    const keys = ctx.sourceKeys.get(el) || [];
+    ctx.order.set(out.id, keys);
+    // A text element split into Frame + Text: the element's written text styles are the Text's.
+    const [only] = out.children || [];
+    if (out.type === 'frame' && out.children.length === 1 && only.type === 'text' && !ctx.order.has(only.id)) ctx.order.set(only.id, keys);
+  }
+  return out;
+}
+
+function convertNode(el, inherited, parent, ctx, depth = 0) {
   if (++ctx.count > 20000 || depth > 120) throw Error('HTML exceeds 20,000 nodes or 120 levels of nesting');
   if (el.nodeType === 3) {
     // A loose run of text between elements is its own inline-block Text node.
@@ -95,7 +121,7 @@ function convert(el, inherited, parent, ctx, depth = 0) {
   if (!layoutContainer && isTextOnly(el) && (ownText || el.children.length !== 1)) {
     const pre = tag === 'pre' || /^pre/.test(textStyles.whiteSpace || '');
     const text = flattenText(el, pre);
-    if (!text.trim()) return emptyNode(ctx, name, boxStyles, parent);
+    if (!text.trim()) return emptyNode(ctx, name, boxStyles, parent, el.hasAttribute('layer-name'));
     // Rich text takes the first color set in it: the element's own, or else its first colored span.
     if (!own.color) { const c = firstColor(el, ctx); if (c) textStyles.color = c; }
     // Non-wrapping text with a set width keeps that width on a wrapper Frame.
@@ -116,7 +142,7 @@ function convert(el, inherited, parent, ctx, depth = 0) {
     frame.children.push(text2);
     return frame;
   }
-  if (!kids.length) return emptyNode(ctx, name, boxStyles, parent);
+  if (!kids.length) return emptyNode(ctx, name, boxStyles, parent, el.hasAttribute('layer-name'));
   const frame = fixShrink({ id: ctx.newId(), type: 'frame', name: name || 'Frame', styles: boxStyles, children: [] }, parent);
   const children = kids.map(c => convert(c, textStyles, frame, ctx, depth + 1)).flat().filter(Boolean);
   // Absolutely positioned children go after the in-flow ones.
@@ -180,10 +206,11 @@ function imageName(src, ctx) {
   return file.replace(/\.[a-z0-9]{2,5}$/i, '');
 }
 
-function emptyNode(ctx, name, styles, parent) {
-  // Empty elements are Rectangles; an image fill names the layer after the image's file.
+function emptyNode(ctx, name, styles, parent, named = false) {
+  // Empty elements are Rectangles — except a named one (layer-name), which is a Frame to fill
+  // later. An image fill names the layer after the image's file.
   const src = styles.backgroundImage?.match(/url\(\s*['"]?([^'")]+)/)?.[1];
-  return fixShrink({ id: ctx.newId(), type: 'rectangle', name: name || imageName(src, ctx) || 'Rectangle', styles, children: [] }, parent);
+  return fixShrink({ id: ctx.newId(), type: named ? 'frame' : 'rectangle', name: name || imageName(src, ctx) || 'Rectangle', styles, children: [] }, parent);
 }
 
 // Form fields: a Frame named after the field, holding one clipped line of text (the value, or the
@@ -212,10 +239,12 @@ function formNode(el, tag, ctx, boxStyles, textStyles, name, parent) {
 }
 
 // A child with a fixed px size along its flex parent's main axis does not shrink.
-// Placement as stored: position: relative only where it holds absolutely positioned layers (added
+// Placement as stored: no z-index; position: relative only where it holds absolutely positioned layers (added
 // once the children are known); an absolute layer's margins move into its offsets; a gradient
 // under a border starts at the border edge.
 function placement(styles) {
+  // Stacking order and interaction styles aren't kept (layer order decides stacking).
+  for (const k of Object.keys(styles)) if (/^(zIndex|cursor|pointerEvents|userSelect|willChange|transition\w*|animation\w*)$/.test(k)) delete styles[k];
   if (styles.position === 'relative' && !['top', 'right', 'bottom', 'left'].some(k => styles[k])) delete styles.position;
   if (styles.position === 'absolute') {
     for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
@@ -259,34 +288,86 @@ function svgNode(el, ctx, styles, name, parent) {
   // (An exact copy keeps the source's ids, which are already unique.)
   for (const node of el.querySelectorAll('[id]')) idMap.set(node.getAttribute('id'), ctx.keepSvgIds ? node.getAttribute('id') : `_${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}${n++}`);
   const rewrite = v => v.replace(/url\(\s*#([^)\s]+)\s*\)/g, (m, id) => idMap.has(id) ? `url(#${idMap.get(id)})` : m).replace(/^#(.+)$/, (m, id) => idMap.has(id) ? `#${idMap.get(id)}` : m);
-  const rootOrder = []; // the root's attributes as written, in order (the export keeps this order)
-  const serialize = (node, root) => {
+  // One attribute as stored: its name in SVG case, a remapped id or reference, paint as hex. Null to drop it.
+  const attr = a => {
+    const key = a.name.toLowerCase();
+    if (key.startsWith('on') || key === 'class' || key === 'layer-name' || key === 'data-name') return null;
+    if ((key === 'href' || key === 'xlink:href') && !/^(#|data:image\/)/.test(a.value)) return null;
+    const k = SVG_CASE[key] || a.name;
+    return [k, key === 'id' ? idMap.get(a.value) || a.value : rewrite(a.value)];
+  };
+  // Raw markup (definitions, and the insides of text): serialized as written, ids remapped.
+  const raw = node => {
     if (node.nodeType === 3) return esc(node.textContent);
     if (node.nodeType !== 1) return '';
     const tag = node.localName.toLowerCase();
     if (!SVG_TAGS.has(tag)) return '';
-    const attrs = [];
-    for (const a of node.attributes) {
-      const key = a.name.toLowerCase();
-      if (key.startsWith('on') || key === 'style' && /url\((?!\s*#)/i.test(a.value)) continue;
-      if ((key === 'href' || key === 'xlink:href') && !/^(#|data:image\/)/.test(a.value)) continue;
-      if (root && !['style', 'class', 'layer-name'].includes(key)) rootOrder.push([SVG_CASE[key] || a.name, a.value]);
-      if (root && ['width', 'height', 'style', 'class', 'layer-name', 'xmlns'].includes(key)) continue;
-      // Paint colors are stored as 6/8-digit uppercase hex, like CSS colors (#000 → #000000).
-      const value = /^(fill|stroke|stop-color|flood-color|lighting-color|color)$/.test(key) ? a.value.replace(/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i, (_, h) => '#' + (h.length <= 4 ? [...h].map(c => c + c).join('') : h).toUpperCase()) : a.value;
-      attrs.push(`${SVG_CASE[key] || a.name}="${esc(key === 'id' ? idMap.get(value) || value : rewrite(value))}"`);
-    }
-    const inner = [...node.childNodes].map(c => serialize(c, false)).join('');
+    const attrs = [...node.attributes].map(attr).filter(Boolean).filter(([k]) => k !== 'style' || !/url\((?!\s*#)/i.test(node.getAttribute('style')));
     const t = SVG_CASE[tag] || tag;
-    return root ? { attrs: attrs.join(' '), inner } : `<${t}${attrs.length ? ' ' + attrs.join(' ') : ''}>${inner}</${t}>`;
+    return `<${t}${attrs.map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}>${[...node.childNodes].map(raw).join('')}</${t}>`;
   };
-  const { attrs, inner } = serialize(el, true);
+  let defs = '';
+  // A drawing element as a layer. `inherited` is the paint of its ancestors.
+  const layer = (node, inherited) => {
+    if (node.nodeType !== 1) return null;
+    const tag = node.localName.toLowerCase();
+    if (RAW.has(tag)) { defs += raw(node); return null; }
+    if (!VISUAL.has(tag)) return null;
+    const own = [], paint = {}, elStyles = {};
+    for (const a of node.attributes) {
+      const kv = attr(a);
+      if (!kv) continue;
+      const [k, v] = kv;
+      if (k === 'style') {
+        if (/url\((?!\s*#)/i.test(v)) continue;
+        for (const [sk, sv] of parseDeclarations(v)) {
+          const key = sk.toLowerCase();
+          if (PRESENTATION.includes(key)) paint[key] = rewrite(paintValue(key, sv));
+          else elStyles[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = key === 'opacity' ? String(parseFloat(sv)) : sv;
+        }
+      } else if (k === 'opacity') elStyles.opacity = String(parseFloat(v));
+      else if (PAINT_ORDER.includes(k)) paint[k] = paintValue(k, v);
+      else own.push([k, v]);
+    }
+    const layerName = node.getAttribute('layer-name') || node.getAttribute('data-name');
+    const base = { id: ctx.newId(), type: 'svg-element', tag: SVG_CASE[tag] || tag };
+    if (GROUPS.has(tag)) {
+      // A group passes its paint down; its own presentation attributes go with it.
+      const down = { ...inherited, ...Object.fromEntries(own.filter(([k]) => PRESENTATION.includes(k))), ...paint };
+      const children = [...node.childNodes].map(c => layer(c, down)).filter(Boolean);
+      return { ...base, name: layerName || svgElementName(tag), attrs: own.filter(([k]) => !PRESENTATION.includes(k)), styles: elStyles, children };
+    }
+    // Paint: own attributes first (other presentation attributes stay where they were written),
+    // then inherited ones this element doesn't set, then fill/stroke… in a fixed order.
+    const ownKeys = new Set([...own.map(([k]) => k), ...Object.keys(paint)]);
+    const pushed = Object.entries(inherited).filter(([k]) => !ownKeys.has(k) && !PAINT_ORDER.includes(k));
+    const fill = { ...Object.fromEntries(Object.entries(inherited).filter(([k]) => PAINT_ORDER.includes(k))), ...paint };
+    if (SHAPES.has(tag) && fill.fill === undefined) fill.fill = '#000000';
+    if (tag === 'line') delete fill.fill; // a line has no fill
+    if (fill['stroke-width'] === '1') delete fill['stroke-width'];
+    const attrs = [...own, ...pushed, ...PAINT_ORDER.filter(k => fill[k] !== undefined).map(k => [k, fill[k]])];
+    const content = tag === 'text' || tag === 'svg' ? [...node.childNodes].map(raw).join('') : '';
+    return { ...base, name: layerName || svgElementName(tag, node.textContent), attrs, styles: elStyles, ...(content ? { content } : {}), children: [] };
+  };
+  // The root: its attributes as written (the export keeps this order); paint goes down to the shapes.
+  const rootOrder = [], rootAttrs = [], rootPaint = {};
+  for (const a of el.attributes) {
+    const key = a.name.toLowerCase();
+    if (['style', 'class', 'layer-name'].includes(key)) continue;
+    const kv = attr(a);
+    if (!kv) continue;
+    rootOrder.push([SVG_CASE[key] || a.name, a.value]);
+    if (['width', 'height', 'xmlns'].includes(key)) continue;
+    if (PRESENTATION.includes(kv[0])) rootPaint[kv[0]] = paintValue(kv[0], kv[1]); else rootAttrs.push(kv);
+  }
+  const children = [...el.childNodes].map(c => layer(c, rootPaint)).filter(Boolean);
   const width = el.getAttribute('width'), height = el.getAttribute('height');
   const svgStyles = { ...styles };
   if (width && !svgStyles.width) svgStyles.width = /^\d+(\.\d+)?$/.test(width) ? `${width}px` : width;
   if (height && !svgStyles.height) svgStyles.height = /^\d+(\.\d+)?$/.test(height) ? `${height}px` : height;
+  const svg = { attrs: rootAttrs.map(([k, v]) => `${k}="${esc(v)}"`).join(' '), defs, rootOrder, ...(styles.width || styles.height ? { styleSize: true } : {}) };
   // styleSize: the size was set as CSS (the export then also writes it in the style).
-  return fixShrink({ id: ctx.newId(), type: 'svg', name: name || 'SVG', styles: svgStyles, svg: { attrs, inner, rootOrder, ...(styles.width || styles.height ? { styleSize: true } : {}) }, children: [] }, parent);
+  return fixShrink({ id: ctx.newId(), type: 'svg', name: name || 'SVG', styles: svgStyles, svg, children }, parent);
 }
 
 function cloneNode(el, ctx) {

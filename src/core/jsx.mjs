@@ -1,11 +1,12 @@
 // Node tree → React JSX, as inline styles or Tailwind classes (arbitrary values where needed).
 import { fontStack, isDefault } from './css.mjs';
 import { tailwindFor } from './tailwind.mjs';
+import { PRESENTATION, PAINT_ORDER, SHAPES, svgInner } from './svg.mjs';
 
 const ROOT_DEFAULTS = { fontSynthesis: 'none', WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale', overflowWrap: 'anywhere' };
 
 // Styles as exported: boxSizing on every element, root rendering defaults, the font
-// fallback stack, text's default white-space omitted, keys sorted case-insensitively.
+// fallback stack, text's default white-space omitted (inline styles sort keys case-insensitively).
 // The exported root loses its own placement; a layer with absolute children becomes their
 // containing block; the text rendering defaults only appear when the subtree has text, and the
 // root's line font (12px/16px) only when it holds inline-level layers.
@@ -22,15 +23,17 @@ function exportStyles(node, root, inFlowAfterAbsolute = false) {
     const omitSize = node.jsxSize === false || (node.jsxSize === undefined && s.position === 'absolute' && /px$/.test(s.width || '') && /px$/.test(s.height || ''));
     if (omitSize) { delete s.width; delete s.height; }
   }
-  if (root) for (const k of ['position', 'left', 'top', 'right', 'bottom', 'inset', 'zIndex']) delete s[k];
+  // (A root that is the containing block for its layers keeps position: relative.)
+  if (root) for (const k of ['position', 'left', 'top', 'right', 'bottom', 'inset', 'zIndex']) if (k !== 'position' || s.position !== 'relative') delete s[k];
   if (!s.position && (node.children || []).some(c => !c.hidden && c.styles.position === 'absolute')) s.position = 'relative';
   if (!s.position && inFlowAfterAbsolute) s.position = 'relative';
   if (s.fontFamily) s.fontFamily = fontStack(s.fontFamily);
   if (node.type === 'text' && /^pre(-wrap)?$/.test(s.whiteSpace || '') && !node.text.includes('\n')) delete s.whiteSpace;
-  if (root && hasText(node)) Object.assign(s, ROOT_DEFAULTS);
+  if (root && node.type !== 'text' && hasText(node)) Object.assign(s, ROOT_DEFAULTS);
   if (root && node.type !== 'text' && hasInline(node)) { s.fontSize ??= '12px'; s.lineHeight ??= '16px'; }
-  return Object.fromEntries(Object.entries(s).sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  return s;
 }
+const sorted = s => Object.fromEntries(Object.entries(s).sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase())));
 
 const jsString = v => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const jsValue = (k, v) => typeof v === 'number' ? String(v) : k === 'fontWeight' && /^\d+$/.test(String(v)) ? Number(v) : jsString(v);
@@ -52,10 +55,6 @@ function parseSVG(markup) {
   }
   return root.children;
 }
-const PRESENTATION = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit', 'stroke-opacity', 'fill-opacity', 'fill-rule', 'clip-rule'];
-const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'polyline', 'polygon']); // not line: it has no fill
-// Paint attributes are written in a fixed order after an element's own attributes; others stay in place.
-const PAINT_ORDER = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray'];
 const cssObject = css => Object.fromEntries(String(css).split(';').map(d => d.split(':')).filter(([k, v]) => k?.trim() && v !== undefined).map(([k, ...v]) => [k.trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase()), v.join(':').trim()]));
 const RAW_TAGS = new Set(['defs', 'linearGradient', 'radialGradient', 'clipPath', 'mask', 'pattern', 'filter', 'symbol', 'title', 'desc', 'style']);
 const rawSVG = el => typeof el === 'string' ? el : `<${el.tag}${el.attrs.map(([k, v]) => ` ${k}="${v}"`).join('')}${el.children.length ? `>${el.children.map(rawSVG).join('')}</${el.tag}>` : '/>'}`;
@@ -90,7 +89,7 @@ function svgJSX(node, pad, styleAttr) {
     const open = `${p}<${el.tag}${attrs.map(([k, v]) => ` ${camelAttr(k)}="${v}"`).join('')}${styleAttr}`;
     return el.children.length ? `${open}>\n${el.children.map(c => child(c, depth + 1)).join('\n')}\n${p}</${el.tag}>` : `${open} />`;
   };
-  const kids = parseSVG(node.svg.inner);
+  const kids = parseSVG(svgInner(node));
   return `${' '.repeat(pad)}<svg${head}${styleAttr}>${kids.length ? `\n${kids.map(c => child(c, 0)).join('\n')}\n${' '.repeat(pad)}` : ''}</svg>`;
 }
 
@@ -103,7 +102,9 @@ export function toJSX(node, { format = 'tailwind' } = {}) {
     return firstAbs >= 0 && kids.slice(firstAbs).some(c => c.styles.position !== 'absolute');
   };
   const walk = (n, pad, root, lift = false) => {
-    const styles = exportStyles(n, root, lift && n.styles.position !== 'absolute');
+    // Inline styles are written sorted; Tailwind classes follow the stored order.
+    const stored = exportStyles(n, root, lift && n.styles.position !== 'absolute');
+    const styles = format === 'inline-styles' ? sorted(stored) : stored;
     let attr;
     if (format === 'inline-styles') attr = ` style={{ ${Object.entries(styles).map(([k, v]) => `${k}: ${jsValue(k, v)}`).join(', ')} }}`;
     else { const { className, rest } = tailwindFor(n, styles, { root }); attr = `${className ? ` className="${className}"` : ''}${Object.keys(rest).length ? ` style={{ ${Object.entries(rest).map(([k, v]) => `${k}: ${jsValue(k, v)}`).join(', ')} }}` : ''}`; }
@@ -114,6 +115,16 @@ export function toJSX(node, { format = 'tailwind' } = {}) {
       // An SVG's own styles stay inline in both formats.
       const svgAttr = Object.keys(svgStyles).length ? ` style={{ ${Object.entries(svgStyles).map(([k, v]) => `${k}: ${jsValue(k, v)}`).join(', ')} }}` : '';
       return svgJSX(n, pad, svgAttr);
+    }
+    if (n.type === 'svg-element') {
+      // An SVG element exported on its own: its geometry attributes and its layer styles (paint
+      // and definitions belong to the enclosing SVG).
+      const own = (n.attrs || []).filter(([k]) => !PRESENTATION.includes(k)).map(([k, v]) => ` ${camelAttr(k)}="${v}"`).join('');
+      const styleAttr = format === 'inline-styles' ? attr : ` className="${tailwindFor(n, styles, { root }).className}"`;
+      const kids = (n.children || []).filter(c => !c.hidden);
+      if (n.content) return `${p}<${n.tag}${own}${styleAttr}>\n${p}  ${n.content.replace(/<[^>]+>/g, '').trim()}\n${p}</${n.tag}>`;
+      if (!kids.length) return `${p}<${n.tag}${own}${styleAttr} />`;
+      return `${p}<${n.tag}${own}${styleAttr}>\n${kids.map(c => walk(c, pad + 2, false)).join('\n')}\n${p}</${n.tag}>`;
     }
     const aria = n.alt ? ` role="img" aria-label=${JSON.stringify(n.alt)}` : '';
     // Text is written verbatim (a compile step can escape {{tokens}} itself).

@@ -10,6 +10,7 @@ import { GUIDES } from './guide.mjs';
 import { pngToAvif, encodeVideo } from './media.mjs';
 
 import SCHEMAS from './tool-schemas.json' with { type: 'json' };
+import { svgInner } from '../core/svg.mjs';
 import { DESCRIPTIONS } from './tool-descriptions.mjs';
 
 // Tool list: schemas and annotations from tool-schemas.json, descriptions from tool-descriptions.mjs.
@@ -60,13 +61,14 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
     const r = n => Math.round(n * 100) / 100;
     return {
       id: node.id, name: node.name, component: component(node),
-      width: box ? r(box.width) : null, height: box ? r(box.height) : null,
+      // A flat SVG element (a horizontal line, say) has no size on that axis.
+      width: box && !(node.type === 'svg-element' && !box.width) ? r(box.width) : null, height: box && !(node.type === 'svg-element' && !box.height) ? r(box.height) : null,
       worldX: box ? r(ax + box.x) : null, worldY: box ? r(ay + box.y) : null,
       x: node.type === 'artboard' ? ax : box ? r(box.x - (pbox?.x || 0)) : null, y: node.type === 'artboard' ? ay : box ? r(box.y - (pbox?.y || 0)) : null,
     };
   }
   const parentIdOf = ({ parent, page }) => parent === page ? `root_node_${page.id}` : parent.id;
-  const childCount = node => node.type === 'svg' ? (node.svg?.inner.match(/<(path|rect|circle|ellipse|line|polyline|polygon|g|text|image|use)\b/g) || []).length : node.children.length;
+  const childCount = node => node.children.length;
 
   const mutation = op => async (a, ctx) => {
     const result = await ws.apply(a.fileId, op, a, ctx);
@@ -118,7 +120,7 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
       return [header(f), json({
         ...(await nodeGeometry(f, found)),
         isVisible: !node.hidden, isLocked: !!node.locked, parentId: parentIdOf(found),
-        childIds: node.type === 'svg' ? [] : node.children.map(c => c.id), childCount: childCount(node),
+        childIds: node.children.map(c => c.id), childCount: childCount(node),
         artboardId: node.type === 'artboard' ? null : found.artboard.id, textContent: node.type === 'text' ? node.text : null,
       })];
     },
@@ -147,6 +149,8 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
         if (s.fontFamily) s.fontFamily = fontStack(s.fontFamily);
         if (node.type === 'text' && !s.whiteSpace) s.whiteSpace = 'pre-wrap';
         if (node.type === 'artboard' && !s.overflow) s.overflow = 'clip';
+        // An SVG's size is its width/height attributes unless it was set as a style.
+        if (node.type === 'svg' && !node.svg?.styleSize) { delete s.width; delete s.height; }
         if (/^\d+$/.test(s.fontWeight || '')) s.fontWeight = Number(s.fontWeight);
         out[id] = s;
       }
@@ -287,7 +291,7 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
   async function exportBytes(file, node, spec) {
     if (spec.format === 'svg') {
       if (node.type !== 'svg') throw Error('SVG export is only available for SVG layers; use png or pdf for frames');
-      return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${parseFloat(node.styles.width) || ''}" height="${parseFloat(node.styles.height) || ''}" ${node.svg.attrs}>${node.svg.inner}</svg>`);
+      return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${parseFloat(node.styles.width) || ''}" height="${parseFloat(node.styles.height) || ''}" ${node.svg.attrs}>${svgInner(node)}</svg>`);
     }
     const { artboard } = find(file, node.id);
     const box = (await browser.layout(file, artboard.id))[node.id];

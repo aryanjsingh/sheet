@@ -5,6 +5,7 @@ import { icons } from './icons.mjs';
 import { $, esc, menu, dialog, toast, fail, copy, scrubbable } from './ui-kit.mjs';
 import { elementFor, drawOverlay } from './canvas.mjs';
 import { kebab, camel, parseDeclarations, splitTopLevel, displayFamily } from '/core/css.mjs';
+import { svgColors } from '/core/svg.mjs';
 import { sizeMode, shownMode, modeLabel } from './sizing.mjs';
 
 const panel = $('#inspector');
@@ -96,11 +97,19 @@ function colorRow(key, value) {
 }
 
 // ---------- sections ----------
+// Position within the parent, in design pixels (SVG elements have no offsetLeft/Top).
+function offsetOf(el) {
+  if (el.offsetParent !== undefined) return { x: el.offsetLeft, y: el.offsetTop };
+  const r = el.getBoundingClientRect(), p = el.parentElement.getBoundingClientRect();
+  const scale = r.width / (parseFloat(getComputedStyle(el).width) || r.width) || 1;
+  return { x: (r.left - p.left) / scale, y: (r.top - p.top) / scale };
+}
+
 function layoutSection(nodes, found) {
   const n = nodes[0], { parent } = found;
   const free = nodes.every(x => x.type === 'artboard' || x.styles.position === 'absolute');
   const el = elementFor(n.id);
-  const box = el ? { w: parseFloat(getComputedStyle(el).width), h: parseFloat(getComputedStyle(el).height), x: el.offsetLeft, y: el.offsetTop } : { w: 0, h: 0, x: 0, y: 0 };
+  const box = el ? { w: parseFloat(getComputedStyle(el).width), h: parseFloat(getComputedStyle(el).height), ...offsetOf(el) } : { w: 0, h: 0, x: 0, y: 0 };
   const x = free ? px(n.styles.left) : box.x, y = free ? px(n.styles.top) : box.y;
   const mx = shownMode(n, parent, 'x'), my = shownMode(n, parent, 'y');
   const caret = axis => `<button class="p-caret" data-size-menu="${axis}" aria-label="Sizing">${icons.chevronDown}</button>`;
@@ -160,6 +169,14 @@ function radiusSection(nodes) {
 }
 
 const BLEND = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
+function svgPaintSection(nodes) {
+  const attr = (n, k) => n.attrs.find(([a]) => a === k)?.[1];
+  return ['fill', 'stroke'].map(k => {
+    const v = attr(nodes[0], k);
+    return v && v !== 'none' && nodes.every(x => attr(x, k) === v) ? section(k === 'fill' ? 'Fill' : 'Stroke', colorRow(k, v), '', { name: `svg-${k}` }) : '';
+  }).join('');
+}
+
 function blendingSection(nodes) {
   const op = same(nodes, 'opacity');
   const blend = same(nodes, 'mixBlendMode') || 'normal';
@@ -259,7 +276,7 @@ function filtersSection(nodes) {
 
 function collectColors(node, out = new Map()) {
   for (const v of Object.values(node.styles || {})) for (const m of String(v).matchAll(/#[0-9A-F]{6}\b/gi)) out.set(m[0].toUpperCase(), (out.get(m[0].toUpperCase()) || 0) + 1);
-  if (node.svg) for (const m of (node.svg.attrs + node.svg.inner).matchAll(/#[0-9A-F]{6}\b/gi)) out.set(m[0].toUpperCase(), (out.get(m[0].toUpperCase()) || 0) + 1);
+  for (const m of svgColors(node)) out.set(m[0].toUpperCase(), (out.get(m[0].toUpperCase()) || 0) + 1);
   for (const c of node.children || []) collectColors(c, out);
   return out;
 }
@@ -335,6 +352,11 @@ export function render() {
   const n = nodes[0];
   const text = nodes.every(x => x.type === 'text');
   const container = nodes.length === 1 && ['artboard', 'frame'].includes(n.type);
+  if (nodes.every(x => x.type === 'svg-element')) {
+    // An SVG element: its blending and its paint (fill and stroke attributes).
+    panel.innerHTML = blendingSection(nodes) + svgPaintSection(nodes) + (nodes.length === 1 ? exportSection(nodes) + cssSection(nodes) : '');
+    bind(nodes); panel.scrollTop = scroll; return;
+  }
   panel.innerHTML = layoutSection(nodes, found[0])
     + (container ? flexSection(nodes, found[0]) : '')
     + (!text && n.type !== 'svg' ? radiusSection(nodes) : '')

@@ -76,7 +76,7 @@ function renderLayers() {
   const ancestorsOfSelection = new Set();
   for (const id of store.selection) { let f = nodeOf(id); while (f && f.parent && !store.file.pages.includes(f.parent)) { ancestorsOfSelection.add(f.parent.id); f = nodeOf(f.parent.id); } }
   const visit = (node, depth) => {
-    const hasKids = node.type !== 'svg' && node.children.length > 0;
+    const hasKids = node.children.length > 0;
     const isCollapsed = !expanded.has(node.id) && !ancestorsOfSelection.has(node.id);
     const row = h(`<div class="layer ${node.type === 'artboard' ? 'artboard' : ''} ${sel.has(node.id) ? 'selected' : ''} ${node.hidden ? 'hidden-layer' : ''} ${node.locked ? 'locked' : ''} ${isCollapsed ? 'collapsed' : ''}" role="treeitem" aria-level="${depth + 1}" aria-selected="${sel.has(node.id)}" ${hasKids ? `aria-expanded="${!isCollapsed}"` : ''} draggable="true" data-layer="${node.id}" style="padding-left:${6 + depth * 14}px;--indent:${22 + depth * 14}px">
       <span class="twisty">${hasKids ? '<span class="chev"></span>' : ''}</span>
@@ -142,7 +142,7 @@ $('#layers').addEventListener('dragover', e => {
   $$('.layer.drop-before, .layer.drop-after, .layer.drop-inside').forEach(r => r.classList.remove('drop-before', 'drop-after', 'drop-inside'));
   const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
   const target = nodeOf(row.dataset.layer)?.node;
-  const canContain = target && !['text', 'svg', 'rectangle'].includes(target.type);
+  const canContain = target && !['text', 'svg', 'svg-element', 'rectangle'].includes(target.type);
   row.classList.add(y < 0.3 ? 'drop-before' : y > 0.7 || !canContain ? 'drop-after' : 'drop-inside');
 });
 $('#layers').addEventListener('dragleave', e => layerRow(e)?.classList.remove('drop-before', 'drop-after', 'drop-inside'));

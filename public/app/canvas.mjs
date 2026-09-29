@@ -207,10 +207,13 @@ export function drawOverlay() {
   if (rects.length > 1) selectionLayer.append(h(`<div class="sel" style="left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px"></div>`));
   const z = view().zoom;
   const box = rects.length === 1 ? rects[0].el : null;
-  const w = box ? parseFloat(getComputedStyle(box).width) : (x1 - x0) / z, hh = box ? parseFloat(getComputedStyle(box).height) : (y1 - y0) / z;
+  // (An SVG element has no CSS box: its size is its drawn bounds.)
+  const cssSize = k => box && !(box instanceof SVGElement && !(box instanceof SVGSVGElement)) ? parseFloat(getComputedStyle(box)[k]) : NaN;
+  const w = Number.isFinite(cssSize('width')) ? cssSize('width') : (x1 - x0) / z, hh = Number.isFinite(cssSize('height')) ? cssSize('height') : (y1 - y0) / z;
   // The badge names hug/fill sizing: "358 × Fill 1006.5".
   const found = box && nodeOf(rects[0].id);
-  const word = axis => { const m = found ? shownMode(found.node, found.parent, axis) : 'fixed'; return m === 'fixed' ? '' : `${m[0].toUpperCase()}${m.slice(1)} `; };
+  const vector = found?.node.type === 'svg-element';
+  const word = axis => { const m = found && !vector ? shownMode(found.node, found.parent, axis) : 'fixed'; return m === 'fixed' ? '' : `${m[0].toUpperCase()}${m.slice(1)} `; };
   selectionLayer.append(h(`<div class="size-badge" style="left:${(x0 + x1) / 2}px;top:${y1}px">${word('x')}${fmt(w)} × ${word('y')}${fmt(hh)}</div>`));
   if (found && /flex/.test(found.node.styles.display || '') && !gesture) spacingMarks(box, found.node);
   // Dashed outline on the parent layer.
@@ -218,7 +221,7 @@ export function drawOverlay() {
     const pe = elementFor(found.parent.id);
     if (pe) { const r = screenRect(pe); selectionLayer.prepend(h(`<div class="parent-outline" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`)); }
   }
-  if (rects.length === 1 && !nodeOf(rects[0].id)?.node.locked) {
+  if (rects.length === 1 && !nodeOf(rects[0].id)?.node.locked && !vector) {
     for (const [name, x, y, cursor] of [['nw', x0, y0, 'nwse'], ['ne', x1, y0, 'nesw'], ['sw', x0, y1, 'nesw'], ['se', x1, y1, 'nwse']]) {
       selectionLayer.append(h(`<div class="handle" data-handle="${name}" style="left:${x}px;top:${y}px;cursor:${cursor}-resize"></div>`));
     }
@@ -348,7 +351,8 @@ function startMarquee(e) {
 
 // Moving: artboards and absolutely positioned layers move freely; flex children reorder.
 function startMove(e, v) {
-  const items = store.selection.map(id => nodeOf(id)).filter(f => f && !f.node.locked);
+  // SVG elements are placed by their own geometry; they're reordered in the layers panel.
+  const items = store.selection.map(id => nodeOf(id)).filter(f => f && !f.node.locked && f.node.type !== 'svg-element');
   if (!items.length) return;
   const x0 = e.clientX, y0 = e.clientY;
   let moved = false;

@@ -2,12 +2,14 @@
 // batch never leaves a half-applied change, and every change is undoable.
 import { normalizeStyles, finalizeStyles, TEXT_PROPS, INHERITED_TEXT_PROPS } from './css.mjs';
 import { importHTML, fixShrink } from './html-import.mjs';
+import { PRESENTATION, PAINT_ORDER, paintValue } from './svg.mjs';
+import { orderBoard, keepPlaces, placeKey } from './style-order.mjs';
 
 export const clone = x => structuredClone(x);
 const randomId = () => Math.random().toString(36).slice(2, 8).toUpperCase() + Date.now().toString(36).slice(-4).toUpperCase();
 
 export function newFile(name = 'Untitled') {
-  const file = { id: randomId(), schema: 6, name, pages: [], tokens: [], comments: [], selection: [], working: [], revision: 0, nextId: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  const file = { id: randomId(), schema: 7, name, pages: [], tokens: [], comments: [], selection: [], working: [], revision: 0, nextId: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   const page = { id: 'p-1-0', name: 'Page 1', background: '#1E1E1E', children: [] };
   file.pages.push(page);
   file.activePageId = page.id;
@@ -44,11 +46,11 @@ export function container(file, id) {
   const page = file.pages.find(p => p.id === id);
   if (page) return page;
   const { node } = find(file, id);
-  if (node.type === 'text' || node.type === 'svg') throw Error(`${node.type === 'text' ? 'Text' : 'SVG'} layers cannot contain children`);
+  if (node.type === 'text' || node.type === 'svg' || node.type === 'svg-element') throw Error(`${node.type === 'text' ? 'Text' : 'SVG'} layers cannot contain other layers`);
   return node;
 }
 
-const COMPONENT = { artboard: 'Frame', frame: 'Frame', rectangle: 'Rectangle', text: 'Text', svg: 'SVG' };
+const COMPONENT = { artboard: 'Frame', frame: 'Frame', rectangle: 'Rectangle', text: 'Text', svg: 'SVG', 'svg-element': 'SVGVisualElement' };
 export const component = node => COMPONENT[node.type] || 'Frame';
 
 function defaultArtboardPosition(page, width) {
@@ -84,10 +86,21 @@ export function placement(file, node) {
 
 const summarizeCreated = (file, nodes) => {
   const out = [];
-  const visit = n => { out.push({ id: n.id, name: n.name, component: component(n), ...placement(file, n) }); if (n.type !== 'svg') n.children.forEach(visit); };
+  const visit = n => { out.push({ id: n.id, name: n.name, component: component(n), ...placement(file, n) }); n.children.forEach(visit); };
   nodes.forEach(visit);
   return out;
 };
+
+// Set (or with null, remove) one paint attribute of an SVG element; false if the key isn't paint.
+function setSvgPaint(node, key, value) {
+  const k = key.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+  if (!PRESENTATION.includes(k)) return false;
+  const attrs = node.attrs.filter(([a]) => a !== k);
+  if (value !== null && value !== undefined) attrs.push([k, paintValue(k, value)]);
+  // Paint stays last, in its fixed order.
+  node.attrs = [...attrs.filter(([a]) => !PAINT_ORDER.includes(a)), ...PAINT_ORDER.flatMap(p => attrs.filter(([a]) => a === p))];
+  return true;
+}
 
 export function removeNode(file, id) {
   const found = locate(file, id);
@@ -131,8 +144,11 @@ export function mutate(file, op, a, env = {}) {
     }
     case 'create_artboard': {
       const page = pageOf(file, a.pageId);
-      const styles = normalizeStyles({ display: 'flex', flexDirection: 'column', overflow: 'clip', ...a.styles }); // board defaults
+      let styles = normalizeStyles({ display: 'flex', overflow: 'clip', ...a.styles }); // board defaults
+      const direction = styles.flexDirection;
       finalizeStyles(styles);
+      if (!direction) styles.flexDirection = 'column'; // a board is a column unless told otherwise
+      styles = orderBoard(styles);
       if (!/^\d+px$/.test(styles.width || '') || !(/^\d+px$/.test(styles.height || '') || styles.height === 'fit-content')) throw Error('Artboards need whole-pixel width and height, e.g. {"width":"1440px","height":"900px"}');
       if (styles.left === undefined || styles.top === undefined) {
         const pos = defaultArtboardPosition(page, parseFloat(styles.width));
@@ -152,8 +168,16 @@ export function mutate(file, op, a, env = {}) {
         return { createdNodes: summarizeCreated(file, nodes), ...(warnings.length ? { warnings } : {}) };
       }
       const target = container(file, a.targetNodeId);
+      if (target.type === 'rectangle') throw Error(`Node "${target.name}" (Rectangle) cannot have children`);
       const nodes = importInto(file, a.html, target.styles, env.parse, warnings, env.assetNames);
       target.children.push(...nodes);
+      // A layer that now holds absolutely positioned layers becomes their containing block, and
+      // in-flow layers added after one are positioned so they stack above it.
+      if (target.type === 'frame' && !target.styles.position && nodes.some(n => n.styles.position === 'absolute')) target.styles = placeKey(target.styles, 'position', 'relative');
+      const firstAbsolute = target.children.findIndex(c => c.styles.position === 'absolute');
+      if (firstAbsolute >= 0 && target.children.slice(firstAbsolute).some(c => c.styles.position !== 'absolute')) {
+        for (const n of target.children) if (!n.styles.position) n.styles = placeKey(n.styles, 'position', 'relative', { text: n.type === 'text' });
+      }
       return { createdNodes: summarizeCreated(file, nodes), ...(warnings.length ? { warnings } : {}) };
     }
     case 'update_styles': {
@@ -165,13 +189,15 @@ export function mutate(file, op, a, env = {}) {
           const ignored = [];
           const merged = { ...node.styles };
           for (const [k, v] of Object.entries(styles)) {
+            // An existing key keeps its place; a new one is added last.
+            // An SVG element's paint (fill, stroke…) is an attribute of the element.
+            if (node.type === 'svg-element' && setSvgPaint(node, k, v)) continue;
             // Text styles are inert on frames; frames don't hold typography.
             if (TEXT_PROPS.has(k) && node.type !== 'text') { ignored.push(k); continue; }
-            delete merged[k]; // re-insert last so a later longhand overrides an earlier shorthand
             merged[k] = v;
           }
           const keepHeight = merged.height === 'fit-content';
-          node.styles = finalizeStyles(merged);
+          node.styles = keepPlaces(merged, finalizeStyles({ ...merged }));
           if (keepHeight) node.styles.height = 'fit-content';
           if (parent && !file.pages.includes(parent)) fixShrink(node, parent);
           results.push({ nodeId: id, ...(ignored.length ? { ignoredStyles: ignored } : {}) });
@@ -180,7 +206,7 @@ export function mutate(file, op, a, env = {}) {
       return { updates: results };
     }
     case 'remove_styles':
-      for (const id of a.nodeIds) { const { node } = find(file, id); for (const k of a.properties) delete node.styles[k]; }
+      for (const id of a.nodeIds) { const { node } = find(file, id); for (const k of a.properties) { delete node.styles[k]; if (node.type === 'svg-element') setSvgPaint(node, k, null); } }
       return {};
     case 'set_text_content': {
       for (const u of a.updates) {
@@ -240,6 +266,9 @@ export function mutate(file, op, a, env = {}) {
         }
         const contains = (n, id) => n.id === id || (n.children || []).some(c => contains(c, id));
         if (contains(node, target.id)) throw Error('Cannot move a node inside itself');
+        // SVG elements stay inside an SVG, and nothing else goes in one.
+        const inSvg = t => t.type === 'svg' || t.type === 'svg-element';
+        if ((node.type === 'svg-element') !== inSvg(target)) throw Error(node.type === 'svg-element' ? 'SVG elements can only move within an SVG' : 'Layers cannot move into an SVG');
         const isPage = file.pages.includes(target);
         const old = parent.children.indexOf(node);
         parent.children.splice(old, 1);
@@ -319,6 +348,7 @@ export function mutate(file, op, a, env = {}) {
       const parent = found[0].parent;
       if (found.some(f => f.parent !== parent)) throw Error('Group layers that share the same parent');
       if (found.some(f => f.node.type === 'artboard')) throw Error('Artboards cannot be grouped');
+      if (found.some(f => f.node.type === 'svg-element')) throw Error('SVG elements cannot be grouped into a frame');
       const ordered = found.sort((x, y) => parent.children.indexOf(x.node) - parent.children.indexOf(y.node));
       const column = /column/.test(parent.styles?.flexDirection || '') || !/flex/.test(parent.styles?.display || '');
       const frame = { id: nextId(file), type: 'frame', name: a.name || 'Frame', styles: { display: 'flex', flexDirection: column ? 'column' : 'row', gap: '0px', flexShrink: '0' }, children: [] };
@@ -389,7 +419,8 @@ export function mutate(file, op, a, env = {}) {
       let count = 0;
       const visit = node => {
         for (const [k, v] of Object.entries(node.styles || {})) { const next = String(v).replace(re, () => (count++, to)); if (next !== v) node.styles[k] = next; }
-        if (node.svg) for (const part of ['attrs', 'inner']) node.svg[part] = node.svg[part].replace(re, () => (count++, to));
+        if (node.svg) for (const part of ['attrs', 'defs']) if (node.svg[part]) node.svg[part] = node.svg[part].replace(re, () => (count++, to));
+        if (node.type === 'svg-element') node.attrs = node.attrs.map(([k, v]) => [k, String(v).replace(re, () => (count++, to))]);
         (node.children || []).forEach(visit);
       };
       for (const id of a.nodeIds) visit(find(file, id).node);
@@ -404,14 +435,12 @@ export const MUTATIONS = new Set(['add_fonts', 'create_page', 'rename_pages', 'd
 
 export function summary(node, depth = 3, sizes = {}) {
   const size = sizes[node.id];
-  const dims = size ? `${Math.round(size.width)}×${Math.round(size.height)}` : '?×?';
+  // A flat SVG element (a horizontal line, say) has no size on that axis.
+  const dim = v => node.type === 'svg-element' && !v ? '?' : Math.round(v);
+  const dims = size ? `${dim(size.width)}×${dim(size.height)}` : '?×?';
   const label = `${component(node)} "${node.name}" (${node.id}) ${dims}${node.hidden ? ' hidden' : ''}${node.type === 'text' ? ` "${node.text.length > 40 ? node.text.slice(0, 40) + '…' : node.text}"` : ''}`;
   const lines = [label];
-  if (node.type === 'svg') {
-    // SVG internals are one vector layer in Sheet; report how many drawing elements it holds.
-    const count = (node.svg?.inner.match(/<(path|rect|circle|ellipse|line|polyline|polygon|g|text|image|use)\b/g) || []).length;
-    if (count) lines.push(`  ... ${count} children`);
-  } else if (node.children?.length) {
+  if (node.children?.length) {
     if (depth <= 0) lines.push(`  ... ${node.children.length} children`);
     else for (const c of node.children) lines.push(...summary(c, depth - 1, sizes).split('\n').map(l => '  ' + l));
   }

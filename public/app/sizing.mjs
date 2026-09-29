@@ -8,7 +8,7 @@ export function sizeMode(node, parent, axis) {
   const mainAxis = flex && (axis === 'x') === !/column/.test(p.flexDirection || '');
   if (s[key] === '100%' || (mainAxis && s.flexGrow === '1')) return 'fill';
   if (flex && !mainAxis && !s[key] && s.position !== 'absolute' && (s.alignSelf === 'stretch' || (!s.alignSelf && (!p.alignItems || p.alignItems === 'stretch')))) return 'fill';
-  if (!flex && axis === 'x' && !s[key] && node.type !== 'svg' && s.position !== 'absolute' && s.display !== 'inline-block') return 'fill';
+  if (!flex && axis === 'x' && !s[key] && !node.type.startsWith('svg') && s.position !== 'absolute' && s.display !== 'inline-block') return 'fill';
   return 'fit';
 }
 // What the W/H field and the canvas badge show: auto-sized text shows its number.

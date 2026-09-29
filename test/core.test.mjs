@@ -86,15 +86,36 @@ test('<br> becomes a newline, whitespace collapses', () => {
   assert.equal(n.text, 'Develop your apps\nwith .local domains');
 });
 
-test('SVG keeps vector markup and gets unique gradient ids per write', () => {
+test('SVG: drawing elements are layers, paint moves to the shapes, ids are unique per write', async () => {
+  const { svgInner } = await import('../src/core/svg.mjs');
   const { write, node } = setup();
-  const html = '<svg width="28" height="36" viewBox="0 0 28 36" fill="none"><defs><linearGradient id="lc"><stop offset="0" stop-color="#B26BFF"/></linearGradient></defs><path d="M3 7v22" stroke="url(#lc)"/></svg>';
-  const a = node(write(html).createdNodes[0].id), b = node(write(html).createdNodes[0].id);
+  const html = '<svg width="28" height="36" viewBox="0 0 28 36" fill="none" stroke="#111"><defs><linearGradient id="lc"><stop offset="0" stop-color="#B26BFF"/></linearGradient></defs><path d="M3 7v22" stroke="url(#lc)"/><g opacity=".5" fill="blue"><circle cx="4" cy="4" r="2"/></g><text x="1" y="30">Hi</text><image href="data:image/png;base64,AA=="/></svg>';
+  const r = write(html);
+  assert.deepEqual(r.createdNodes.map(n => [n.component, n.name]), [['SVG', 'SVG'], ['SVGVisualElement', 'Path'], ['SVGVisualElement', 'Group'], ['SVGVisualElement', 'Circle'], ['SVGVisualElement', 'Hi']]);
+  const a = node(r.createdNodes[0].id), b = node(write(html).createdNodes[0].id);
   assert.equal(a.type, 'svg');
-  assert.match(a.svg.inner, /linearGradient id="(_[a-z0-9]{6}\d+)"[\s\S]*url\(#\1\)/);
-  assert.notEqual(a.svg.inner.match(/id="(\w+)"/)[1], b.svg.inner.match(/id="(\w+)"/)[1]);
+  assert.doesNotMatch(a.svg.attrs, /fill|stroke/, 'the root keeps no paint');
+  const inner = svgInner(a);
+  assert.match(inner, /linearGradient id="(_[a-z0-9]{6}\d+)"[\s\S]*url\(#\1\)/);
+  assert.notEqual(inner.match(/id="(\w+)"/)[1], svgInner(b).match(/id="(\w+)"/)[1]);
+  const [path, group] = a.children;
+  assert.deepEqual(path.attrs.map(([k]) => k), ['d', 'fill', 'stroke']);
+  assert.deepEqual([group.attrs, group.styles, group.children[0].attrs.slice(-2)], [[], { opacity: '0.5' }, [['fill', '#0000FF'], ['stroke', '#111111']]]);
   assert.equal(a.styles.width, '28px');
   assert.equal(a.styles.flexShrink, '0');
+});
+
+test('SVG elements: paint set through styles becomes attributes; they stay inside their SVG', () => {
+  const { file, write, node } = setup();
+  const svg = node(write('<svg width="10" height="10"><circle cx="5" cy="5" r="4"/><rect width="2" height="2"/></svg>').createdNodes[0].id);
+  const [circle, rect] = svg.children.map(c => c.id);
+  mutate(file, 'update_styles', { updates: [{ nodeIds: [circle], styles: { fill: 'red', stroke: 'green', opacity: '0.3' } }] });
+  assert.deepEqual([node(circle).attrs.slice(-2), node(circle).styles], [[['fill', '#FF0000'], ['stroke', '#008000']], { opacity: '0.3' }]);
+  mutate(file, 'move_nodes', { moves: [{ nodeId: rect, before: circle }] });
+  assert.deepEqual(node(svg.id).children.map(c => c.id), [rect, circle]);
+  assert.throws(() => mutate(file, 'move_nodes', { moves: [{ nodeId: circle, parentId: find(file, svg.id).artboard.id }] }), /within an SVG/);
+  mutate(file, 'delete_nodes', { nodeIds: [rect] });
+  assert.equal(node(svg.id).children.length, 1);
 });
 
 test('images become rectangles with a background image; unsafe sources are rejected', () => {

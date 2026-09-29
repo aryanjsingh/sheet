@@ -1,6 +1,6 @@
-// Styles → Tailwind v4 classes (matched against reference exports of the benchmark boards): the ¼-rem spacing scale (pt-6.75, gap-px), named radii
-// and text sizes with a line-height modifier (text-sm/4.5), arbitrary values in brackets, and
-// gradients/rotation left as inline styles. Classes follow a fixed property order.
+// Styles → Tailwind v4 classes: the ¼-rem spacing scale (pt-6.75, gap-px), named radii and text
+// sizes with a line-height modifier (text-sm/4.5), arbitrary values in brackets, and background
+// images and rotation left as inline styles. Classes follow the stored style order.
 
 const SPECIAL = { '0px': '0', '1px': 'px', '100%': 'full', 'fit-content': 'fit', 'max-content': 'max', 'min-content': 'min', auto: 'auto', '100vw': 'screen', '100vh': 'screen' };
 const trim = n => String(Math.round(n * 10000) / 10000);
@@ -19,7 +19,7 @@ function token(v, namespace) {
   return `(--${m[1]})`;
 }
 const color = v => v === '#000000' ? 'black' : v === '#FFFFFF' ? 'white' : token(v, 'color') || `[${String(v).replace(/\s+/g, '_')}]`;
-const arbitrary = (k, v) => `[${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-')}:${String(v).replace(/\s+/g, '_')}]`;
+const arbitrary = (k, v) => `[${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-')}:${String(v).replace(/,\s+/g, ',').replace(/\s+/g, '_')}]`;
 const neg = (prefix, v) => /^-/.test(v) ? `-${prefix}-${space(v.slice(1))}` : `${prefix}-${space(v)}`;
 
 const RADII = { '2px': 'xs', '4px': 'sm', '6px': 'md', '8px': 'lg', '12px': 'xl', '16px': '2xl', '24px': '3xl', '32px': '4xl', '9999px': 'full' };
@@ -29,20 +29,8 @@ const TRACKING = { '-0.05em': 'tighter', '-0.025em': 'tight', '0em': 'normal', '
 const ALIGN = { start: 'start', end: 'end', center: 'center', 'flex-start': 'start', 'flex-end': 'end', baseline: 'baseline', stretch: 'stretch', 'space-between': 'between', 'space-around': 'around', 'space-evenly': 'evenly', normal: 'normal' };
 const SIDE = { Top: 't', Right: 'r', Bottom: 'b', Left: 'l' };
 
-// Class order: absolute placement, flex layout, size, flex item, padding, radius, overflow,
-// gap, relative, effects, fill, border, transform. Text styles follow their box styles.
-const BOX_ORDER = ['position:absolute', 'left', 'top', 'right', 'bottom', 'inset', 'zIndex', 'display', 'flexDirection', 'alignItems', 'justifyContent', 'flexWrap', 'justifyItems', 'alignSelf', 'alignContent',
-  'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'flexGrow', 'flexBasis', 'flexShrink',
-  'paddingTop', 'paddingBottom', 'paddingBlock', 'paddingRight', 'paddingLeft', 'paddingInline', 'padding', 'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'marginBlock', 'marginInline',
-  'borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius', 'overflow', 'overflowX', 'overflowY', 'gap', 'rowGap', 'columnGap', 'position',
-  'boxShadow', 'opacity', 'mixBlendMode', 'filter', 'backdropFilter', 'backgroundColor', 'backgroundImage', 'backgroundSize', 'backgroundPosition', 'backgroundRepeat',
-  'borderWidth', 'borderStyle', 'borderColor', 'borderTopWidth', 'borderTopStyle', 'borderTopColor', 'borderRightWidth', 'borderRightStyle', 'borderRightColor', 'borderBottomWidth', 'borderBottomStyle', 'borderBottomColor', 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor',
-  'outlineWidth', 'outlineStyle', 'outlineColor', 'outlineOffset', 'transformOrigin', 'rotate', 'scale'];
-const TEXT_FIRST = ['letterSpacing', 'textAlign', 'whiteSpace'];
-const TEXT_LAST = ['fontFamily', 'fontStyle', 'fontWeight', 'display', 'justifyContent', 'flexWrap', 'textTransform', 'textUnderlinePosition', 'textDecoration', 'textDecorationColor', 'textShadow', 'color', 'fontSize', 'lineHeight'];
-
 // Styles left inline in the Tailwind export.
-const INLINE = new Set(['rotate', 'scale', 'backgroundImage']);
+const INLINE = new Set(['rotate', 'translate', 'scale', 'backgroundImage']);
 
 function classFor(k, v, s) {
   switch (k) {
@@ -103,12 +91,19 @@ function classFor(k, v, s) {
       const size = TEXT[v] || token(v, 'text') || `[${v}]`;
       const lh = s.lineHeight;
       if (!lh) return `text-${size}`;
-      if (/%$/.test(lh)) return `text-[${v}] leading-[${lh}]`;
+      // Without a pixel line height the size stands alone, as an exact value.
+      if (!/px$/.test(lh)) return `text-[${v}]`;
       const m = lh.match(/^([\d.]+)px$/);
       const mod = m && Number.isInteger(+m[1]) ? trim(+m[1] / 4) : token(lh) || `[${lh}]`;
       return `text-${size}/${mod}`;
     }
-    case 'lineHeight': return s.fontSize ? '' : `leading-${space(v)}`;
+    case 'lineHeight': return s.fontSize && /px$/.test(v) ? '' : /px$/.test(v) ? `leading-${space(v)}` : `leading-[${v}]`;
+    case 'mixBlendMode': return `mix-blend-${v}`;
+    case 'filter': return `filter-[${v.replace(/\s+/g, '_')}]`;
+    case 'aspectRatio': return v === '1' || v === '1 / 1' ? 'aspect-square' : v === '16 / 9' ? 'aspect-video' : `aspect-[${v.replace(/\s+/g, '')}]`;
+    case 'backgroundSize': return v === 'cover' ? 'bg-cover' : v === 'contain' ? 'bg-contain' : v === 'auto' ? 'bg-auto' : `bg-size-[${v.replace(/\s+/g, '_')}]`;
+    case 'backgroundPosition': return `bg-position-[${v.replace(/\s+/g, '_')}]`;
+    case 'backgroundRepeat': return { 'no-repeat': 'bg-no-repeat', repeat: 'bg-repeat', 'repeat-x': 'bg-repeat-x', 'repeat-y': 'bg-repeat-y' }[v];
     case 'fontWeight': return WEIGHTS[v] ? `font-${WEIGHTS[v]}` : `font-[${v}]`;
     case 'fontFamily': return /^system-ui,\s*sans-serif$/.test(v) ? 'font-sans' : token(v, 'font') ? `font-${token(v, 'font')}` : `font-[${v.replace(/"/g, "'").replace(/,\s+/g, ',').replace(/ /g, '_')}]`;
     case 'fontStyle': return v === 'italic' ? 'italic' : v === 'normal' ? 'not-italic' : null;
@@ -143,24 +138,32 @@ export function tailwindFor(node, styles, { root = false } = {}) {
     if (s.overflowWrap === 'anywhere') { rootLead.push('wrap-anywhere'); delete s.overflowWrap; }
     if (s.WebkitFontSmoothing === 'antialiased') rootTail.push('antialiased');
     delete s.WebkitFontSmoothing; delete s.MozOsxFontSmoothing;
-    // A layer's line font (for inline-level children) closes its classes: text-xs/4.
-    if (node.type !== 'text' && s.fontSize) { rootTail.push(classFor('fontSize', s.fontSize, s)); delete s.fontSize; delete s.lineHeight; }
   }
-  const keys = Object.keys(s);
-  const rank = k => {
-    const box = k === 'position' && s.position === 'absolute' ? 0 : BOX_ORDER.indexOf(k);
-    if (node.type !== 'text') return box >= 0 ? box : 500;
-    if (TEXT_FIRST.includes(k)) return -10 + TEXT_FIRST.indexOf(k);
-    if (TEXT_LAST.includes(k)) return 1000 + TEXT_LAST.indexOf(k);
-    return box >= 0 ? box : 500;
-  };
+  // Classes follow the stored order. Pairs written as separate sides (my/mx, then py/px) and a
+  // square size (size-N) move to the end; a font size with a pixel line height (text-sm/4.5) is last.
+  const pair = (prefix, a, b) => s[prefix + a] !== undefined && s[prefix + a] === s[prefix + b];
+  const pairs = { margin: [], padding: [] };
+  const skip = new Set();
+  for (const [prefix, short] of [['margin', 'm'], ['padding', 'p']]) {
+    if (pair(prefix, 'Top', 'Bottom')) { pairs[prefix].push(neg(`${short}y`, s[prefix + 'Top'])); skip.add(prefix + 'Top').add(prefix + 'Bottom'); }
+    if (pair(prefix, 'Left', 'Right')) { pairs[prefix].push(neg(`${short}x`, s[prefix + 'Left'])); skip.add(prefix + 'Left').add(prefix + 'Right'); }
+  }
+  let size = null;
+  const leaf = !(node.children || []).some(c => !c.hidden);
+  if (leaf && s.width !== undefined && s.width === s.height && /^(\d+(\.5)?|full|px)$/.test(space(s.width))) { size = `size-${space(s.width)}`; skip.add('width').add('height'); }
+  let text = null;
+  if (s.fontSize && /^([\d.]+)px$/.test(s.lineHeight || '')) { text = classFor('fontSize', s.fontSize, s); skip.add('fontSize').add('lineHeight'); }
   const classes = [], rest = {};
-  for (const k of keys.sort((a, b) => rank(a) - rank(b))) {
+  for (const k of Object.keys(s)) {
+    if (skip.has(k)) continue;
     const v = String(s[k]);
-    if (INLINE.has(k) && !(k === 'backgroundImage' && !/gradient/.test(v))) { rest[k] = s[k]; continue; }
+    if (INLINE.has(k) || (k === 'backgroundImage')) { rest[k] = s[k]; continue; }
+    // A frame's line font (for inline-level children) closes its classes: text-xs/4.
+    if (root && node.type !== 'text' && (k === 'fontSize' || k === 'lineHeight')) continue;
     const c = classFor(k, v, s);
     if (c === '') continue;
     classes.push(c || arbitrary(k, v));
   }
-  return { className: [...rootLead, ...classes, ...rootTail].join(' '), rest };
+  if (root && node.type !== 'text' && s.fontSize && !text) text = classFor('fontSize', s.fontSize, s);
+  return { className: [...rootLead, ...classes, ...pairs.margin, ...(size ? [size] : []), ...pairs.padding, ...rootTail, ...(text ? [text] : [])].join(' '), rest };
 }

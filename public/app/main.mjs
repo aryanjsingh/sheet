@@ -340,7 +340,7 @@ addEventListener('keydown', e => {
   if (k === 'enter') return act(() => {
     const f = selectedNodes()[0]; if (!f) return;
     if (f.node.type === 'text') return startEditing(f.node.id);
-    if (f.node.children?.length && f.node.type !== 'svg') select(f.node.children.map(c => c.id));
+    if (f.node.children?.length) select(f.node.children.map(c => c.id));
   });
   if (k === 'tab') return act(() => {
     const f = selectedNodes()[0]; if (!f) return;

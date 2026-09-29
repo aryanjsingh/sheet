@@ -1,6 +1,7 @@
 // Node tree → HTML. The editor canvas, agent screenshots and exports all use this one function,
 // so what the user sees is exactly what the agent sees.
 import { kebab, fontStack } from './css.mjs';
+import { svgInner } from './svg.mjs';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -125,8 +126,7 @@ export function renderNode(node, opts = {}, parent = null) {
   const hidden = node.hidden ? ' data-hidden' : '';
   const style = esc(cssFor(node, { artboard: opts.artboard }));
   if (node.type === 'svg') {
-    const { attrs, inner } = node.svg || { attrs: '', inner: '' };
-    return `<svg xmlns="http://www.w3.org/2000/svg"${idAttr}${hidden} ${attrs} style="${style}">${inner}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg"${idAttr}${hidden} ${node.svg?.attrs || ''} style="${style}">${svgInner(node, { ids: opts.ids })}</svg>`;
   }
   const role = node.alt ? ` role="img" aria-label="${esc(node.alt)}"` : '';
   const textAttr = node.type === 'text' ? ' data-text' : '';
