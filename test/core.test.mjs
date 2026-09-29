@@ -286,3 +286,38 @@ for (const [design, fixture, maxInline, maxTailwind] of [['localcan-hero', 'loca
     }
   });
 }
+
+test('font stacks keep their own generic fallback; bare names fall back to system-ui', () => {
+  assert.equal(fontStack('Inter'), '"Inter", system-ui, sans-serif');
+  assert.equal(fontStack('Georgia, "Times New Roman", serif'), '"Georgia", "Times New Roman", serif');
+  assert.equal(fontStack('sans-serif'), 'sans-serif');
+  assert.equal(fontStack('system-ui, sans-serif'), 'system-ui, sans-serif');
+  assert.equal(fontStack(''), 'system-ui, sans-serif');
+});
+
+test('add_fonts stores web fonts once each and renders them as @font-face', async () => {
+  const { fontFaceCSS } = await import('../src/core/render.mjs');
+  const file = newFile('t');
+  const face = { family: 'Brand Sans', url: 'http://127.0.0.1:4317/file-assets/X/abc.woff2', weight: '300 700', style: 'normal', unicodeRange: 'U+0000-00FF' };
+  assert.deepEqual(mutate(file, 'add_fonts', { fonts: [face, face, { family: 'No File' }] }), { added: 1, fonts: 1 });
+  assert.equal(mutate(file, 'add_fonts', { fonts: [face] }).added, 0);
+  assert.equal(fontFaceCSS(file.fonts), '@font-face{font-family:"Brand Sans";src:url("http://127.0.0.1:4317/file-assets/X/abc.woff2");font-weight:300 700;font-style:normal;font-display:block;unicode-range:U+0000-00FF}');
+});
+
+test('a copied web page imports as positioned layers with its flex rows kept', () => {
+  const { write, node } = setup();
+  const r = write(`<div data-sheet-page="Example" layer-name="Example" style="position:relative;width:400px;height:200px;background-color:rgb(255, 255, 255);overflow:hidden">
+    <div layer-name="nav" style="position:absolute;left:0px;top:0px;width:400px;height:40px;display:flex;justify-content:space-between;align-items:center;padding:0px 16px 0px 16px">
+      <div style="flex-shrink:0;width:60px;height:20px;color:rgb(17, 17, 17);font-family:'Helvetica Neue', Helvetica, sans-serif;font-size:16px;font-weight:700;line-height:20px;white-space:nowrap">Brand</div>
+      <div style="flex-shrink:0;width:80px;height:32px;background-color:rgb(17, 17, 17);border-radius:999px"></div>
+    </div>
+  </div>`);
+  const nav = node(r.createdNodes.find(n => n.name === 'nav').id);
+  assert.equal(nav.styles.position, 'absolute');
+  assert.equal(nav.styles.display, 'flex');
+  assert.equal(nav.styles.justifyContent, 'space-between');
+  const brand = nav.children[0];
+  assert.equal(brand.type, 'text');
+  assert.equal(brand.text, 'Brand');
+  assert.equal(brand.styles.fontFamily.split(',')[0].replace(/["']/g, ''), 'Helvetica Neue');
+});

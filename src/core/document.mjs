@@ -116,6 +116,19 @@ export function mutate(file, op, a, env = {}) {
       return {};
     }
     case 'set_page_background': pageOf(file, a.pageId).background = a.background; return {};
+    case 'add_fonts': {
+      // Web fonts the file uses (copied pages bring theirs): @font-face entries with hosted files.
+      file.fonts ||= [];
+      const key = f => [f.family, f.weight, f.style, f.stretch, f.unicodeRange].join('|');
+      const have = new Set(file.fonts.map(key));
+      let added = 0;
+      for (const f of a.fonts || []) {
+        if (!f?.family || !f.url || have.has(key(f))) continue;
+        const face = { family: String(f.family).slice(0, 100), url: String(f.url), weight: String(f.weight || '400'), style: String(f.style || 'normal'), ...(f.stretch && f.stretch !== '100%' && f.stretch !== 'normal' ? { stretch: String(f.stretch) } : {}), ...(f.unicodeRange && f.unicodeRange !== 'U+0-10FFFF' ? { unicodeRange: String(f.unicodeRange) } : {}) };
+        file.fonts.push(face); have.add(key(face)); added++;
+      }
+      return { added, fonts: file.fonts.length };
+    }
     case 'create_artboard': {
       const page = pageOf(file, a.pageId);
       const styles = normalizeStyles({ display: 'flex', flexDirection: 'column', overflow: 'clip', ...a.styles }); // board defaults
@@ -384,7 +397,7 @@ export function mutate(file, op, a, env = {}) {
 }
 
 // Operations that change the document (and therefore history and revision).
-export const MUTATIONS = new Set(['create_page', 'rename_pages', 'delete_page', 'set_page_background', 'create_artboard', 'write_html', 'update_styles', 'remove_styles', 'set_text_content', 'rename_nodes', 'delete_nodes', 'duplicate_nodes', 'move_nodes', 'create_tokens', 'set_tokens', 'add_comment', 'reply_comment', 'set_comment_thread_status', 'set_node_flags', 'group_nodes', 'ungroup_nodes', 'rename_file', 'set_exports', 'replace_color', 'import_tree']);
+export const MUTATIONS = new Set(['add_fonts', 'create_page', 'rename_pages', 'delete_page', 'set_page_background', 'create_artboard', 'write_html', 'update_styles', 'remove_styles', 'set_text_content', 'rename_nodes', 'delete_nodes', 'duplicate_nodes', 'move_nodes', 'create_tokens', 'set_tokens', 'add_comment', 'reply_comment', 'set_comment_thread_status', 'set_node_flags', 'group_nodes', 'ungroup_nodes', 'rename_file', 'set_exports', 'replace_color', 'import_tree']);
 
 export function summary(node, depth = 3, sizes = {}) {
   const size = sizes[node.id];

@@ -1,6 +1,6 @@
 // The canvas: renders artboards with the shared renderer, and handles selection,
 // moving, reordering, resizing, drawing, inline text editing, zoom and pan.
-import { renderNode, snapTextWidths, BASE_CSS, tokenCSS, familiesIn } from '/core/render.mjs';
+import { renderNode, snapTextWidths, BASE_CSS, tokenCSS, familiesIn, fontFaceCSS } from '/core/render.mjs';
 import { isGenericFamily } from '/core/css.mjs';
 import { store, on, emit, ui, select, page, nodeOf } from './store.mjs';
 import { $, h, esc, toast, fail } from './ui-kit.mjs';
@@ -13,6 +13,7 @@ let editing = null, gesture = null, spaceDown = false, hoverId = null;
 
 document.head.append(h(`<style>${BASE_CSS}</style>`));
 const tokenStyle = document.head.appendChild(document.createElement('style'));
+const fileFontStyle = document.head.appendChild(document.createElement('style'));
 
 // ---------- view ----------
 export function view() {
@@ -22,10 +23,18 @@ export function view() {
 function applyView() {
   const v = view();
   world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
-  for (const { label } of boards.values()) label.style.transform = `scale(${1 / v.zoom})`;
+  for (const b of boards.values()) fitLabel(b, v.zoom);
   $('#zoom-button').textContent = `${Math.round(v.zoom * 100)}%`;
   drawOverlay();
 }
+// Board names stay at screen size and never run past their board: truncated with "…", hidden when there's no room.
+function fitLabel(b, zoom) {
+  const width = (parseFloat(b.width) || b.content.offsetWidth || 0) * zoom;
+  b.label.style.transform = `scale(${1 / zoom})`;
+  b.label.style.maxWidth = `${Math.max(0, width)}px`;
+  b.label.style.visibility = width < 16 ? 'hidden' : '';
+}
+
 // The part of the canvas not covered by the floating panels and the tool dock.
 export function visibleArea() {
   const c = canvas.getBoundingClientRect();
@@ -73,7 +82,7 @@ function ensureFonts() {
   const families = new Set();
   for (const a of page().children) familiesIn(a, families);
   for (const f of families) {
-    if (loadedFamilies.has(f) || isGenericFamily(f)) continue;
+    if (loadedFamilies.has(f) || isGenericFamily(f) || store.file.fonts?.some(x => x.family.toLowerCase() === f.toLowerCase())) continue;
     loadedFamilies.add(f);
     document.head.append(h(`<link rel="stylesheet" href="/api/fonts.css?family=${encodeURIComponent(f)}">`));
   }
@@ -85,6 +94,8 @@ export function render() {
   const file = store.file, pg = page();
   canvas.style.setProperty('--page-bg', pg.background || '#1B1A19');
   tokenStyle.textContent = tokenCSS(file.tokens);
+  const faces = fontFaceCSS(file.fonts);
+  if (fileFontStyle.textContent !== faces) fileFontStyle.textContent = faces;
   ensureFonts();
   const seen = new Set();
   pg.children.forEach((a, index) => {
@@ -101,8 +112,8 @@ export function render() {
     b.el.style.top = a.styles.top || '0px';
     b.label.dataset.boardLabel = a.id;
     b.label.querySelector('.label-text').textContent = a.name;
-    b.label.style.transform = `scale(${1 / view().zoom})`;
-    b.label.style.maxWidth = `${parseFloat(a.styles.width) * view().zoom}px`;
+    b.width = a.styles.width;
+    fitLabel(b, view().zoom);
     const working = file.working.includes(a.id);
     b.el.classList.toggle('working', working);
     b.label.querySelector('.agent-chip')?.remove();

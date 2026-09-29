@@ -1,18 +1,27 @@
-// Image assets, stored per file and served at: <origin>/file-assets/<fileId>/<hash>.<ext>.
+// Image and font assets, stored per file and served at: <origin>/file-assets/<fileId>/<hash>.<ext>.
 // Local paths (sheet-asset://) and embedded data: URLs in written HTML are moved here,
 // so documents and JSX exports stay small and every "file-assets" URL points at a real file.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-export const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' };
-const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/avif': 'avif' };
+export const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'ttf', 'font/otf': 'otf' };
+// Font files are recognized by their first bytes (servers label them inconsistently).
+function fontType(bytes) {
+  const tag = bytes.subarray(0, 4).toString('latin1');
+  if (tag === 'wOF2') return 'font/woff2';
+  if (tag === 'wOFF') return 'font/woff';
+  if (tag === 'OTTO') return 'font/otf';
+  if (tag === 'true' || bytes.readUInt32BE(0) === 0x00010000) return 'font/ttf';
+  return null;
+}
 const MAX = 10_000_000;
 
 export function createAssets(dir, origin) {
   async function save(fileId, bytes, mime) {
     const ext = EXT[mime];
-    if (!ext) throw Error(`Unsupported image type ${mime}`);
+    if (!ext) throw Error(`Unsupported file type ${mime}`);
     if (bytes.length > MAX) throw Error('Images must be under 10 MB');
     const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 24)}.${ext}`;
     const folder = path.join(dir, fileId.replace(/[^\w-]/g, ''));
@@ -22,7 +31,7 @@ export function createAssets(dir, origin) {
   }
 
   async function read(fileId, name) {
-    if (!/^[\w-]+$/.test(fileId) || !/^[a-f0-9]{24}\.(png|jpg|gif|webp|svg|avif)$/.test(name)) return null;
+    if (!/^[\w-]+$/.test(fileId) || !/^[a-f0-9]{24}\.(png|jpg|gif|webp|svg|avif|woff2|woff|ttf|otf)$/.test(name)) return null;
     const bytes = await fs.readFile(path.join(dir, fileId, name)).catch(() => null);
     return bytes && { bytes, type: MIME[path.extname(name).slice(1)] };
   }
@@ -66,5 +75,20 @@ export function createAssets(dir, origin) {
     return save(fileId, bytes, mime);
   }
 
-  return { save, read, externalize };
+  // A web font from a data: URL or an https URL, hosted like an image. Returns the hosted URL.
+  async function font(fileId, src) {
+    let bytes;
+    const data = /^data:[^,]*;base64,(.*)$/s.exec(src);
+    if (data) bytes = Buffer.from(data[1], 'base64');
+    else if (/^https:\/\//.test(src)) {
+      const res = await fetch(src, { signal: AbortSignal.timeout(15000), redirect: 'follow' });
+      if (!res.ok) throw Error(`HTTP ${res.status}`);
+      bytes = Buffer.from(await res.arrayBuffer());
+    } else throw Error('fonts must be https or data: URLs');
+    const type = bytes.length > 4 && fontType(bytes);
+    if (!type) throw Error('not a font file');
+    return save(fileId, bytes, type);
+  }
+
+  return { save, read, externalize, font };
 }

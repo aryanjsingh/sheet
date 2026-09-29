@@ -83,6 +83,10 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const file = getFile(fileId);
       let assetNames = {};
       if (op === 'write_html') { const x = await assets.externalize(file.id, args.html); args = { ...args, html: x.html }; assetNames = x.names; }
+      if (op === 'add_fonts') {
+        const hosted = await Promise.all((args.fonts || []).slice(0, 80).map(f => assets.font(file.id, String(f.src || '')).then(url => ({ ...f, url }), () => null)));
+        args = { fonts: hosted.filter(Boolean) };
+      }
       if (op === 'import_tree') { const x = await assets.externalize(file.id, JSON.stringify(args.artboards)); args = { ...args, artboards: JSON.parse(x.html) }; assetNames = x.names; }
       if (oklab) {
         const keys = uncachedGradientColors(JSON.stringify(args));

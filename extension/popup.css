@@ -1,0 +1,18 @@
+:root { color-scheme: dark; --bg: #1B1A19; --card: #242220; --line: #34312D; --text: #EDE6DE; --muted: #938A81; --accent: #FF5A36; }
+* { box-sizing: border-box; }
+body { margin: 0; width: 280px; background: var(--bg); color: var(--text); font: 13px/1.35 ui-sans-serif, -apple-system, system-ui, sans-serif; }
+main { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
+header { display: flex; align-items: center; gap: 8px; padding: 2px 2px 8px; font-weight: 600; }
+header img { border-radius: 5px; }
+button { all: unset; display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+button:hover { box-shadow: inset 0 0 0 1px #4A4540; }
+button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+button.primary { background: var(--accent); box-shadow: none; }
+button.primary small { color: rgba(255, 255, 255, 0.82); }
+button b { font-weight: 600; }
+button small { color: var(--muted); font-size: 11.5px; }
+button[disabled] { opacity: 0.55; pointer-events: none; }
+kbd { font: inherit; padding: 0 4px; border-radius: 4px; background: var(--line); color: var(--text); }
+#status { margin: 6px 2px 0; color: var(--muted); font-size: 12px; }
+#status.ok { color: #7ED6A0; }
+#status.error { color: #FF8A70; }

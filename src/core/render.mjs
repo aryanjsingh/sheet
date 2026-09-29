@@ -134,9 +134,15 @@ export function renderNode(node, opts = {}, parent = null) {
 export const tokenCSS = tokens => tokens?.length ? `:root{${tokens.map(t => `${t.name}:${t.value}`).join(';')}}` : '';
 
 // A standalone document for screenshots and HTML export.
+// @font-face rules for the file's own web fonts (from copied pages).
+export function fontFaceCSS(fonts = []) {
+  const q = v => String(v).replace(/["\\<>]/g, '');
+  return fonts.map(f => `@font-face{font-family:"${q(f.family)}";src:url("${q(f.url)}");font-weight:${q(f.weight || '400')};font-style:${q(f.style || 'normal')};font-display:block${f.stretch ? `;font-stretch:${q(f.stretch)}` : ''}${f.unicodeRange ? `;unicode-range:${q(f.unicodeRange)}` : ''}}`).join('\n');
+}
+
 export function renderDocument(file, artboard, { ids = false, fontCSS = '', background = 'transparent', title } = {}) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title || artboard.name)}</title>`
-    + `<style>${fontCSS}\n${tokenCSS(file.tokens)}\nhtml,body{margin:0;padding:0;background:${background}}${BASE_CSS}</style></head>`
+    + `<style>${fontCSS}\n${fontFaceCSS(file.fonts)}\n${tokenCSS(file.tokens)}\nhtml,body{margin:0;padding:0;background:${background}}${BASE_CSS}</style></head>`
     + `<body><div class="sheet-root" style="display:inline-block">${renderNode(artboard, { ids, artboard: true })}</div></body></html>`;
 }
 

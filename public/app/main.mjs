@@ -22,6 +22,7 @@ for (const t of TOOLS) {
   b.addEventListener('click', () => id === 'insert' ? menu(b, [
     { label: 'Image…', shortcut: '⇧⌘K', run: addImage },
     { label: 'HTML or SVG…', shortcut: '⌘V', run: htmlDialog },
+    { label: 'Web page…', run: webPageDialog },
     { label: 'Artboard…', run: newArtboardDialog },
   ]) : setTool(id));
   rail.append(b);
@@ -64,6 +65,23 @@ function newArtboardDialog() {
     body: `<div class="size-presets">${PRESETS.map(([n, w, hh], i) => `<button data-preset="${i}" class="${i ? '' : 'on'}"><span class="preset-name">${n}</span><span class="preset-size">${w} × ${hh}</span></button>`).join('')}</div><label for="ab-name">Name</label><input id="ab-name" type="text" value="Desktop">`,
     onOpen: d => d.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => { chosen = PRESETS[b.dataset.preset]; d.querySelectorAll('[data-preset]').forEach(x => x.classList.toggle('on', x === b)); d.querySelector('#ab-name').value = chosen[0]; })),
     actions: [{ label: 'Cancel' }, { label: 'Create', primary: true, run: async d => { const r = await ui('create_artboard', { name: d.querySelector('#ab-name').value || chosen[0], styles: { width: `${chosen[1]}px`, height: `${chosen[2]}px`, backgroundColor: '#FFFFFF' } }); select([r.id]); requestAnimationFrame(() => zoomToFit([r.id])); } }],
+  });
+}
+
+// How to copy live web pages in: the "Copy to Sheet" browser extension that ships with Sheet.
+function webPageDialog() {
+  const folder = `${store.root}/extension`;
+  dialog({
+    title: 'Copy a web page', wide: true,
+    body: `<p>The <b>Copy to Sheet</b> browser extension copies any page, or one part of it, with its layout, images, icons and fonts. Paste it here with <kbd>⌘V</kbd> and it becomes editable layers.</p>
+      <ol class="steps">
+        <li>In Chrome, Edge, Arc or Brave, open <b>chrome://extensions</b> and turn on <b>Developer mode</b>.</li>
+        <li>Click <b>Load unpacked</b> and choose this folder:<div class="copy-box"><pre>${esc(folder)}</pre><button class="button" data-copy="${esc(folder)}">Copy</button></div></li>
+        <li>On any page, click the extension's button: <b>Copy full page</b>, <b>Copy visible area</b> or <b>Pick an element</b> (<kbd>⌥⇧S</kbd>).</li>
+        <li>Come back here and press <kbd>⌘V</kbd>. With nothing selected, the page becomes a new artboard; with a frame selected, it goes inside.</li>
+      </ol>`,
+    onOpen: d => d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copy))),
+    actions: [{ label: 'Done', primary: true }],
   });
 }
 
@@ -208,6 +226,9 @@ addEventListener('paste', async e => {
     if (!target && sources.every(n => n.type === 'artboard')) { const r = await ui('duplicate_nodes', { nodes: sources.map(n => ({ id: n.id })) }).catch(fail); if (r) select(r.duplicatedNodes.map(d => d.newId)); return; }
     if (target && !target.after) { const r = await ui('duplicate_nodes', { nodes: sources.map(n => ({ id: n.id, parentId: target.parent })) }).catch(fail); if (r) select(r.duplicatedNodes.map(d => d.newId)); return; }
   }
+  // A web page copied with the browser extension becomes its own artboard at the page's size.
+  if (/data-sheet-page=/.test(html) && !insertionTarget()) return pastePage(html).catch(fail);
+  if (/data-sheet-fonts=/.test(html)) await addPageFonts(new DOMParser().parseFromString(html, 'text/html').querySelector('[data-sheet-fonts]')).catch(() => {});
   if (/<[a-z][\s\S]*>/i.test(html)) await insertHTML(html.replace(/<!--StartFragment-->|<!--EndFragment-->/g, '').replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/gi, '')).catch(fail);
   else {
     const found = selectedNodes()[0];
@@ -215,6 +236,25 @@ addEventListener('paste', async e => {
     else await insertHTML(`<div style="font-family:Inter;font-size:16px;color:#111111">${esc(html)}</div>`).catch(fail);
   }
 });
+
+// Web fonts that came with a copied page: hosted with the file so its text renders in the page's typefaces.
+async function addPageFonts(root) {
+  let fonts = [];
+  try { fonts = JSON.parse(root.getAttribute('data-sheet-fonts') || '[]'); } catch {}
+  if (fonts.length) await ui('add_fonts', { fonts }).catch(() => {});
+}
+async function pastePage(html) {
+  const root = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-sheet-page]');
+  const name = root.getAttribute('data-sheet-page') || 'Web page';
+  const size = key => `${Math.max(1, Math.round(parseFloat(root.style[key]) || 0))}px`;
+  toast(`Pasting ${name}…`);
+  await addPageFonts(root);
+  const board = await ui('create_artboard', { name, styles: { width: size('width'), height: size('height'), backgroundColor: root.style.backgroundColor || '#FFFFFF' } });
+  const r = await ui('write_html', { targetNodeId: board.id, mode: 'insert-children', html: root.innerHTML });
+  select([board.id]);
+  zoomToFit([board.id]);
+  toast(r.warnings?.length ? `Pasted ${name} (${r.warnings.length} part${r.warnings.length > 1 ? 's' : ''} skipped)` : `Pasted ${name}`);
+}
 
 // ---------- context menu ----------
 function contextMenu(x, y) {

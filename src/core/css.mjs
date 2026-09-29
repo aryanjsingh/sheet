@@ -245,12 +245,14 @@ const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy
 export function fontFamilies(value = '') {
   return value.split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
 }
-// Render a stored family with the fallback stack: "Inter", system-ui, sans-serif
+// Render a stored family with a fallback stack: "Inter", system-ui, sans-serif. A stack that names its own
+// generic fallback keeps it ("Georgia", serif stays serif; plain sans-serif stays the browser's sans-serif).
 export function fontStack(value) {
   if (/^\s*var\(/.test(String(value))) return String(value).trim(); // a token: keep the reference
   const families = fontFamilies(value);
-  const named = families.filter(f => !GENERIC.has(f.toLowerCase()));
-  if (!named.length) return 'system-ui, sans-serif';
-  return [...named.map(f => `"${f}"`), 'system-ui', 'sans-serif'].join(', ');
+  const quote = f => GENERIC.has(f.toLowerCase()) ? f : `"${f}"`;
+  if (!families.length) return 'system-ui, sans-serif';
+  if (families.some(f => GENERIC.has(f.toLowerCase()))) return families.map(quote).join(', ');
+  return [...families.map(quote), 'system-ui', 'sans-serif'].join(', ');
 }
 export const isGenericFamily = f => GENERIC.has(String(f).toLowerCase());

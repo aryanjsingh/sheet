@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+<main>
+  <header><img src="icons/icon.svg" alt="" width="20" height="20"><span>Copy to Sheet</span></header>
+  <button data-mode="page" class="primary"><b>Copy full page</b><small>Top to bottom, at this window's width</small></button>
+  <button data-mode="visible"><b>Copy visible area</b><small>Just what's on screen</small></button>
+  <button data-mode="pick"><b>Pick an element</b><small>Hover and click · <kbd>⌥⇧S</kbd></small></button>
+  <p id="status">Then press <kbd>⌘V</kbd> in Sheet.</p>
+</main>
+<script src="popup.js"></script>

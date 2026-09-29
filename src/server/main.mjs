@@ -57,7 +57,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   }
 
   // Editor-only operations (not exposed to agents).
-  const UI_OPS = new Set(['create_page', 'rename_pages', 'delete_page', 'set_page_background', 'create_artboard', 'write_html', 'update_styles', 'remove_styles', 'set_text_content', 'rename_nodes', 'delete_nodes', 'duplicate_nodes', 'move_nodes', 'create_tokens', 'set_tokens', 'add_comment', 'reply_comment', 'set_comment_thread_status', 'set_node_flags', 'group_nodes', 'ungroup_nodes', 'rename_file', 'set_exports', 'replace_color', 'import_tree']);
+  const UI_OPS = new Set(['add_fonts', 'create_page', 'rename_pages', 'delete_page', 'set_page_background', 'create_artboard', 'write_html', 'update_styles', 'remove_styles', 'set_text_content', 'rename_nodes', 'delete_nodes', 'duplicate_nodes', 'move_nodes', 'create_tokens', 'set_tokens', 'add_comment', 'reply_comment', 'set_comment_thread_status', 'set_node_flags', 'group_nodes', 'ungroup_nodes', 'rename_file', 'set_exports', 'replace_color', 'import_tree']);
   async function callUI(op, args) {
     const fileId = args.fileId || ws.activeFileId;
     if (UI_OPS.has(op)) return ws.apply(fileId, op, args, { source: 'ui' });
@@ -119,8 +119,10 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
 
   const server = http.createServer(async (req, res) => {
     // DNS-rebinding and cross-site protection: only this machine's editor may talk to Sheet.
-    if (!allowedHosts.has(req.headers.host) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) { res.writeHead(403); res.end('Forbidden'); return; }
     const url = new URL(req.url, origin);
+    // Hosted assets are public by unguessable URL; fonts load cross-origin, so they skip the origin check.
+    const publicAsset = req.method === 'GET' && url.pathname.startsWith('/file-assets/');
+    if (!allowedHosts.has(req.headers.host) || (req.headers.origin && !allowedOrigins.has(req.headers.origin) && !publicAsset)) { res.writeHead(403); res.end('Forbidden'); return; }
     try {
       if (url.pathname === '/mcp') {
         if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
@@ -142,7 +144,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       if (asset && req.method === 'GET') {
         const found = await ws.assets.read(asset[1], asset[2]);
         if (!found) { res.writeHead(404); res.end(); return; }
-        res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', ...(found.type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } : {}) });
+        res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', ...(found.type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } : {}) });
         res.end(found.bytes); return;
       }
       if (url.pathname === '/api/health') { sendJSON(res, 200, { app: 'sheet', origin, data: paths.root }); return; }

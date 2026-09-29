@@ -22,7 +22,8 @@
     "css",
     "electron",
     "jsx",
-    "tailwind"
+    "tailwind",
+    "browser-extension"
   ],
   "engines": {
     "node": ">=22"
@@ -34,12 +35,14 @@
     "mcp": "node mcp.mjs",
     "test": "node --test test/",
     "bench": "node bench/run.mjs",
+    "bench:web": "node bench/web.mjs",
     "verify": "node test/e2e.mjs",
     "export-jsx": "node scripts/export-jsx.mjs",
     "app": "electron app/main.mjs",
     "build:app": "node scripts/build-app.mjs",
     "setup": "npm install && PLAYWRIGHT_BROWSERS_PATH=.browsers npx playwright install chromium && npm run build:app",
     "test:app": "node test/app.mjs",
+    "test:extension": "node test/extension.mjs",
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {

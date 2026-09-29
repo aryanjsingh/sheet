@@ -19,7 +19,9 @@ export function createBrowser(fonts) {
 
   // Open a page with the artboard rendered at the origin, fonts loaded.
   async function open(file, artboard, scale = 1, background) {
-    const fontCSS = await fonts.css(familiesIn(artboard));
+    // The file's own web fonts (from copied pages) take the place of same-named Google fonts.
+    const own = new Set((file.fonts || []).map(f => f.family.toLowerCase()));
+    const fontCSS = await fonts.css([...familiesIn(artboard)].filter(f => !own.has(String(f).toLowerCase())));
     const page = await (await context(scale)).newPage();
     const width = Math.max(1, Math.ceil(parseFloat(artboard.styles.width) || 1440));
     await page.setViewportSize({ width: Math.min(width, 8000), height: 900 });

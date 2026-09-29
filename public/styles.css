@@ -130,8 +130,9 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 #canvas.tool-frame, #canvas.tool-rectangle, #canvas.tool-text, #canvas.tool-comment { cursor: crosshair; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .board { position: absolute; }
-.board-label { position: absolute; left: 0; bottom: 100%; padding-bottom: 6px; transform-origin: 0 100%; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 14px; display: flex; align-items: center; gap: 6px; user-select: none; max-width: 100%; }
-.board-label .label-text { overflow: hidden; text-overflow: ellipsis; }
+.board-label { position: absolute; left: 0; bottom: 100%; padding-bottom: 6px; transform-origin: 0 100%; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 14px; display: flex; align-items: center; gap: 6px; user-select: none; }
+.board-label .label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.board-label .agent-chip { flex-shrink: 0; }
 .board.selected .board-label { color: var(--accent); }
 .board-label .agent-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 6px; border-radius: 10px; background: rgba(167, 139, 250, 0.16); color: #c4b5fd; font-size: 11px; }
 .board-label .agent-chip::before { content: ""; width: 6px; height: 6px; border-radius: 3px; background: var(--agent); animation: pulse 1.4s ease-in-out infinite; }
@@ -440,3 +441,7 @@ details.p-section:not([open]) .p-title { color: var(--muted); }
 #export-button:hover { background: var(--accent-hover); }
 /* Canvas labels in the chrome's font; the selected board's label in the accent. */
 .board-label { font-family: var(--ui); }
+
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text-2); line-height: 1.5; }
+.steps b { color: var(--text); font-weight: 600; }
+.steps .copy-box { margin-top: 6px; }

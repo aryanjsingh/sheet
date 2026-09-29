@@ -39,10 +39,36 @@ Both screens were built by a script that calls Sheet's MCP tools exactly as an a
 </tr>
 </table>
 
+## Copy any web page
+
+Sheet comes with **Copy to Sheet**, a browser extension that copies a live web page, or one part of it, and pastes it into Sheet as editable layers.
+
+- **Copy full page**, **Copy visible area**, or **Pick an element** (hover and click, <kbd>⌥⇧S</kbd>), then press <kbd>⌘V</kbd> in Sheet.
+- **Layout:** positions and sizes come from the rendered page. Flex rows and columns stay auto layout; everything else is pinned in place.
+- **Text:** text keeps its fonts, including the page's own web fonts, which are stored with your file. Mixed styles (bold words, colored links) stay exact.
+- **Images, SVG icons and gradients** come along. WebGL canvases, videos and embeds are copied as images with their transparency.
+
+**Install:** open `chrome://extensions` in Chrome, Edge, Arc or Brave. Turn on **Developer mode**, then **Load unpacked** and choose the `extension/` folder. In Sheet, **Insert → Web page…** shows the same steps.
+
+How close the copy is (the original page vs. Sheet's render of the pasted artboard, 1280px wide, pixel diff):
+
+| Page | Layers | Pixels that differ |
+|---|---|---|
+| Landing page fixture (`bench/web/landing.html`) | 84 | 0.41% |
+| Dashboard fixture (`bench/web/dashboard.html`) | 62 | 0.17% |
+| example.com | 11 | 0.29% |
+| news.ycombinator.com | 368 | 0.74% |
+| en.wikipedia.org/wiki/Typography | 1,379 | 4.6% |
+| github.com | 740 | 7.9% |
+| stripe.com | 1,351 | 10.8% |
+
+Most of the difference on the last two comes from animations (WebGL art and carousels caught at a different moment). Run `npm run bench:web -- --url https://…` to measure any page.
+
 ## Features
 
 **Editor**
 - A full-window canvas with floating panels and a tool dock: move, hand, frame, rectangle, pen, text, insert and comment.
+- Paste a copied web page (see above) and it becomes an artboard at the page's exact size.
 - Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
 - **Layers panel:** collapsible tree with drag-to-nest, inline rename, and hide and lock toggles.
 - **Design panel sections:**
@@ -162,10 +188,12 @@ Guides for agents (`get_guide`): `sheet-mcp-instructions`, `mobile-status-bar`, 
 ```bash
 npm start          # server + editor in the browser
 npm run app        # the desktop app from source
-npm test           # 29 unit tests: import rules, normalization, JSX/Tailwind export
+npm test           # 32 unit tests: import rules, normalization, JSX/Tailwind export, web fonts
 npm run verify     # 29 end-to-end checks: real server, MCP agent, mouse and keyboard in Chromium
 npm run test:app   # the desktop app: opens with the MCP, shortcuts work, quitting stops the server
+npm run test:extension  # the browser extension: copy a page and an element, paste both into Sheet
 npm run bench      # rendering regression: pixel-diff two benchmark boards against reference renders
+npm run bench:web  # web page copies: pixel-diff pasted pages against the originals
 npm run build:app  # rebuild ~/Applications/Sheet.app (only needed after moving the folder or updating Electron)
 npm run demo       # build the demo file shown above
 ```
@@ -176,6 +204,7 @@ The benchmark boards (`bench/`) render within **0.105%** and **0.193%** of their
 
 ```
 app/          Electron shell: starts the server with the window, stops it on quit
+extension/    Copy to Sheet: the browser extension (capture script, popup, element picker)
 public/       the editor (vanilla ES modules, no build step)
 src/core/     shared by server and editor: document model, HTML import, CSS normalization,
               rendering, JSX + Tailwind export, gradients
@@ -183,7 +212,7 @@ src/server/   HTTP server, MCP tools and guides, workspace (files, undo), assets
               headless Chromium (layout, screenshots, exports), media encoding
 scripts/      build-app, demo, export-jsx, mcp-call (use the MCP from a shell)
 test/         unit, end-to-end and app tests; reference exports and renders in fixtures/
-bench/        rendering benchmark boards and runner
+bench/        rendering benchmark boards and runner; web/ holds the page-copy fixtures
 ```
 
 Everything the project needs stays inside the project folder:
