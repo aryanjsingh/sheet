@@ -14,16 +14,16 @@ function fileMenu(e) { menu(e.currentTarget, [
   { heading: 'Files' },
   ...store.files.map(f => ({ label: f.name, checked: f.id === store.file.id, run: () => f.id !== store.file.id && ui('open_file', { fileId: f.id }).then(() => { store.selection = []; history.replaceState(null, '', `/?file=${f.id}`); }).catch(fail) })),
   'sep',
-  { label: 'New file', shortcut: '', run: async () => { const f = await ui('create_file', { name: 'Untitled' }); await ui('open_file', { fileId: f.id }); } },
-  { label: 'Duplicate file', run: async () => { const f = await ui('create_file', { cloneFileId: store.file.id }); await ui('open_file', { fileId: f.id }); } },
-  { label: 'Rename…', run: renameFile },
+  { label: 'New file', shortcut: '⌘T', run: () => ui('create_file', { name: 'Untitled' }) },
+  { label: 'Duplicate file', run: () => ui('create_file', { cloneFileId: store.file.id }) },
+  { label: 'Rename…', run: () => renameFile() },
   'sep',
   { label: 'Delete file…', disabled: store.files.length < 2, run: () => dialog({ title: `Delete “${store.file.name}”?`, body: '<p>This removes the file from this computer. It can\'t be undone.</p>', actions: [{ label: 'Cancel' }, { label: 'Delete', danger: true, run: () => ui('delete_file', { fileId: store.file.id }) }] }) },
 ]); }
 $('#file-menu-button').addEventListener('click', fileMenu);
-$('#strip-files').addEventListener('click', fileMenu);
-function renameFile() {
-  dialog({ title: 'Rename file', body: `<label for="rename-input">Name</label><input id="rename-input" type="text" value="${esc(store.file.name)}">`, actions: [{ label: 'Cancel' }, { label: 'Rename', primary: true, run: d => ui('rename_file', { name: d.querySelector('#rename-input').value }) }] });
+
+export function renameFile(file = store.file) {
+  dialog({ title: 'Rename file', body: `<label for="rename-input">Name</label><input id="rename-input" type="text" value="${esc(file.name)}">`, actions: [{ label: 'Cancel' }, { label: 'Rename', primary: true, run: d => ui('rename_file', { fileId: file.id, name: d.querySelector('#rename-input').value }) }] });
 }
 $('#file-name').addEventListener('dblclick', e => { e.stopPropagation(); renameFile(); });
 
@@ -180,7 +180,6 @@ function renderTheme() {
 
 export function render() {
   $('#file-name').textContent = store.file.name;
-  $('#strip-file-name').textContent = store.file.name;
   document.title = `${store.file.name} — Sheet`;
   renderPages();
   if (leftTab === 'design') renderLayers(); else renderTheme();

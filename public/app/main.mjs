@@ -5,6 +5,7 @@ import { $, h, esc, menu, dialog, toast, fail, copy, tooltip } from './ui-kit.mj
 import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, isTyping, startEditing } from './canvas.mjs';
 import { render as renderLeft } from './left-panel.mjs';
 import { render as renderInspector, connectDialog, toggleCode } from './inspector.mjs';
+import './tabs.mjs';
 import { renderNode } from '/core/render.mjs';
 
 // ---------- tool rail ----------
@@ -31,7 +32,7 @@ on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAl
 
 // ---------- window strip (desktop app) ----------
 if (/Electron/.test(navigator.userAgent)) document.documentElement.classList.add('in-app');
-$('#strip-tab').addEventListener('dblclick', () => $('#file-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+
 
 // ---------- header ----------
 $('#toggle-ui').addEventListener('click', () => { $('#app').classList.toggle('ui-hidden'); });
@@ -224,7 +225,7 @@ async function copySelection(cut = false) {
   if (cut) await cmd.remove(); else toast(`Copied ${store.selection.length} layer${store.selection.length > 1 ? 's' : ''}`);
 }
 addEventListener('paste', async e => {
-  if (isTyping(e) || $('#dialog').open) return;
+  if (!store.activeFileId || e.defaultPrevented || isTyping(e) || $('#dialog').open) return;
   e.preventDefault();
   const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
   if (file) return insertImageFile(file);
@@ -305,7 +306,7 @@ document.addEventListener('sheet:context', e => contextMenu(e.detail.x, e.detail
 
 // ---------- keyboard ----------
 addEventListener('keydown', e => {
-  if (isTyping(e) || $('#dialog').open || document.querySelector('.menu')) return;
+  if (!store.activeFileId || e.defaultPrevented || isTyping(e) || $('#dialog').open || document.querySelector('.menu')) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   const act = fn => { e.preventDefault(); fn(); };
   if (mod && k === 'z') return act(e.shiftKey ? cmd.redo : cmd.undo);

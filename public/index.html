@@ -14,8 +14,10 @@
     <header id="strip">
       <button id="strip-files" title="Files"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Files</button>
       <span class="strip-sep"></span>
-      <button class="file-tab" id="strip-tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span id="strip-file-name">Untitled</span></button>
+      <div id="strip-tabs" role="tablist" aria-label="Open files"></div>
+      <button id="strip-new" title="New file  ⌘T" aria-label="New file">+</button>
     </header>
+    <section id="files-view" hidden aria-label="Files"><h1>Files</h1><button id="files-new">New file</button><div id="files-list"></div></section>
     <aside id="left" class="panel">
       <header class="file-header">
         <button id="file-menu-button" class="file-title" aria-haspopup="menu">

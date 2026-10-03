@@ -4,7 +4,7 @@ import { locate, walk, pageOf } from '/core/document.mjs';
 const listeners = new Set();
 export const store = {
   token: null, origin: '', root: '',
-  file: null, files: [], history: { undo: false, redo: false }, activity: [],
+  file: null, files: [], activeFileId: null, openTabs: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
   views: {}, // [fileId, pageId] → pan, zoom, fit mode and last canvas size
 };
@@ -26,9 +26,11 @@ function apply(snapshot) {
   const prevFile = store.file?.id;
   store.file = snapshot.file;
   store.files = snapshot.files;
+  store.activeFileId = snapshot.activeFileId;
+  store.openTabs = snapshot.openTabs;
   store.history = snapshot.history;
   store.activity = snapshot.activity;
-  if (prevFile && prevFile !== store.file.id) store.selection = [];
+  if (prevFile && prevFile !== store.file.id) { clearTimeout(selectTimer); store.selection = []; }
   store.selection = store.selection.filter(id => locate(store.file, id));
 }
 
@@ -49,7 +51,7 @@ async function post(path, body) {
 // Editor operations: mutations, undo, selection, files.
 export async function ui(op, args = {}) {
   const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
-  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page')) { apply(snapshot); emit('remote'); }
+  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
   return result;
 }
 
@@ -66,7 +68,8 @@ let selectTimer;
 export function select(ids, { silent = false } = {}) {
   store.selection = [...new Set(ids)].filter(id => locate(store.file, id));
   clearTimeout(selectTimer);
-  selectTimer = setTimeout(() => ui('select', { nodeIds: store.selection }).catch(() => {}), 120);
+  const fileId = store.file.id;
+  selectTimer = setTimeout(() => ui('select', { fileId, nodeIds: store.file.id === fileId ? store.selection : [] }).catch(() => {}), 120);
   if (!silent) emit('selection');
 }
 
