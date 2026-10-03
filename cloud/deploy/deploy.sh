@@ -15,7 +15,7 @@ sudo systemctl restart sheet-cloud.service
 REMOTE
 printf '%s\n' 'Waiting for the public health check'
 for attempt in {1..30}; do
-    if curl --fail --silent --show-error --max-time 5 'https://sheet.152-67-10-79.sslip.io/health' | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)'; then
+    if curl --fail --silent --max-time 5 'https://sheet.152-67-10-79.sslip.io/health' | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)' 2>/dev/null; then
         printf '%s\n' 'Sheet Cloud is healthy'
         exit 0
     fi
