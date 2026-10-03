@@ -1,4 +1,4 @@
-# Sheet 1.1.1
+# Sheet 1.1.2
 
 Team sync keeps everyone's files up to date, live cursors show where teammates are working, and file tabs make switching between designs quick. Standalone macOS and Windows apps include the rendering browser and video encoder; Node and a project checkout are not required.
 
