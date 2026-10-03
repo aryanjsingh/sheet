@@ -132,6 +132,18 @@ Then ask your agent something like:
 
 > Read the Sheet guide, then design the home screen of a mobile app for a neighborhood bakery.
 
+## Team sync
+
+Several people can work in the same files at once, each in their own Sheet: every change, made by hand or by an agent through MCP, reaches everyone's canvas within a moment, and each person's cursor shows on the others' screens with their name.
+
+- Each laptop keeps a full copy in `~/Sheet`, so agents stay fast and work done offline is sent when the connection returns.
+- A small server, **Sheet Cloud** (`cloud/`), orders the changes and stores the files. Access is one shared team key; there are no accounts.
+- Undo only reverts your own changes. Deleted files stay in the server's trash for 30 days.
+
+**Join a team:** open **Sheet → Team…**, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Files view.
+
+**Run your own server:** see [`cloud/README.md`](cloud/README.md) and [`docs/team-sync.md`](docs/team-sync.md). `cloud/deploy/setup-server.sh` prepares an Ubuntu server (Caddy for HTTPS, a hardened service, daily backups) and `cloud/deploy/deploy.sh` ships updates.
+
 ## How it works
 
 ```mermaid

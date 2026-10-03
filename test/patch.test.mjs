@@ -35,7 +35,7 @@ const args = {
   delete_nodes: { nodeIds: ['frame'] },
   duplicate_nodes: { nodes: [{ id: 'frame' }] },
   move_nodes: { moves: [{ nodeId: 'b', parentId: 'group' }] },
-  create_tokens: { tokens: [{ name: '--paper', type: 'color', value: '#FFFFFF' }] },
+  create_tokens: { tokens: [{ name: '--sheet-white', type: 'color', value: '#FFFFFF' }] },
   set_tokens: { tokens: [{ name: '--ink', newName: '--text', value: '#FFFFFF' }] },
   add_comment: { nodeId: 'a', text: 'Hello' },
   reply_comment: { commentThreadId: 'thread', text: 'Reply' },
