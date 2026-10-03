@@ -68,7 +68,12 @@ function saveDownloadsToExports() {
 function buildMenu() {
   const mcpUrl = `${ORIGIN}/mcp`;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' },
+    { label: 'Sheet', submenu: [
+      { role: 'about' },
+      { label: 'Team…', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:team'))") },
+      { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+    ] },
     {
       label: 'File', submenu: [
         { label: 'Show Files in Finder', accelerator: 'Shift+CmdOrCtrl+O', click: () => shell.openPath(paths.root) },

@@ -1,0 +1,31 @@
+# Sheet Cloud
+
+Requires Node 22 or newer. From `cloud/`, run `npm ci`, then:
+
+```sh
+SHEET_TEAM_KEY='<a secret of at least 32 characters>' npm start
+```
+
+Environment variables:
+
+| Variable | Default |
+| --- | --- |
+| `SHEET_TEAM_KEY` | Required; at least 32 characters |
+| `SHEET_CLOUD_PORT` | `7101` |
+| `SHEET_CLOUD_HOST` | `127.0.0.1` |
+| `SHEET_CLOUD_DATA` | `./data` |
+
+`GET /health` is public. WebSocket `/sync` and asset GET/PUT require
+`Authorization: Bearer <team key>`. See [the protocol and server layout](../docs/team-sync.md).
+Stored patches carry the cloud's resolved child order. After an acknowledgment,
+the sender catches up that order through `subscribe`, so simultaneous inserts
+retain both children in the same order on every laptop.
+
+Snapshots and patch logs live under the data directory; shutdown flushes pending snapshots.
+Deleted files stay in cloud trash for 30 days. Assets are immutable and cached locally on demand.
+
+From the repository root on the Mac, run `bash cloud/deploy/setup-server.sh` once,
+then `bash cloud/deploy/deploy.sh` for each release. Setup preserves other Caddy sites
+and an existing team key. The final setup output contains the key: share it privately.
+The backup timer retains the latest 14 archives under `/srv/sheet/data-backups`.
+The scripts require the existing `ssh aryan` alias and sudo access. They are not run by tests.

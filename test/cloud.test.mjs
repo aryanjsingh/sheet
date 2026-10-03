@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import net from 'node:net';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { startCloud } from '../cloud/server.mjs';
+import { chromium } from 'playwright';
+import '../src/server/paths.mjs'; // use Sheet's bundled browser for the image decode check
+import { newFile, clone } from '../src/core/document.mjs';
+import { diff } from '../src/core/patch.mjs';
+
+const cleanups = new WeakMap();
+const cleanup = (t, fn) => cleanups.get(t).push(fn);
+async function localhost(t) {
+  try { await freePort(); return true; }
+  catch (e) { if (e.code === 'EPERM' || e.code === 'EACCES') { t.skip('This sandbox disallows localhost listeners'); return false; } throw e; }
+}
+const key = 'local-test-key-'.repeat(4);
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, timeout = 3000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) { const value = await fn(); if (value) return value; await pause(25); }
+  assert.fail('Sync did not settle before the deadline');
+}
+async function directory(t) {
+  const dir = await fs.mkdtemp(path.resolve('.cloud-test-'));
+  cleanups.set(t, []);
+  t.after(async () => { try { for (const stop of cleanups.get(t).reverse()) await stop(); } finally { await fs.rm(dir, { recursive: true, force: true }); } }); return dir;
+}
+async function freePort() {
+  const server = net.createServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const port = server.address().port; await new Promise(r => server.close(r)); return port;
+}
+async function sheet(t, dir, server, identity, teamKey = key) {
+  await fs.mkdir(path.join(dir, '.sheet'), { recursive: true });
+  await fs.writeFile(path.join(dir, '.sheet/cloud.json'), JSON.stringify({ server, teamKey, name: identity, deviceId: `d_${identity}`, site: identity, color: '#F24822' }), { mode: 0o600 });
+  const child = fork(new URL('./fixtures/sync-sheet.mjs', import.meta.url), [], { env: { ...process.env, TEST_PORT: String(await freePort()), TEST_DATA: dir }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let stderr = ''; child.stderr.on('data', c => { stderr += c; });
+  const ready = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw Error(stderr); })]);
+  const origin = ready[0].origin;
+  cleanup(t, async () => { if (child.exitCode === null) { child.send('stop'); await once(child, 'exit'); } });
+  const bootstrap = () => fetch(`${origin}/api/bootstrap`).then(r => r.json());
+  const token = (await bootstrap()).token;
+  const api = async (route, body) => {
+    const r = await fetch(`${origin}${route}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const data = await r.json(); if (!r.ok) throw Error(data.error); return data;
+  };
+  return { origin, bootstrap, api, ui: (op, args) => api('/api/ui', { op, args }), team: () => api('/api/team'), file: async id => { const b = await bootstrap(); if (!b.files.some(f => f.id === id)) return null; return (await api('/api/ui', { op: 'open_file', args: { fileId: id } })).snapshot.file; } };
+}
+async function peer(port, identity) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/sync`, { headers: { Authorization: `Bearer ${key}` } });
+  const messages = []; socket.on('message', bytes => messages.push(JSON.parse(bytes)));
+  await once(socket, 'open');
+  socket.send(JSON.stringify({ t: 'hello', deviceId: identity, site: identity, name: identity, color: '#F24822', app: 'test' }));
+  await until(() => messages.find(m => m.t === 'welcome'));
+  return { socket, messages, send: m => socket.send(JSON.stringify(m)) };
+}
+
+test('cloud validates access and messages, orders and deduplicates patches, catches up, and persists', async t => {
+  if (!await localhost(t)) return;
+  const dir = await directory(t);
+  await assert.rejects(startCloud({ key: 'short', dataDir: dir }), /32/);
+  let cloud = await startCloud({ port: 0, dataDir: dir, key, logger: () => {} }); cleanup(t, () => cloud.stop());
+  const base = `http://127.0.0.1:${cloud.port}`;
+  assert.deepEqual(await fetch(`${base}/health`).then(r => r.json()), { ok: true, files: 0, online: 0 });
+  const asset = `/assets/file/${'a'.repeat(24)}.png`;
+  assert.equal((await fetch(base + asset)).status, 401);
+  assert.equal((await fetch(base + '/assets/file/bad.png', { method: 'PUT' })).status, 404);
+  const wrong = new WebSocket(`ws://127.0.0.1:${cloud.port}/sync`, { headers: { Authorization: 'Bearer incorrect' } });
+  assert.match((await once(wrong, 'error'))[0].message, /401/);
+  const a = await peer(cloud.port, 'a'), b = await peer(cloud.port, 'b');
+  cleanup(t, () => { a.socket.terminate(); b.socket.terminate(); });
+  const file = newFile('Cloud protocol'); a.send({ t: 'create', file });
+  await until(() => b.messages.some(m => m.t === 'file'));
+  const next = clone(file); next.name = 'Changed'; const patch = diff(file, next);
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 1, patch });
+  await until(() => a.messages.some(m => m.t === 'ack'));
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 1, patch });
+  await until(() => a.messages.filter(m => m.t === 'ack').length === 2);
+  assert.equal(b.messages.filter(m => m.t === 'patch').length, 1);
+  a.send({ t: 'create', file: { ...file, name: 'Do not replace' } });
+  await until(() => a.messages.some(m => m.t === 'file' && m.file.name === 'Changed'));
+  b.messages.length = 0; b.send({ t: 'subscribe', files: [{ id: file.id, seq: 0 }] });
+  await until(() => b.messages.some(m => m.t === 'patch' && m.seq === 1));
+  const invalid = await peer(cloud.port, 'invalid'); invalid.send({ t: 'patch', fileId: '../escape', clientSeq: 2, patch: {} });
+  assert.equal((await once(invalid.socket, 'close'))[0], 1008);
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+  await cloud.stop(); cloud = await startCloud({ port: 0, dataDir: dir, key, logger: () => {} });
+  const c = await peer(cloud.port, 'c'); cleanup(t, () => c.socket.terminate());
+  assert.equal(c.messages.find(m => m.t === 'welcome').files[0].seq, 1);
+  c.send({ t: 'subscribe', files: [] });
+  await until(() => c.messages.some(m => m.t === 'file' && m.file.name === 'Changed'));
+});
+
+test('two local servers sync edits, concurrent children, offline outbox, assets, presence and trash', async t => {
+  if (!await localhost(t)) return;
+  const dir = await directory(t), cloudDir = path.join(dir, 'cloud'), port = await freePort();
+  let cloud = await startCloud({ port, dataDir: cloudDir, key, logger: () => {} }); cleanup(t, () => cloud.stop());
+  const base = `http://127.0.0.1:${port}`;
+  const a = await sheet(t, path.join(dir, 'a'), base, 'aaa');
+  const b = await sheet(t, path.join(dir, 'b'), base, 'bbb');
+  await until(async () => (await a.team()).status === 'online' && (await b.team()).status === 'online');
+  const id = (await a.ui('create_file', { name: 'Team integration' })).result.id;
+  await until(async () => (await b.bootstrap()).files.some(f => f.id === id));
+  const board = (await a.ui('create_artboard', { fileId: id, name: 'Board', styles: { width: '300px', height: '200px' } })).result;
+  const boardId = board.id || board.nodeId;
+  await a.ui('write_html', { fileId: id, targetNodeId: boardId, mode: 'insert-children', html: '<div style="display:flex"><div style="width:10px;height:10px"></div><div style="width:10px;height:10px"></div></div>' });
+  const getFrame = f => f?.pages[0].children[0]?.children[0];
+  await until(async () => getFrame(await b.file(id))?.children.length === 2);
+  let frame = getFrame(await a.file(id));
+  const [left, right] = frame.children.map(n => n.id);
+  await Promise.all([
+    a.ui('update_styles', { fileId: id, updates: [{ nodeIds: [left], styles: { background: '#FF0000' } }] }),
+    b.ui('update_styles', { fileId: id, updates: [{ nodeIds: [right], styles: { background: '#0000FF' } }] }),
+  ]);
+  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return JSON.stringify(af) === JSON.stringify(bf) && af.children[0].styles.backgroundColor === '#FF0000' && af.children[1].styles.backgroundColor === '#0000FF'; });
+  await Promise.all([
+    a.ui('write_html', { fileId: id, targetNodeId: frame.id, mode: 'insert-children', html: '<div style="width:11px;height:11px"></div>' }),
+    b.ui('write_html', { fileId: id, targetNodeId: frame.id, mode: 'insert-children', html: '<div style="width:12px;height:12px"></div>' }),
+  ]);
+  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return af.children.length === 4 && JSON.stringify(af) === JSON.stringify(bf); });
+  assert.equal(new Set(getFrame(await a.file(id)).children.map(n => n.id)).size, 4);
+  await until(async () => !(await a.team()).pending && !(await b.team()).pending);
+  await cloud.stop();
+  await until(async () => (await b.team()).status === 'offline');
+  await b.ui('rename_nodes', { fileId: id, updates: [{ nodeId: right, name: 'Offline edit' }] });
+  await until(async () => (await b.team()).pending > 0);
+  assert.match(await fs.readFile(path.join(dir, 'b/.sheet/outbox', `${id}.jsonl`), 'utf8'), /Offline edit/);
+  cloud = await startCloud({ port, dataDir: cloudDir, key, logger: () => {} });
+  await until(async () => getFrame(await a.file(id))?.children.find(n => n.id === right)?.name === 'Offline edit', 6000);
+  await until(async () => !(await b.team()).pending);
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/l8AAAAASUVORK5CYII=';
+  await a.ui('write_html', { fileId: id, targetNodeId: frame.id, mode: 'insert-children', html: `<img src="data:image/png;base64,${data}" style="width:1px;height:1px">` });
+  const image = await until(async () => JSON.stringify(await b.file(id)).match(/http:\/\/127\.0\.0\.1:\d+\/file-assets\/[^"\\)]+\.png/)?.[0]);
+  assert.ok(image.startsWith(b.origin));
+  const asset = await fetch(image); assert.equal(asset.status, 200);
+  assert.deepEqual(Buffer.from(await asset.arrayBuffer()), Buffer.from(data, 'base64'));
+  assert.ok((await fs.readdir(path.join(dir, 'b/Assets', id))).length);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+    await page.goto(b.origin);
+    assert.deepEqual(await page.evaluate(async url => { const image = new Image(); image.src = url; await image.decode(); return [image.naturalWidth, image.naturalHeight]; }, image), [1, 1]);
+  } finally { await browser.close(); }
+  const controller = new AbortController();
+  const stream = await fetch(`${b.origin}/api/events`, { signal: controller.signal });
+  const reader = stream.body.getReader();
+  const presence = (async () => { let text = ''; while (true) { const { value, done } = await reader.read(); if (done) return null; text += new TextDecoder().decode(value); let boundary; while ((boundary = text.indexOf('\n\n')) >= 0) { const event = text.slice(0, boundary); text = text.slice(boundary + 2); if (event.startsWith('event: presence\n')) return JSON.parse(event.slice(event.indexOf('data: ') + 6)); } } })();
+  await a.api('/api/presence', { fileId: id, pageId: (await a.file(id)).pages[0].id, x: 15, y: 25 });
+  const p = await Promise.race([presence, pause(3000).then(() => { throw Error('No presence event'); })]);
+  assert.equal(p.deviceId, 'd_aaa'); assert.equal(p.x, 15); controller.abort();
+  await a.ui('delete_file', { fileId: id });
+  await until(async () => !(await b.bootstrap()).files.some(f => f.id === id));
+  assert.ok((await fs.readdir(path.join(dir, 'b/.sheet/trash'))).some(name => name.includes(id)));
+  const wrong = await sheet(t, path.join(dir, 'wrong'), base, 'wrong', 'wrong-key-'.repeat(4));
+  await until(async () => (await wrong.team()).error?.includes('Incorrect team key'));
+  assert.equal((await wrong.bootstrap()).files.length, 1);
+  const isolated = (await wrong.ui('create_file', { name: 'Wrong key stays local' })).result.id;
+  await pause(100); assert.equal((await a.bootstrap()).files.some(f => f.id === isolated), false);
+  const team = await a.team(); assert.equal('teamKey' in team.config, false);
+  assert.equal((await a.api('/api/team/leave', {})).status, 'off');
+  assert.ok((await a.bootstrap()).files.length > 0);
+});

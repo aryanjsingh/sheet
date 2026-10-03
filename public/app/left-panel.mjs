@@ -183,8 +183,5 @@ export function render() {
   document.title = `${store.file.name} — Sheet`;
   renderPages();
   if (leftTab === 'design') renderLayers(); else renderTheme();
-  const conn = $('#connection');
-  conn.className = store.connected ? 'live' : 'offline';
-  conn.textContent = store.connected ? 'Local' : 'Reconnecting…';
 }
 on(reason => { if (reason !== 'tool') render(); });

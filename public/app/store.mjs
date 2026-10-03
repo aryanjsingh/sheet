@@ -4,7 +4,7 @@ import { locate, walk, pageOf } from '/core/document.mjs';
 const listeners = new Set();
 const presenceListeners = new Set();
 export const store = {
-  token: null, origin: '', root: '',
+  token: null, origin: '', root: '', team: { status: 'off', peers: [], pending: 0 },
   file: null, files: [], activeFileId: null, openTabs: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
   team: { status: 'off', peers: [], pending: 0 },
@@ -39,10 +39,10 @@ function apply(snapshot) {
 
 function connect() {
   const source = new EventSource('/api/events');
+  source.addEventListener('team', e => { store.team = JSON.parse(e.data); emit('team'); });
   source.onmessage = e => { apply(JSON.parse(e.data)); store.connected = true; emit('remote'); };
   // Cursor traffic must not redraw the panels at 30 Hz.
   source.addEventListener('presence', e => { const data = JSON.parse(e.data); presenceListeners.forEach(fn => fn(data)); });
-  source.addEventListener('team', e => { store.team = JSON.parse(e.data); emit('team'); });
   source.onopen = () => { store.connected = true; emit('connection'); };
   source.onerror = () => { store.connected = false; emit('connection'); };
 }
