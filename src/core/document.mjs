@@ -6,18 +6,21 @@ import { PRESENTATION, PAINT_ORDER, paintValue } from './svg.mjs';
 import { orderBoard, keepPlaces, placeKey } from './style-order.mjs';
 
 export const clone = x => structuredClone(x);
+let site = '0';
+export const setSite = code => { site = String(code); };
 const randomId = () => Math.random().toString(36).slice(2, 8).toUpperCase() + Date.now().toString(36).slice(-4).toUpperCase();
 
 export function newFile(name = 'Untitled') {
   const file = { id: randomId(), schema: 7, name, pages: [], tokens: [], comments: [], selection: [], working: [], revision: 0, nextId: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-  const page = { id: 'p-1-0', name: 'Page 1', background: '#1E1E1E', children: [] };
+  // Keep the first page id without consuming the legacy layer counter.
+  const page = { id: `p-${nextId({ nextId: 1 })}`, name: 'Page 1', background: '#1E1E1E', children: [] };
   file.pages.push(page);
   file.activePageId = page.id;
   return file;
 }
 
 // Node ids: base-36 counter plus a client suffix ("1-0", "A-0", "1K-0").
-export const nextId = file => `${(file.nextId++).toString(36).toUpperCase()}-0`;
+export const nextId = file => `${(file.nextId++).toString(36).toUpperCase()}-${site}`;
 
 export function* walk(file) {
   function* visit(node, parent, page, artboard) {
@@ -114,7 +117,7 @@ export function mutate(file, op, a, env = {}) {
   switch (op) {
     case 'create_page': {
       const n = file.pages.length + 1;
-      let id = `p-${n}-0`; while (file.pages.some(p => p.id === id)) id += 'x';
+      let id; do { id = `p-${nextId(file)}`; } while (file.pages.some(p => p.id === id));
       const page = { id, name: a.name || `Page ${n}`, background: '#1E1E1E', children: [] };
       file.pages.push(page);
       return { pageId: page.id, name: page.name };

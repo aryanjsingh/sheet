@@ -4,6 +4,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { parseHTML } from 'linkedom';
 import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto } from '../core/document.mjs';
+import { diff, applyPatch, invert } from '../core/patch.mjs';
 import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
 import { chromiumOklab, uncachedGradientColors } from '../core/gradient.mjs';
 import { createAssets } from './assets.mjs';
@@ -117,11 +118,14 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       draft.updatedAt = new Date().toISOString();
       if (source === 'agent') markWorking(draft, op, args, result);
       const h = historyOf(file.id);
-      h.past.push(file); h.future = [];
-      if (h.past.length > HISTORY_LIMIT) h.past.shift();
+      const patch = diff(file, draft);
+      if (patch) {
+        h.past.push({ undo: invert(file, patch), redo: patch }); h.future = [];
+        if (h.past.length > HISTORY_LIMIT) h.past.shift();
+      }
       files.set(file.id, draft);
       await persist(draft);
-      events.emit('change', { fileId: file.id, op, source });
+      events.emit('change', { fileId: file.id, op, source, patch });
       return result;
     });
   }
@@ -159,9 +163,10 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   function setMeta(fileId, patch) {
     return serial(async () => {
       const file = getFile(fileId);
+      const before = clone(file);
       Object.assign(file, patch);
       await persist(file);
-      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true });
+      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true, patch: diff(before, file) });
     });
   }
 
@@ -171,14 +176,15 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const h = historyOf(file.id);
       const from = redo ? h.future : h.past, to = redo ? h.past : h.future;
       if (!from.length) throw Error(`Nothing to ${redo ? 'redo' : 'undo'}`);
-      const restored = clone(from.pop());
-      to.push(file);
+      const entry = from[from.length - 1];
+      const restored = applyPatch(clone(file), redo ? entry.redo : entry.undo, { origin });
       restored.revision = file.revision + 1;
-      restored.selection = file.selection.filter(id => locate(restored, id));
-      restored.activePageId = restored.pages.some(p => p.id === file.activePageId) ? file.activePageId : restored.pages[0].id;
+      restored.updatedAt = new Date().toISOString();
+      repairMeta(restored);
       files.set(file.id, restored);
       await persist(restored);
-      events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui' });
+      from.pop(); to.push(entry);
+      events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui', patch: diff(file, restored) });
       return { revision: restored.revision };
     });
   }
@@ -191,20 +197,61 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       files.set(file.id, file);
       await persist(file);
       events.emit('files', {});
+      events.emit('change', { fileId: file.id, op: 'create', source: 'ui', patch: null });
       return file;
     });
   }
 
-  async function deleteFile(id) {
+  function repairMeta(file) {
+    file.selection = (file.selection || []).filter(id => locate(file, id));
+    if (!file.pages.some(p => p.id === file.activePageId)) file.activePageId = file.pages[0]?.id || null;
+  }
+
+  function applyRemote(fileId, patch) {
     return serial(async () => {
-      if (files.size === 1) throw Error('Keep at least one file');
-      files.delete(id); history.delete(id);
-      await fs.rm(path.join(filesDir, fileNames.get(id) || `${id}.json`), { force: true });
-      fileNames.delete(id);
-      if (activeFileId === id) { activeFileId = [...files.keys()][0]; await saveIndex(); }
-      events.emit('files', {});
+      const file = getFile(fileId);
+      const draft = applyPatch(clone(file), patch, { origin });
+      draft.revision = file.revision + 1;
+      draft.updatedAt = new Date().toISOString();
+      repairMeta(draft);
+      await persist(draft);
+      files.set(file.id, draft);
+      events.emit('change', { fileId: file.id, op: 'patch', source: 'remote', patch });
+      return draft;
     });
   }
+
+  function putFile(file) {
+    return serial(async () => {
+      const draft = clone(file);
+      repairMeta(draft);
+      await persist(draft);
+      files.set(draft.id, draft);
+      history.delete(draft.id);
+      if (!files.has(activeFileId)) { activeFileId = draft.id; await saveIndex(); }
+      events.emit('files', {});
+      events.emit('change', { fileId: draft.id, op: 'put', source: 'remote', patch: null });
+      return draft;
+    });
+  }
+
+  function removeFile(id, { trash = false } = {}) {
+    return serial(async () => {
+      const file = getFile(id);
+      if (!trash && files.size === 1) throw Error('Keep at least one file');
+      const name = fileNames.get(file.id) || diskName(file);
+      if (trash) {
+        const dir = path.join(paths.system, 'trash');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.rename(path.join(filesDir, name), path.join(dir, `${Date.now()}-${name}`));
+      } else await fs.rm(path.join(filesDir, name), { force: true });
+      files.delete(file.id); history.delete(file.id); fileNames.delete(file.id);
+      if (activeFileId === file.id) { activeFileId = [...files.keys()][0] || null; await saveIndex(); }
+      events.emit('files', {});
+      events.emit('change', { fileId: file.id, op: 'delete', source: trash ? 'remote' : 'ui', patch: null });
+    });
+  }
+  const deleteFile = id => removeFile(id);
 
   async function open(id) { getFile(id); activeFileId = id; await saveIndex(); events.emit('files', {}); }
 
@@ -215,7 +262,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   }
 
   return {
-    events, parse, apply, assets, undo, setMeta, createFile, deleteFile, open, log, getFile,
+    events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, log, getFile,
     get activeFileId() { return activeFileId; },
     list: () => [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(f => ({ id: f.id, name: f.name, updatedAt: f.updatedAt, createdAt: f.createdAt || f.updatedAt, isOpen: f.id === activeFileId, pageCount: f.pages.length })),
     activity: () => activity,
