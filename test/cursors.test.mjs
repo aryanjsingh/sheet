@@ -23,6 +23,7 @@ function editor() {
   };
   vm.runInNewContext(source, context);
   change('state');
+  now += 33; posts.length = 0;
   const peer = { deviceId: 'a', name: 'Ada Lane', color: '#FFC700', online: true, fileId: 'file', pageId: 'page' };
   return { document, window, store, v, posts, frames, centers, peer,
     team: (peers, status = 'online') => { store.team = { status, peers }; change('team'); },
@@ -76,7 +77,11 @@ test('presence sends latest position at 33 ms, hides on leave, blur and page cha
   e.move(400, 200); e.window.dispatchEvent(new e.window.Event('blur')); e.advance(33);
   assert.equal(e.posts.at(-1).body.x, null);
   e.store.file.activePageId = 'other'; e.change(); e.advance(33);
-  assert.equal(e.posts.at(-1).body.pageId, 'page'); assert.equal(e.posts.at(-1).body.x, null);
+  assert.equal(e.posts.at(-2).body.pageId, 'page'); assert.equal(e.posts.at(-2).body.x, null);
+  assert.equal(e.posts.at(-1).body.pageId, 'other'); assert.equal(e.posts.at(-1).body.x, null);
+  e.store.file.id = 'next-file'; e.change(); e.advance(33);
+  assert.equal(e.posts.at(-2).body.fileId, 'file');
+  assert.equal(e.posts.at(-1).body.fileId, 'next-file');
   e.move(400, 200); e.team([], 'off'); e.advance(33);
   const count = e.posts.length; e.move(500, 200); e.advance(33); assert.equal(e.posts.length, count);
 });

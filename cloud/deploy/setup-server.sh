@@ -24,7 +24,7 @@ CADDY
 install -d -o caddy -g caddy /var/log/caddy
 printf '%s\n' 'Recording the internal port'
 touch /srv/PORTS.md
-if ! grep -q '^| Sheet Cloud |' /srv/PORTS.md; then
+if ! grep -q 'Sheet Cloud' /srv/PORTS.md; then
     if [[ ! -s /srv/PORTS.md ]]; then printf '| Product | Internal address | Public host |\n| --- | --- | --- |\n' > /srv/PORTS.md; fi
     printf '| Sheet Cloud | 127.0.0.1:7101 | sheet.152-67-10-79.sslip.io |\n' >> /srv/PORTS.md
 fi
@@ -87,6 +87,8 @@ RandomizedDelaySec=15m
 WantedBy=timers.target
 UNIT
 caddy validate --config /etc/caddy/Caddyfile
+# Validating as root can create log files caddy itself then can't open.
+chown -R caddy:caddy /var/log/caddy
 systemctl reload caddy
 systemctl daemon-reload
 systemctl enable sheet-cloud.service

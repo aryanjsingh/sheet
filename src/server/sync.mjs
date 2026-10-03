@@ -23,6 +23,9 @@ function configuration(input, old) {
 }
 export async function createSync({ ws, paths, config, origin }) {
   const events = new EventEmitter(), outbox = new Map(), peers = new Map(), orders = new Map();
+  // Edits not yet acknowledged, counted the moment they happen; a teammate's patch applied while any are
+  // in flight means our copy may differ from the cloud's order, so the ack must take the catch-up path.
+  const unacked = new Map(), tainted = new Set();
   const statePath = path.join(paths.system, 'sync.json'), outDir = path.join(paths.system, 'outbox');
   let state = { seq: {}, known: [], uploaded: {}, clientSeq: 0, orderCatchup: {} };
   try { state = { ...state, ...JSON.parse(await fs.readFile(statePath, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -37,6 +40,9 @@ export async function createSync({ ws, paths, config, origin }) {
     await fs.writeFile(path.join(outDir, name), entries.map(e => JSON.stringify(e) + '\n').join(''), { mode: 0o600 });
     outbox.set(id, entries);
     for (const entry of entries) state.clientSeq = Math.max(state.clientSeq, entry.clientSeq || 0);
+    // Edits left from an earlier session can't know what changed meanwhile: always catch up on their acks.
+    const patches = entries.filter(e => e.t === 'patch').length;
+    if (patches) { unacked.set(id, patches); tainted.add(id); }
   }
   let socket, reconnectTimer, presenceTimer, latestPresence, status = config ? 'connecting' : 'off', error = null, backoff = 1000, generation = 0, stopped = false, ready = false;
   let queue = Promise.resolve();
@@ -80,7 +86,11 @@ export async function createSync({ ws, paths, config, origin }) {
     outbox.get(id).push(entry); await save(); publish();
   }
   function change({ fileId, op, source, patch }) {
+    // Change events arrive in the order edits were applied, so this is exact: a teammate's patch landed
+    // on top of one of ours that the cloud hasn't confirmed yet.
+    if (source === 'remote' && unacked.get(fileId)) tainted.add(fileId);
     if (!config || source === 'remote') return;
+    if (patch && op !== 'create' && op !== 'delete') unacked.set(fileId, (unacked.get(fileId) || 0) + 1);
     // Capture creates now, before a later queued edit changes the workspace copy.
     const file = op === 'create' ? structuredClone(ws.getFile(fileId)) : null;
     enqueue(async () => {
@@ -96,11 +106,19 @@ export async function createSync({ ws, paths, config, origin }) {
   ws.events.on('change', change);
   async function receive(m) {
     if (m.t === 'welcome') {
-      peers.clear(); for (const p of m.peers) peers.set(p.deviceId, p);
-      const cloud = new Set(m.files.map(f => f.id)); ready = true; status = 'online'; error = null; backoff = 1000;
+      peers.clear(); for (const p of m.peers) peers.set(p.deviceId, { ...p, online: true });
+      const cloud = new Set(m.files.map(f => f.id)), deleted = new Set(m.deleted || []); ready = true; status = 'online'; error = null; backoff = 1000;
       for (const { id } of ws.list()) if (!cloud.has(id)) {
-        if (state.known.includes(id)) { await ws.removeFile(id, { trash: true }); outbox.delete(id); await saveOutbox(id); }
-        else if (!(outbox.get(id) || []).some(e => e.t === 'create')) await append(id, { t: 'create', file: structuredClone(ws.getFile(id)) });
+        if (deleted.has(id)) { await ws.removeFile(id, { trash: true }); outbox.delete(id); await saveOutbox(id); }
+        else {
+          // A missing cloud copy may be data loss; restore it before pending patches.
+          delete state.seq[id]; delete state.orderCatchup[id]; orders.delete(id);
+          state.uploaded = {};
+          if (!(outbox.get(id) || []).some(e => e.t === 'create')) {
+            outbox.set(id, [{ t: 'create', file: structuredClone(ws.getFile(id)) }, ...(outbox.get(id) || [])]);
+            await saveOutbox(id);
+          }
+        }
       }
       for (const id of cloud) know(id);
       await save();
@@ -125,6 +143,11 @@ export async function createSync({ ws, paths, config, origin }) {
       const pageOrder = m.patch.pages?.order && m.seq >= seen.pages ? m.patch.pages.order : null;
       const behind = m.seq <= (state.seq[m.fileId] || 0);
       if (behind && m.deviceId !== config.deviceId) return;
+      if (!behind && m.deviceId !== config.deviceId) {
+        // A remote patch over pending local edits can leave unresolved child order.
+        const pending = (outbox.get(m.fileId) || []).filter(e => e.t === 'patch' && !e.interleaved);
+        if (pending.length) { for (const entry of pending) entry.interleaved = true; await saveOutbox(m.fileId); }
+      }
       // Acknowledged local patches catch up their resolved order through subscribe.
       const patch = behind ? { children, ...(pageOrder ? { pages: { order: pageOrder } } : {}) } : m.patch;
       if (!behind || Object.keys(children).length || pageOrder) await ws.applyRemote(m.fileId, patch);
@@ -135,25 +158,32 @@ export async function createSync({ ws, paths, config, origin }) {
     } else if (m.t === 'ack') {
       const entries = outbox.get(m.fileId) || [];
       const own = entries.find(e => e.t === 'patch' && e.clientSeq === m.clientSeq);
-      if (own && local(m.fileId) && m.seq > (state.seq[m.fileId] || 0)) {
+      const direct = !tainted.has(m.fileId) && !own?.interleaved && m.seq === (state.seq[m.fileId] || 0) + 1;
+      if (own) { const left = Math.max(0, (unacked.get(m.fileId) || 1) - 1); if (left) unacked.set(m.fileId, left); else { unacked.delete(m.fileId); tainted.delete(m.fileId); } }
+      if (!direct && own && local(m.fileId) && m.seq > (state.seq[m.fileId] || 0)) {
         await ws.applyRemote(m.fileId, own.patch);
         for (const later of entries) if (later.t === 'patch' && later.clientSeq > m.clientSeq) await ws.applyRemote(m.fileId, later.patch);
       }
       outbox.set(m.fileId, entries.filter(e => e.t !== 'patch' || e.clientSeq !== m.clientSeq));
-      if (own && local(m.fileId)) {
+      if (!direct && own && local(m.fileId)) {
         const catchup = state.orderCatchup[m.fileId];
         state.orderCatchup[m.fileId] = { from: Math.min(catchup?.from ?? m.seq, m.seq), through: Math.max(catchup?.through ?? m.seq, m.seq) };
       }
       await saveOutbox(m.fileId); state.seq[m.fileId] = Math.max(state.seq[m.fileId] || 0, m.seq); know(m.fileId); await save(); publish();
-      if (own && local(m.fileId)) send({ t: 'subscribe', files: state.known.map(id => ({ id, seq: id === m.fileId ? state.orderCatchup[id].from - 1 : state.seq[id] || 0 })) });
+      if (!direct && own && local(m.fileId)) send({ t: 'subscribe', files: state.known.map(id => ({ id, seq: id === m.fileId ? state.orderCatchup[id].from - 1 : state.seq[id] || 0 })) });
     } else if (m.t === 'deleted') {
       if (local(m.fileId)) await ws.removeFile(m.fileId, { trash: true });
       outbox.delete(m.fileId); await saveOutbox(m.fileId); delete state.seq[m.fileId]; delete state.orderCatchup[m.fileId]; know(m.fileId); await save(); publish();
     } else if (m.t === 'peer') {
-      if (m.online) peers.set(m.deviceId, { deviceId: m.deviceId, name: m.name, color: m.color });
+      if (m.online) peers.set(m.deviceId, { ...peers.get(m.deviceId), deviceId: m.deviceId, name: m.name, color: m.color, online: true });
       else { peers.delete(m.deviceId); events.emit('presence', { deviceId: m.deviceId, name: m.name, color: m.color, fileId: null, pageId: null, x: null, y: null }); }
       publish();
-    } else if (m.t === 'presence') { const { t, ...presence } = m; events.emit('presence', presence); }
+    } else if (m.t === 'presence') {
+      const { t, ...presence } = m, peer = peers.get(m.deviceId);
+      peers.set(m.deviceId, { deviceId: m.deviceId, name: m.name, color: m.color, online: true, fileId: m.fileId, pageId: m.pageId });
+      if (!peer || peer.fileId !== m.fileId || peer.pageId !== m.pageId) publish();
+      events.emit('presence', presence);
+    }
   }
   async function connect() {
     const current = ++generation;

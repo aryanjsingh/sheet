@@ -34,6 +34,7 @@ test('cloud log recovery, compaction, catch-up, duplicate acknowledgments and tr
   await fs.writeFile(path.join(options.dataDir, 'trash', `old-${Date.now() - 31 * 86400000}.json`), '{}');
   cloud = await startCloud(options);
   assert.deepEqual(await fs.readdir(path.join(options.dataDir, 'trash')), []);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(options.dataDir, 'tombstones.json'), 'utf8')), ['old']);
   async function request(method, url, chunks = [], authorized = true) {
     const req = Readable.from(chunks); req.method = method; req.url = url;
     req.headers = authorized ? { authorization: `Bearer ${options.key}` } : {};
@@ -104,15 +105,24 @@ test('cloud log recovery, compaction, catch-up, duplicate acknowledgments and tr
   assert.equal((await fs.readdir(path.join(dir, 'recovered/files'))).length, 0);
   const trash = await fs.readdir(path.join(dir, 'recovered/trash'));
   assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'recovered/trash', trash[0]), 'utf8')).name, 'Name 2002');
+  assert.ok(JSON.parse(await fs.readFile(path.join(dir, 'recovered/tombstones.json'), 'utf8')).includes(file.id));
+  await cloud.stop(); cloud = await startCloud({ ...options, dataDir: path.join(dir, 'recovered') });
+  const restored = connect('restored'); await waitFor(() => restored.messages.some(m => m.t === 'welcome'));
+  assert.ok(restored.messages.find(m => m.t === 'welcome').deleted.includes(file.id));
+  restored.write({ t: 'create', file }); await waitFor(() => restored.messages.some(m => m.t === 'file'));
+  assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'recovered/tombstones.json'), 'utf8')).includes(file.id), false);
+  await cloud.stop(); cloud = await startCloud({ ...options, dataDir: path.join(dir, 'recovered') });
+  const fresh = connect('fresh'); await waitFor(() => fresh.messages.some(m => m.t === 'welcome'));
+  assert.equal(fresh.messages.find(m => m.t === 'welcome').deleted.includes(file.id), false);
   const concurrent = newFile('Concurrent order');
   concurrent.pages[0].children = [{ id: 'frame', type: 'frame', name: 'Frame', styles: {}, children: [] }];
-  d.write({ t: 'create', file: concurrent });
+  fresh.write({ t: 'create', file: concurrent });
   const e = connect('e'); await waitFor(() => e.messages.some(m => m.t === 'welcome'));
   const insert = id => ({ nodes: { upsert: { [id]: { id, parent: 'frame', type: 'rectangle', name: id, styles: {} } } }, children: { frame: [id] } });
-  d.write({ t: 'patch', fileId: concurrent.id, clientSeq: 1, patch: insert('left') });
+  fresh.write({ t: 'patch', fileId: concurrent.id, clientSeq: 1, patch: insert('left') });
   e.write({ t: 'patch', fileId: concurrent.id, clientSeq: 1, patch: insert('right') });
-  await waitFor(() => d.messages.some(m => m.t === 'patch' && m.fileId === concurrent.id && m.seq === 2));
-  const resolved = d.messages.find(m => m.t === 'patch' && m.fileId === concurrent.id && m.seq === 2).patch;
+  await waitFor(() => fresh.messages.some(m => m.t === 'patch' && m.fileId === concurrent.id && m.seq === 2));
+  const resolved = fresh.messages.find(m => m.t === 'patch' && m.fileId === concurrent.id && m.seq === 2).patch;
   assert.deepEqual(resolved.children.frame, ['left', 'right']);
   e.messages.length = 0; e.write({ t: 'subscribe', files: [{ id: concurrent.id, seq: 1 }] });
   await waitFor(() => e.messages.some(m => m.t === 'patch' && m.seq === 2));

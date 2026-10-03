@@ -113,8 +113,14 @@ onPresence(data => {
 });
 on(reason => {
   const next = store.file ? { fileId: store.file.id, pageId: store.file.activePageId } : null;
-  if (scope && (next?.fileId !== scope.fileId || next?.pageId !== scope.pageId)) hide();
+  const changed = next?.fileId !== scope?.fileId || next?.pageId !== scope?.pageId;
+  if (scope && changed) {
+    hide();
+    // Flush the old scope before the latest-position queue switches places.
+    clearTimeout(sendTimer); send();
+  }
   scope = next;
+  if (changed && scope) queue({ x: null, y: null });
   if (!enabled()) { clearTimeout(sendTimer); sendTimer = null; pending = null; points.forEach(remove); points.clear(); }
   if (reason === 'team') {
     for (const [id, p] of points) {

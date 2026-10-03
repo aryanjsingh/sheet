@@ -14,10 +14,6 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
   const log = message => logger(String(message).replace(/[\r\n]/g, ' ').slice(0, 500));
   const dirs = Object.fromEntries(['files', 'log', 'trash', 'assets'].map(n => [n, path.resolve(dataDir, n)]));
   for (const d of Object.values(dirs)) await fs.mkdir(d, { recursive: true });
-  for (const name of await fs.readdir(dirs.trash)) {
-    const timestamp = /-(\d+)\.json$/.exec(name)?.[1];
-    if (timestamp && Date.now() - Number(timestamp) > 30 * 86400000) await fs.rm(path.join(dirs.trash, name));
-  }
   const catalog = new Map(), loaded = new Map(), sockets = new Set();
   let queue = Promise.resolve(), stopping = false;
   const serial = fn => { const result = queue.then(fn); queue = result.catch(e => log(`error ${e.message}`)); return result; };
@@ -26,6 +22,21 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
     try { await fs.writeFile(tmp, bytes); await fs.rename(tmp, target); }
     finally { await fs.rm(tmp, { force: true }); }
   };
+  const tombstonePath = path.resolve(dataDir, 'tombstones.json');
+  const tombstones = await fs.readFile(tombstonePath, 'utf8').catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+  const deleted = new Set(tombstones === null ? [] : JSON.parse(tombstones));
+  const saveDeleted = () => atomic(tombstonePath, JSON.stringify([...deleted]));
+  if (tombstones === null) for (const name of await fs.readdir(dirs.trash)) {
+    const match = /^(.*)-(\d+)\.json$/.exec(name);
+    if (!match || !validId(match[1])) continue;
+    deleted.add(match[1]);
+  }
+  // Keep deletion history even after the recoverable trash expires.
+  await saveDeleted();
+  for (const name of await fs.readdir(dirs.trash)) {
+    const timestamp = /-(\d+)\.json$/.exec(name)?.[1];
+    if (timestamp && Date.now() - Number(timestamp) > 30 * 86400000) await fs.rm(path.join(dirs.trash, name));
+  }
   for (const name of await fs.readdir(dirs.files)) {
     if (!name.endsWith('.json') || !validId(name.slice(0, -5))) continue;
     const s = JSON.parse(await fs.readFile(path.join(dirs.files, name), 'utf8'));
@@ -123,7 +134,7 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
       if (!validMessage(m) || (!socket.peer && m.t !== 'hello') || (socket.peer && m.t === 'hello')) throw Error('Invalid sync message');
       if (m.t === 'hello') {
         socket.peer = m;
-        send(socket, { t: 'welcome', files: [...catalog.values()], peers: peers().filter(p => p.deviceId !== m.deviceId) });
+        send(socket, { t: 'welcome', files: [...catalog.values()], deleted: [...deleted], peers: peers().filter(p => p.deviceId !== m.deviceId) });
         broadcast({ t: 'peer', ...identity(socket), online: true }, socket);
       } else if (m.t === 'subscribe') {
         const listed = new Set(m.files.map(f => f.id));
@@ -138,6 +149,7 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
         if (!s) {
           s = { file: m.file, seq: 0, receipts: {}, log: [], dirty: true, timer: null };
           loaded.set(m.file.id, s); describe(s); await snapshot(s);
+          deleted.delete(m.file.id); await saveDeleted();
           broadcast({ t: 'file', file: s.file, seq: 0 }, socket);
         }
         send(socket, { t: 'file', file: s.file, seq: s.seq });
@@ -162,6 +174,7 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
         broadcast({ t: 'patch', fileId: m.fileId, seq: s.seq, patch: canonical, deviceId: entry.deviceId }, socket);
       } else if (m.t === 'delete') {
         const s = await load(m.fileId);
+        deleted.add(m.fileId); await saveDeleted();
         if (s) {
           clearTimeout(s.timer);
           await atomic(path.join(dirs.trash, `${m.fileId}-${Date.now()}.json`), JSON.stringify(s.file));

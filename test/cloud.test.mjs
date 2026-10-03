@@ -19,6 +19,8 @@ async function localhost(t) {
   catch (e) { if (e.code === 'EPERM' || e.code === 'EACCES') { t.skip('This sandbox disallows localhost listeners'); return false; } throw e; }
 }
 const key = 'local-test-key-'.repeat(4);
+// Layers built from patches can list their keys in another order; compare content, not key order.
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x).replace(/127\.0\.0\.1:\d+\/file-assets/g, '127.0.0.1:PORT/file-assets'); // each laptop serves assets from its own port
 const pause = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, timeout = 3000) {
   const end = Date.now() + timeout;
@@ -116,12 +118,12 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
     a.ui('update_styles', { fileId: id, updates: [{ nodeIds: [left], styles: { background: '#FF0000' } }] }),
     b.ui('update_styles', { fileId: id, updates: [{ nodeIds: [right], styles: { background: '#0000FF' } }] }),
   ]);
-  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return JSON.stringify(af) === JSON.stringify(bf) && af.children[0].styles.backgroundColor === '#FF0000' && af.children[1].styles.backgroundColor === '#0000FF'; });
+  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return canon(af) === canon(bf) && af.children[0].styles.backgroundColor === '#FF0000' && af.children[1].styles.backgroundColor === '#0000FF'; });
   await Promise.all([
     a.ui('write_html', { fileId: id, targetNodeId: frame.id, mode: 'insert-children', html: '<div style="width:11px;height:11px"></div>' }),
     b.ui('write_html', { fileId: id, targetNodeId: frame.id, mode: 'insert-children', html: '<div style="width:12px;height:12px"></div>' }),
   ]);
-  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return af.children.length === 4 && JSON.stringify(af) === JSON.stringify(bf); });
+  await until(async () => { const af = getFrame(await a.file(id)), bf = getFrame(await b.file(id)); return af.children.length === 4 && canon(af) === canon(bf); });
   assert.equal(new Set(getFrame(await a.file(id)).children.map(n => n.id)).size, 4);
   await until(async () => !(await a.team()).pending && !(await b.team()).pending);
   await cloud.stop();
@@ -143,7 +145,25 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
   try {
     const page = await browser.newPage();
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
-    await page.goto(b.origin);
+    await page.goto(`${b.origin}/?file=${id}`);
+    await page.waitForFunction(async id => { const { store } = await import('/app/store.mjs'); return store.file?.id === id && store.connected && store.team.status === 'online'; }, id);
+    const scope = await page.evaluate(async () => {
+      const { store } = await import('/app/store.mjs');
+      const { view, setZoom } = await import('/app/canvas.mjs');
+      setZoom(1); Object.assign(view(), { x: 40, y: 50 }); setZoom(1);
+      return { fileId: store.file.id, pageId: store.file.activePageId };
+    });
+    await a.api('/api/presence', { ...scope, x: 100, y: 80 });
+    await page.waitForSelector('.peer-cursor');
+    assert.equal(await page.locator('.peer-cursor .cursor-name').textContent(), 'aaa');
+    await page.waitForFunction(async () => {
+      const v = (await import('/app/canvas.mjs')).view();
+      const canvas = document.querySelector('#canvas').getBoundingClientRect();
+      const cursor = document.querySelector('.peer-cursor').getBoundingClientRect();
+      return Math.abs(cursor.x - canvas.x - v.x - 100 * v.zoom) <= 2 && Math.abs(cursor.y - canvas.y - v.y - 80 * v.zoom) <= 2;
+    });
+    await a.api('/api/presence', { ...scope, x: null, y: null });
+    await page.waitForSelector('.peer-cursor', { state: 'detached' });
     assert.deepEqual(await page.evaluate(async url => { const image = new Image(); image.src = url; await image.decode(); return [image.naturalWidth, image.naturalHeight]; }, image), [1, 1]);
   } finally { await browser.close(); }
   const controller = new AbortController();
@@ -153,6 +173,22 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
   await a.api('/api/presence', { fileId: id, pageId: (await a.file(id)).pages[0].id, x: 15, y: 25 });
   const p = await Promise.race([presence, pause(3000).then(() => { throw Error('No presence event'); })]);
   assert.equal(p.deviceId, 'd_aaa'); assert.equal(p.x, 15); controller.abort();
+  await until(async () => !(await a.team()).pending && !(await b.team()).pending);
+  const ids = (await a.bootstrap()).files.map(f => f.id).sort();
+  await cloud.stop();
+  await until(async () => (await a.team()).status === 'offline' && (await b.team()).status === 'offline');
+  await fs.rm(cloudDir, { recursive: true, force: true });
+  cloud = await startCloud({ port, dataDir: cloudDir, key, logger: () => {} });
+  await until(async () => (await a.team()).status === 'online' && (await b.team()).status === 'online' && !(await a.team()).pending && !(await b.team()).pending, 10000);
+  assert.deepEqual((await a.bootstrap()).files.map(f => f.id).sort(), ids);
+  assert.deepEqual((await b.bootstrap()).files.map(f => f.id).sort(), ids);
+  for (const identity of ['a', 'b']) assert.deepEqual(await fs.readdir(path.join(dir, identity, '.sheet/trash')).catch(e => { if (e.code === 'ENOENT') return []; throw e; }), []);
+  await until(async () => canon(getFrame(await a.file(id))) === canon(getFrame(await b.file(id))));
+  assert.equal((await fetch(`${base}/health`).then(r => r.json())).files, ids.length);
+  const assetPath = new URL(image).pathname.replace('/file-assets/', '/assets/');
+  const restoredAsset = await fetch(base + assetPath, { headers: { Authorization: `Bearer ${key}` } });
+  assert.equal(restoredAsset.status, 200);
+  assert.deepEqual(Buffer.from(await restoredAsset.arrayBuffer()), Buffer.from(data, 'base64'));
   await a.ui('delete_file', { fileId: id });
   await until(async () => !(await b.bootstrap()).files.some(f => f.id === id));
   assert.ok((await fs.readdir(path.join(dir, 'b/.sheet/trash'))).some(name => name.includes(id)));
