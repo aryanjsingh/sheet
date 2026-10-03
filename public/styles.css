@@ -479,3 +479,14 @@ details.p-section:not([open]) .p-title { color: var(--muted); }
 
 @keyframes chip-in { from { opacity: 0; transform: translateY(3px); } }
 #hover-box, #selection .sel { transition: border-radius 0s; }
+
+/* Peer positions are screen-space transforms, independent of the canvas scale. */
+#cursors { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.peer-cursor { position: absolute; left: 0; top: 0; will-change: transform; }
+.peer-cursor svg { display: block; filter: drop-shadow(0 1px 2px #0005); }
+.cursor-name { position: absolute; left: 12px; top: 16px; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 14px; border-radius: 4px; padding: 2px 6px; }
+#local-presence, #team-presence { display: flex; align-items: center; gap: 6px; }
+#team-presence { gap: 0; }
+.peer-avatar { border: 2px solid var(--panel); }
+.peer-avatar + .peer-avatar { margin-left: -8px; }
+.peer-avatar:hover, .peer-avatar:focus-visible { position: relative; z-index: 1; }

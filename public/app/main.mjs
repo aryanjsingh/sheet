@@ -6,6 +6,7 @@ import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, 
 import { render as renderLeft } from './left-panel.mjs';
 import { render as renderInspector, connectDialog, toggleCode } from './inspector.mjs';
 import './tabs.mjs';
+import './cursors.mjs';
 import { renderNode } from '/core/render.mjs';
 
 // ---------- tool rail ----------
@@ -64,7 +65,7 @@ function renderPresence() {
   const active = store.file.working.length > 0 || since < 8000;
   clearTimeout(presenceTimer);
   if (!store.file.working.length && since < 8000) presenceTimer = setTimeout(renderPresence, 8000 - since + 50);
-  $('#presence').innerHTML = `<span class="avatar you" title="You">Y</span>${store.activity.some(a => a.source === 'agent') || store.file.working.length ? `<span class="avatar agent ${active ? 'active' : ''}" title="${active ? 'Agent is working' : 'Agent connected'}">${icons.agent}</span>` : ''}`;
+  $('#local-presence').innerHTML = `<span class="avatar you" title="You">Y</span>${store.activity.some(a => a.source === 'agent') || store.file.working.length ? `<span class="avatar agent ${active ? 'active' : ''}" title="${active ? 'Agent is working' : 'Agent connected'}">${icons.agent}</span>` : ''}`;
 }
 on(() => renderPresence());
 
