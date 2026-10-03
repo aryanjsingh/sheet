@@ -57,7 +57,9 @@ for (const op of MUTATIONS) test(`patch round-trip and inverse: ${op}`, () => {
   assert.ok(patch);
   const result = applyPatch(clone(before), patch);
   assert.deepEqual(synced(result), synced(after));
-  assert.deepEqual(synced(applyPatch(result, invert(before, patch))), synced(before));
+  const inverse = invert(before, patch), reference = diff(after, before);
+  assert.deepEqual(synced(applyPatch(clone(result), inverse)), synced(applyPatch(clone(result), reference)), 'Direct inverse must match a reverse diff semantically');
+  assert.deepEqual(synced(applyPatch(result, inverse)), synced(before));
   assert.deepEqual(patch, diff(before, after), 'Applying a patch must not mutate it');
 });
 
@@ -236,4 +238,97 @@ test('workspace skips no-op history, repairs selection on deletion, and accepts 
   assert.equal(ws.list().length, 0);
   assert.equal(ws.activeFileId, null);
   assert.equal((await fs.readdir(path.join(paths.system, 'trash'))).length, 2);
+});
+
+// Partial remote patches may delete an ancestor without listing its descendants.
+test('direct inverse restores removed subtrees and page contents from partial patches', () => {
+  for (const patch of [
+    { nodes: { remove: ['frame'] } },
+    { pages: { remove: ['other'] } },
+    { pages: { remove: ['other'], upsert: { other: { name: 'Replacement' } } } },
+    { nodes: { remove: ['frame'], upsert: { a: { ...layer('a', [], 'text'), parent: 'group' } } } },
+    { nodes: { remove: ['board'], upsert: { frame: { ...layer('frame'), parent: 'other-board' } } } },
+    { pages: { remove: [] }, nodes: { upsert: { child: { parent: 'new', name: 'Child' }, new: { parent: 'board', name: 'New' } } } },
+  ]) {
+    const before = fixture(), saved = clone(before), after = applyPatch(clone(before), patch);
+    const inverse = invert(before, patch), reference = diff(after, before);
+    assert.deepEqual(synced(applyPatch(clone(after), inverse)), synced(applyPatch(clone(after), reference)));
+    assert.deepEqual(synced(applyPatch(clone(after), inverse)), synced(before));
+    assert.deepEqual(before, saved, 'Inverting must not change the input document');
+  }
+});
+
+test('inverse of a removed ancestor leaves surviving descendants out of upserts', () => {
+  const before = fixture();
+  const patch = { nodes: { remove: ['board'], upsert: { frame: { ...layer('frame'), parent: 'other-board' } } } };
+  const after = applyPatch(clone(before), patch), inverse = invert(before, patch);
+  assert.equal(Object.hasOwn(inverse.nodes.upsert, 'a'), false);
+  find(after, 'a').node.name = 'Remote';
+  applyPatch(after, inverse);
+  assert.equal(find(after, 'a').node.name, 'Remote');
+  assert.equal(find(after, 'frame').parent.id, 'board');
+});
+
+test('direct inverse handles field tombstones, comment removal, and rejected upserts', () => {
+  const before = fixture();
+  before.description = 'Original';
+  const patch = {
+    file: { description: null, newField: { nested: ['added'] }, selection: ['a'] },
+    comments: { remove: ['thread'], upsert: { added: { id: 'added', messages: [] } } },
+    nodes: { upsert: { missing: { parent: 'absent' }, cycleA: { parent: 'cycleB' }, cycleB: { parent: 'cycleA' } } },
+  };
+  const after = applyPatch(clone(before), patch), inverse = invert(before, patch);
+  assert.deepEqual(inverse.nodes, { upsert: {}, remove: [] });
+  assert.deepEqual(synced(applyPatch(clone(after), inverse)), synced(applyPatch(clone(after), diff(after, before))));
+  assert.deepEqual(synced(applyPatch(after, inverse)), synced(before));
+  assert.equal(invert(before, null), null);
+  assert.equal(invert(before, { nodes: patch.nodes }), null);
+});
+
+test('native comparisons retain exact equality for reordered nested keys and undefined fields', () => {
+  const before = fixture(), after = clone(before);
+  find(before, 'a').node.extra = { first: [{ x: 1, y: 2 }], second: true };
+  find(after, 'a').node.extra = { second: true, first: [{ y: 2, x: 1 }], absent: undefined };
+  find(after, 'a').node.absent = undefined;
+  after.tokens[0] = { value: '#112233', type: 'color', name: '--ink' };
+  assert.equal(diff(before, after), null);
+  find(after, 'a').node.extra.first[0].x = 3;
+  assert.deepEqual(Object.keys(diff(before, after).nodes.upsert), ['a']);
+});
+
+test('small patches keep untouched child arrays and changed fields do not alias patch data', () => {
+  const before = fixture(), after = clone(before);
+  find(after, 'a').node.styles.color = '#FFFFFF';
+  const patch = diff(before, after), boardChildren = find(before, 'board').node.children;
+  const groupChildren = find(before, 'group').node.children;
+  applyPatch(before, patch);
+  assert.equal(find(before, 'board').node.children, boardChildren);
+  assert.equal(find(before, 'group').node.children, groupChildren);
+  find(before, 'a').node.styles.color = '#000000';
+  assert.equal(patch.nodes.upsert.a.styles.color, '#FFFFFF');
+});
+
+test('direct inverse matches reverse diff for compound structural edits', () => {
+  for (const ops of [
+    ['move_nodes', 'delete_nodes'],
+    ['ungroup_nodes', 'move_nodes'],
+    ['group_nodes', 'duplicate_nodes'],
+    ['delete_page', 'create_page'],
+    ['write_html', 'delete_nodes'],
+  ]) {
+    const before = fixture(), after = clone(before);
+    for (const op of ops) mutate(after, op, args[op], { parse });
+    const patch = diff(before, after), inverse = invert(before, patch);
+    assert.deepEqual(synced(applyPatch(clone(after), inverse)), synced(applyPatch(clone(after), diff(after, before))));
+  }
+});
+
+test('bulk removal restores every sibling in its original order', () => {
+  const before = newFile();
+  before.pages[0].children = Array.from({ length: 4000 }, (_, i) => layer(`bulk-${i}`));
+  const after = clone(before);
+  after.pages[0].children = [];
+  const patch = diff(before, after), inverse = invert(before, patch);
+  assert.equal(Object.keys(inverse.nodes.upsert).length, 4000);
+  assert.deepEqual(synced(applyPatch(after, inverse)), synced(before));
 });
