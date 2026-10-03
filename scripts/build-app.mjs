@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { packager } from '@electron/packager';
+import { createIcon } from './app-icon.mjs';
 import '../src/server/paths.mjs'; // use the project's own Chromium for rendering the icon
 import { PROJECT_ROOT } from '../src/server/paths.mjs';
 
@@ -15,42 +16,14 @@ const build = path.join(PROJECT_ROOT, 'dist', 'build');
 await fs.rm(build, { recursive: true, force: true });
 await fs.mkdir(build, { recursive: true });
 
-// 1. Icon: a graphite squircle holding a folded sheet.
-const iconSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C3C3C"/><stop offset="1" stop-color="#1E1E1E"/></linearGradient>
-    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F7F7"/><stop offset="1" stop-color="#E2E2E2"/></linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000" flood-opacity="0.45"/></filter>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
-  <g filter="url(#shadow)">
-    <path d="M330 250h270l150 150v334a40 40 0 0 1-40 40H330a40 40 0 0 1-40-40V290a40 40 0 0 1 40-40Z" fill="url(#sheet)"/>
-    <path d="M600 250v110a40 40 0 0 0 40 40h110Z" fill="#B8B8B8"/>
-  </g>
-  <rect x="360" y="470" width="220" height="30" rx="15" fill="#2A2A2A"/>
-  <rect x="360" y="535" width="300" height="22" rx="11" fill="#9A9A9A"/>
-  <rect x="360" y="585" width="260" height="22" rx="11" fill="#9A9A9A"/>
-  <rect x="360" y="635" width="170" height="22" rx="11" fill="#9A9A9A"/>
-</svg>`;
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1024, height: 1024 } });
-await page.setContent(`<body style="margin:0;background:transparent">${iconSVG}</body>`);
-const png = path.join(build, 'icon-1024.png');
-await page.screenshot({ path: png, omitBackground: true });
-await browser.close();
-const iconset = path.join(build, 'Sheet.iconset');
-await fs.mkdir(iconset);
-for (const size of [16, 32, 128, 256, 512]) for (const scale of [1, 2]) {
-  const px = size * scale;
-  execFileSync('sips', ['-z', String(px), String(px), png, '--out', path.join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`)], { stdio: 'ignore' });
-}
-execFileSync('iconutil', ['-c', 'icns', iconset, '-o', path.join(build, 'Sheet.icns')]);
+// 1. Render the shared app icon.
+const icon = await createIcon(build, 'darwin', chromium);
 
 // 2. The app's own code: a loader that runs the Electron entry from this project folder.
+const { version } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
 const stub = path.join(build, 'app');
 await fs.mkdir(stub);
-await fs.writeFile(path.join(stub, 'package.json'), JSON.stringify({ name: 'sheet', productName: 'Sheet', version: '1.0.0', type: 'module', main: 'main.mjs' }, null, 2));
+await fs.writeFile(path.join(stub, 'package.json'), JSON.stringify({ name: 'sheet', productName: 'Sheet', version, type: 'module', main: 'main.mjs' }, null, 2));
 await fs.writeFile(path.join(stub, 'main.mjs'), `// Sheet.app loader: runs Sheet from ${PROJECT_ROOT}
 import { app, dialog } from 'electron';
 import { pathToFileURL } from 'node:url';
@@ -72,7 +45,7 @@ if (!(await fs.access(zip).then(() => true, () => false))) {
 }
 const [out] = await packager({
   dir: stub, out: path.join(build, 'out'), name: 'Sheet', executableName: 'Sheet', appBundleId: 'dev.sheet.desktop', appCategoryType: 'public.app-category.graphics-design',
-  icon: path.join(build, 'Sheet.icns'), electronVersion, electronZipDir: zipDir, overwrite: true, asar: false, platform: 'darwin', arch: process.arch,
+  icon, electronVersion, electronZipDir: zipDir, overwrite: true, asar: false, platform: 'darwin', arch: process.arch,
   prune: false,
 });
 const built = path.join(out, 'Sheet.app');

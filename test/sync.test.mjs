@@ -47,7 +47,7 @@ test('team saves private config, retains identity and key on save, and leave pre
   t.mock.method(globalThis, 'fetch', async () => ({ status: 404, ok: false }));
   const joined = await sync.configure(config);
   assert.equal(joined.config.site, BigInt(`0x${joined.config.deviceId.slice(2, 14)}`).toString(36));
-  assert.equal((await fs.stat(path.join(paths.system, 'cloud.json'))).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(path.join(paths.system, 'cloud.json'))).mode & 0o777, 0o600); // Windows uses ACLs, not Unix mode bits
   const saved = await sync.configure({ ...config, teamKey: '', name: 'Changed' });
   assert.equal(saved.config.deviceId, joined.config.deviceId);
   assert.equal((await readCloudConfig(paths)).teamKey, config.teamKey);

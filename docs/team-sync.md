@@ -31,7 +31,7 @@ in `~/Sheet/.sheet/cloud.json` (mode 0600):
 
 - `deviceId` is random per laptop and never changes; `site` is a short base-36 code derived from it
   (used in node ids, see below).
-- The editor's **Team** dialog (menu *Sheet → Team…*, and the status pill at the bottom left) sets
+- The editor's **Team** dialog (menu *Sheet → Team…* on Mac, *File → Team…* on Windows, and the status pill at the bottom left) sets
   server, key and name. The colour is picked from a fixed palette and can be changed.
 - The cloud rejects any connection without the right key (`Authorization: Bearer <teamKey>`).
 

@@ -45,6 +45,7 @@ export function createFonts(cacheDir) {
   async function local() {
     if (localFamilies) return localFamilies;
     localFamilies = new Map();
+    if (process.platform === 'win32') return localFamilies; // fontconfig is optional; web and generic fonts still work
     try {
       const { stdout } = await run('fc-list', [':', 'family', 'style', 'weight', 'postscriptname'], { maxBuffer: 32e6 });
       for (const line of stdout.split('\n')) {
@@ -106,7 +107,7 @@ export function createFonts(cacheDir) {
   }
 
   // The shape get_font_family_info returns.
-  const SYSTEM_FACES = { 'system-ui': 'SF Pro', 'ui-sans-serif': 'SF Pro', '-apple-system': 'SF Pro', 'ui-serif': 'New York', 'ui-monospace': 'SF Mono' };
+  const SYSTEM_FACES = process.platform === 'darwin' ? { 'system-ui': 'SF Pro', 'ui-sans-serif': 'SF Pro', '-apple-system': 'SF Pro', 'ui-serif': 'New York', 'ui-monospace': 'SF Mono' } : {};
   async function info(names) {
     const [meta, installed] = await Promise.all([google(), local()]);
     const fontsPerFamily = {}, generic = [];

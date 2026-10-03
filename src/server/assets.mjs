@@ -48,7 +48,7 @@ export function createAssets(dir, origin) {
       if (!path.isAbsolute(file) || !mime) throw Error(`${ref}: use an absolute path to a png, jpg, gif, webp, avif or svg file`);
       const bytes = await fs.readFile(file).catch(() => { throw Error(`${ref}: file not found`); });
       const hosted = await save(fileId, bytes, mime);
-      names[hosted] = nameOf(file);
+      names[hosted] = path.basename(file);
       html = html.split(ref).join(hosted);
     }
     // Remote images are copied in too; if one can't be fetched the URL is left as is.

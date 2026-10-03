@@ -90,7 +90,11 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     const tmp = path.join(filesDir, `.${file.id}.json.tmp`);
     await fs.writeFile(tmp, JSON.stringify(file));
     await fs.rename(tmp, path.join(filesDir, name));
-    if (previous && previous !== name) await fs.rm(path.join(filesDir, previous), { force: true });
+    if (previous && previous !== name) {
+      const old = await fs.stat(path.join(filesDir, previous)).catch(() => null), saved = await fs.stat(path.join(filesDir, name));
+      // Case-only renames can refer to the same file on Windows and Mac; don't delete the new save.
+      if (old && (old.dev !== saved.dev || old.ino !== saved.ino)) await fs.rm(path.join(filesDir, previous), { force: true });
+    }
     fileNames.set(file.id, name);
   }
   const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId, openTabs }));

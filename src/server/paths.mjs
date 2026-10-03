@@ -18,6 +18,12 @@ if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
   try { await fs.access(localBrowsers); process.env.PLAYWRIGHT_BROWSERS_PATH = localBrowsers; } catch {}
 }
 
+// Exports must also be valid Windows names, including device names such as CON.png.
+export function safeFileName(name) {
+  const safe = String(name).replace(/[/\\:*?"<>|\x00-\x1f]+/g, '-').slice(0, 120).replace(/[. ]+$/, '') || 'Untitled';
+  return /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[. ]|$)/i.test(safe) ? `_${safe}` : safe;
+}
+
 export function sheetPaths(dataDir = process.env.SHEET_DATA_DIR || DEFAULT_DATA_DIR) {
   return {
     root: dataDir,

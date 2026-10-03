@@ -52,3 +52,14 @@ test('deleting a file removes its tab and load drops missing and duplicate ids',
   await loaded.open(b);
   assert.equal(loaded.activeFileId, b);
 });
+
+test('case-only file renames keep the saved design on case-insensitive filesystems', async t => {
+  const { ws, paths } = await workspace(t);
+  const file = await ws.createFile('Mixed Case');
+  await ws.apply(file.id, 'rename_file', { name: 'mixed case' });
+  const names = (await fs.readdir(paths.designs)).filter(n => n.includes(file.id));
+  assert.equal(names.length, 1);
+  const saved = JSON.parse(await fs.readFile(path.join(paths.designs, names[0]), 'utf8'));
+  assert.equal(saved.name, 'mixed case');
+  assert.equal((await createWorkspace(paths)).getFile(file.id).name, 'mixed case');
+});

@@ -17,6 +17,8 @@ import { createSync, readCloudConfig } from './sync.mjs';
 import { find, setSite, newFile } from '../core/document.mjs';
 import { PROJECT_ROOT, sheetPaths, prepareDataDir } from './paths.mjs';
 
+const { version } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
+
 // Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
 // Returns { origin, paths, stop }. Used by `npm start` (below) and by the desktop app.
 export async function startSheet({ port = Number(process.env.PORT || 4317), dataDir } = {}) {
@@ -85,7 +87,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
 
   // ---- MCP over streamable HTTP (stateless: one server per request) ----
   function mcpServer() {
-    const server = new Server({ name: 'sheet', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
+    const server = new Server({ name: 'sheet', version }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
     server.setRequestHandler(CallToolRequestSchema, async req => {
       try { return await callTool(req.params.name, req.params.arguments || {}, 'agent'); }

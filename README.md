@@ -4,9 +4,9 @@
 
 **A design canvas where AI agents design in real HTML and CSS, and you refine what they make.**
 
-Sheet runs on your Mac. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
+Sheet runs on macOS and Windows. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
 
-![Platform: macOS](https://img.shields.io/badge/platform-macOS-2C2C2C.svg)
+![Platform: macOS and Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-2C2C2C.svg)
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-2C2C2C.svg)
 ![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-0C8CE9.svg)
 
@@ -91,7 +91,9 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 
 ## Quick start
 
-Requirements: macOS and [Node.js](https://nodejs.org) 22 or newer.
+Download a standalone app from [GitHub Releases](https://github.com/aryanjsingh/sheet/releases). It includes the rendering browser and video encoder, so Node and a project checkout are not required. See [release-notes.md](release-notes.md) for installation and joining a team.
+
+To run from source, use macOS or Windows and [Node.js](https://nodejs.org) 22 or newer. The setup command below installs the local Mac loader; on Windows, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run app`.
 
 ```bash
 git clone https://github.com/aryanjsingh/sheet.git
@@ -140,7 +142,7 @@ Several people can work in the same files at once, each in their own Sheet: ever
 - A small server, **Sheet Cloud** (`cloud/`), orders the changes and stores the files. Access is one shared team key; there are no accounts.
 - Undo only reverts your own changes. Deleted files stay in the server's trash for 30 days.
 
-**Join a team:** open **Sheet → Team…**, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Files view.
+**Join a team:** open **Sheet → Team…** on Mac or **File → Team…** on Windows, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Files view.
 
 **Run your own server:** see [`cloud/README.md`](cloud/README.md) and [`docs/team-sync.md`](docs/team-sync.md). `cloud/deploy/setup-server.sh` prepares an Ubuntu server (Caddy for HTTPS, a hardened service, daily backups) and `cloud/deploy/deploy.sh` ships updates.
 
@@ -205,6 +207,7 @@ npm run test:app   # the desktop app: opens with the MCP, shortcuts work, quitti
 npm run test:extension  # the browser extension: copy a page and an element, paste both into Sheet
 npm run bench      # rendering regression: pixel-diff two benchmark boards against reference renders
 npm run bench:web  # web page copies: pixel-diff pasted pages against the originals
+npm run package    # standalone zip for this host in dist/release (requires downloads)
 npm run build:app  # rebuild ~/Applications/Sheet.app (only needed after moving the folder or updating Electron)
 npm run demo       # build the demo file shown above
 ```
@@ -226,6 +229,8 @@ test/         unit, end-to-end and app tests; reference exports and renders in f
 bench/        rendering benchmark boards and runner; web/ holds the page-copy fixtures
 ```
 
+`npm run package -- --arch arm64` or `--arch x64` stages only the runtime inputs in `dist/stage`, installs production dependencies, and creates a zip in `dist/release`. Build on a host with the matching Node architecture; Windows releases use x64. The release workflow builds all three downloads, attaches them to a tagged release, or creates a draft named after the package version for a manual run. `npm run build:app` continues to install the local Mac loader that runs this checkout in place.
+
 Everything the project needs stays inside the project folder:
 - Electron and ffmpeg install into `node_modules/`.
 - The headless Chromium goes to `.browsers/`.
@@ -234,8 +239,8 @@ Everything the project needs stays inside the project folder:
 
 - Components and instances
 - Editing pen paths point by point
-- Multiplayer and sharing beyond this Mac
-- Windows and Linux builds
+- Sharing beyond the team
+- Linux builds
 
 ## License
 

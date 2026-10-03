@@ -20,7 +20,6 @@ function render() {
   // Inert keeps canvas shortcuts and focus out of the home view.
   for (const id of ['left', 'right', 'rail', 'canvas']) $('#' + id).inert = !store.activeFileId;
   document.title = store.activeFileId ? `${store.file.name} — Sheet` : 'Files — Sheet';
-  tabs.style.flexBasis = `${Math.max(0, store.openTabs.length * 244 - 4)}px`;
   $('#strip-files').classList.toggle('active', !store.activeFileId);
   const names = new Map(store.files.map(f => [f.id, f]));
   // Keep tab nodes through snapshots so double clicks and keyboard focus survive live updates.

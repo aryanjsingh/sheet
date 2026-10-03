@@ -4,7 +4,7 @@ import { app, BrowserWindow, Menu, shell, dialog, session, nativeTheme, clipboar
 import path from 'node:path';
 import fs from 'node:fs';
 import { startSheet } from '../src/server/main.mjs';
-import { sheetPaths } from '../src/server/paths.mjs';
+import { sheetPaths, safeFileName } from '../src/server/paths.mjs';
 
 const PORT = 4317;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -42,8 +42,14 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600,
     title: 'Sheet', backgroundColor: '#2C2C2C', show: false,
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 },
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#2C2C2C', symbolColor: '#FFFFFF', height: 40 } }
+      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } }),
+    autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
+  });
+  win.webContents.on('did-finish-load', () => {
+    win?.webContents.executeJavaScript(`document.documentElement.classList.add('in-app'${process.platform === 'win32' ? ", 'win'" : ''})`).catch(() => {});
   });
   win.loadURL(ORIGIN);
   win.once('ready-to-show', () => win.show());
@@ -57,8 +63,8 @@ function createWindow() {
 function saveDownloadsToExports() {
   session.defaultSession.on('will-download', (_e, item) => {
     fs.mkdirSync(paths.exports, { recursive: true });
-    const ext = path.extname(item.getFilename()), base = path.basename(item.getFilename(), ext);
-    let target = path.join(paths.exports, item.getFilename()), n = 1;
+    const name = safeFileName(item.getFilename()), ext = path.extname(name), base = path.basename(name, ext);
+    let target = path.join(paths.exports, name), n = 1;
     while (fs.existsSync(target)) target = path.join(paths.exports, `${base} ${++n}${ext}`);
     item.setSavePath(target);
     item.once('done', (_ev, state) => { if (state === 'completed') win?.webContents.executeJavaScript(`window.sheetToast?.(${JSON.stringify(`Saved to Sheet/Exports/${path.basename(target)}`)})`).catch(() => {}); });
@@ -68,16 +74,17 @@ function saveDownloadsToExports() {
 function buildMenu() {
   const mcpUrl = `${ORIGIN}/mcp`;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Sheet', submenu: [
+    ...(process.platform === 'darwin' ? [{ label: 'Sheet', submenu: [
       { role: 'about' },
       { label: 'Team…', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:team'))") },
       { type: 'separator' }, { role: 'services' }, { type: 'separator' },
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
-    ] },
+    ] }] : []),
     {
       label: 'File', submenu: [
-        { label: 'Show Files in Finder', accelerator: 'Shift+CmdOrCtrl+O', click: () => shell.openPath(paths.root) },
-        { label: 'Show Exports in Finder', click: () => shell.openPath(paths.exports) },
+        ...(process.platform === 'darwin' ? [] : [{ label: 'Team…', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:team'))") }, { type: 'separator' }]),
+        { label: process.platform === 'darwin' ? 'Show Files in Finder' : 'Show Files in Explorer', accelerator: 'Shift+CmdOrCtrl+O', click: () => shell.openPath(paths.root) },
+        { label: process.platform === 'darwin' ? 'Show Exports in Finder' : 'Show Exports in Explorer', click: () => shell.openPath(paths.exports) },
         { type: 'separator' },
         { label: 'Copy MCP Address', click: () => clipboard.writeText(mcpUrl) },
         { label: 'Copy Claude Code Command', click: () => clipboard.writeText(`claude mcp add --transport http --scope user sheet ${mcpUrl}`) },
@@ -85,6 +92,7 @@ function buildMenu() {
         { label: 'New File', accelerator: 'CmdOrCtrl+T', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:new-file'))") },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:close-tab'))") },
         { role: 'close', label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W' },
+        ...(process.platform === 'darwin' ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
     },
     { role: 'editMenu' },
@@ -93,8 +101,8 @@ function buildMenu() {
         { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: `MCP server: ${mcpUrl}`, enabled: false }, { label: 'Open the Sheet folder (~/Sheet)', click: () => shell.openPath(paths.root) }] },
+    ...(process.platform === 'darwin' ? [{ role: 'windowMenu' }] : []),
+    { role: 'help', submenu: [...(process.platform === 'darwin' ? [] : [{ role: 'about' }, { type: 'separator' }]), { label: `MCP server: ${mcpUrl}`, enabled: false }, { label: 'Open the Sheet folder (~/Sheet)', click: () => shell.openPath(paths.root) }] },
   ]));
 }
 

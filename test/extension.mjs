@@ -6,9 +6,10 @@ import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // A copy with host access: in real use, clicking the toolbar button grants activeTab, which a test can't click.
 const extension = await mkdtemp(path.join(tmpdir(), 'sheet-extension-'));
 await cp(path.join(root, 'extension'), extension, { recursive: true });

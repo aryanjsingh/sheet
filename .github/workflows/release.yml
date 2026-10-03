@@ -1,0 +1,75 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+          - os: windows-latest
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npx playwright install --only-shell chromium
+      - run: npm test
+      - run: node scripts/package.mjs --arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sheet-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/release/*.zip
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Sheet-*
+          merge-multiple: true
+          path: dist/release
+      - name: Create or update release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")
+          if [ "$RELEASE_EVENT" = "workflow_dispatch" ]; then
+            tag="v${version}-draft-${GITHUB_RUN_ID}"
+            title="Sheet ${version}"
+            flags=(--draft)
+          else
+            tag="$RELEASE_TAG"
+            title="Sheet ${version}"
+            flags=()
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes-file release-notes.md "${flags[@]}"
+          else
+            gh release create "$tag" --target "$RELEASE_COMMIT" --title "$title" --notes-file release-notes.md "${flags[@]}"
+          fi
+          gh release upload "$tag" dist/release/*.zip --clobber

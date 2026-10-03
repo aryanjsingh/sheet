@@ -7,6 +7,7 @@ import { fontStack, normalizeStyles, displayFamily } from '../core/css.mjs';
 import { toJSX } from '../core/jsx.mjs';
 import { tokenCSS, familiesIn } from '../core/render.mjs';
 import { GUIDES } from './guide.mjs';
+import { safeFileName } from './paths.mjs';
 import { pngToAvif, encodeVideo } from './media.mjs';
 
 import SCHEMAS from './tool-schemas.json' with { type: 'json' };
@@ -311,7 +312,7 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
   async function saveDownload(name, bytes) {
     const dir = exportsDir;
     await fs.mkdir(dir, { recursive: true });
-    const safe = name.replace(/[/\\:*?"<>|]+/g, '-').slice(0, 120);
+    const safe = safeFileName(name);
     const ext = path.extname(safe), base = safe.slice(0, safe.length - ext.length);
     let filePath = path.join(dir, safe), n = 1;
     while (await fs.access(filePath).then(() => true, () => false)) filePath = path.join(dir, `${base} ${++n}${ext}`);
