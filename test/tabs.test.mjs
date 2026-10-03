@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createWorkspace } from '../src/server/workspace.mjs';
+import { sheetPaths } from '../src/server/paths.mjs';
+
+async function workspace(t) {
+  const dir = await fs.mkdtemp(path.resolve('.tabs-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const paths = sheetPaths(dir);
+  return { ws: await createWorkspace(paths), paths };
+}
+
+test('tabs insert after the active file, focus without duplication, reorder and close without deleting', async t => {
+  const { ws, paths } = await workspace(t);
+  const a = ws.activeFileId;
+  const b = (await ws.createFile('Second')).id;
+  await ws.open(a);
+  const c = (await ws.createFile('Third')).id;
+  assert.deepEqual(ws.openTabs, [a, c, b]);
+  await ws.open(a); await ws.open(c);
+  assert.deepEqual(ws.openTabs, [a, c, b]);
+  await assert.rejects(ws.reorderTabs([a, a, b]));
+  await ws.reorderTabs([b, c, a]);
+  await ws.closeTab(c);
+  assert.equal(ws.activeFileId, a);
+  await ws.closeTab(a);
+  assert.equal(ws.activeFileId, b);
+  await ws.closeTab(b);
+  assert.equal(ws.activeFileId, null);
+  assert.equal(ws.list().length, 3);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'))), { activeFileId: null, openTabs: [] });
+  const loaded = await createWorkspace(paths);
+  assert.deepEqual(loaded.openTabs, []);
+  assert.equal(loaded.activeFileId, null);
+});
+
+test('deleting a file removes its tab and load drops missing and duplicate ids', async t => {
+  const { ws, paths } = await workspace(t);
+  const a = ws.activeFileId, b = (await ws.createFile('Second')).id;
+  await ws.open(a);
+  await ws.deleteFile(a);
+  assert.deepEqual(ws.openTabs, [b]);
+  assert.equal(ws.activeFileId, b);
+  await fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId: 'missing', openTabs: ['missing', b, b] }));
+  const loaded = await createWorkspace(paths);
+  assert.deepEqual(loaded.openTabs, [b]);
+  assert.equal(loaded.activeFileId, b);
+  await loaded.showFiles();
+  assert.deepEqual(loaded.openTabs, [b]);
+  await loaded.open(b);
+  assert.equal(loaded.activeFileId, b);
+});

@@ -23,7 +23,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   const history = new Map();
   const activity = [];
   const assets = createAssets(paths.assets, origin);
-  let activeFileId = null;
+  let activeFileId = null, openTabs = [];
   let queue = Promise.resolve();
 
   for (const name of await fs.readdir(filesDir)) {
@@ -37,9 +37,17 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     }
     catch (e) { console.error(`Skipping unreadable file ${name}: ${e.message}`); }
   }
-  try { activeFileId = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'), 'utf8')).activeFileId; } catch {}
+  let index = {};
+  try { index = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'), 'utf8')); } catch {}
+  activeFileId = index.activeFileId;
   if (!files.size) { const f = newFile('Untitled'); files.set(f.id, f); await persist(f); }
-  if (!files.has(activeFileId)) activeFileId = [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0].id;
+  if (Array.isArray(index.openTabs)) {
+    openTabs = [...new Set(index.openTabs)].filter(id => files.has(id));
+    activeFileId = openTabs.includes(activeFileId) ? activeFileId : (activeFileId === null ? null : openTabs[0] || null);
+  } else {
+    if (!files.has(activeFileId)) activeFileId = [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0].id;
+    openTabs = [activeFileId];
+  }
 
   // Files saved before schema 2 used shorthand styles; bring them to the stored form.
   function migrate(file) {
@@ -84,10 +92,13 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     if (previous && previous !== name) await fs.rm(path.join(filesDir, previous), { force: true });
     fileNames.set(file.id, name);
   }
-  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId }));
+  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId, openTabs }));
+
+  await saveIndex();
 
   function getFile(id) {
-    const file = files.get(id || activeFileId);
+    // With the Files view showing there is no active file; agents then get the first open tab.
+    const file = files.get(id || activeFileId || openTabs[0] || [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id);
     if (!file) throw Error(`File not found: ${id}. Call list_files to see available files.`);
     return file;
   }
@@ -190,6 +201,8 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       else file = newFile(name || 'Untitled');
       files.set(file.id, file);
       await persist(file);
+      focusTab(file.id);
+      await saveIndex();
       events.emit('files', {});
       return file;
     });
@@ -201,12 +214,32 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       files.delete(id); history.delete(id);
       await fs.rm(path.join(filesDir, fileNames.get(id) || `${id}.json`), { force: true });
       fileNames.delete(id);
-      if (activeFileId === id) { activeFileId = [...files.keys()][0]; await saveIndex(); }
+      removeTab(id);
+      await saveIndex();
       events.emit('files', {});
     });
   }
 
-  async function open(id) { getFile(id); activeFileId = id; await saveIndex(); events.emit('files', {}); }
+  function focusTab(id) {
+    if (!openTabs.includes(id)) openTabs.splice(activeFileId ? openTabs.indexOf(activeFileId) + 1 : openTabs.length, 0, id);
+    activeFileId = id;
+  }
+  function removeTab(id) {
+    const i = openTabs.indexOf(id);
+    if (i < 0) return;
+    openTabs.splice(i, 1);
+    if (activeFileId === id) activeFileId = openTabs[i] || openTabs[i - 1] || null;
+  }
+  function open(id) { return serial(async () => { getFile(id); focusTab(id); await saveIndex(); events.emit('files', {}); }); }
+  function closeTab(id = activeFileId) { return serial(async () => { removeTab(id); await saveIndex(); events.emit('files', {}); }); }
+  function showFiles() { return serial(async () => { activeFileId = null; await saveIndex(); events.emit('files', {}); }); }
+  function reorderTabs(ids) {
+    return serial(async () => {
+      if (!Array.isArray(ids) || ids.length !== openTabs.length || new Set(ids).size !== ids.length || ids.some(id => !openTabs.includes(id))) throw Error('Expected every open tab exactly once');
+      openTabs = [...ids];
+      await saveIndex(); events.emit('files', {});
+    });
+  }
 
   function log(entry) {
     activity.unshift({ ...entry, time: new Date().toISOString() });
@@ -215,7 +248,8 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   }
 
   return {
-    events, parse, apply, assets, undo, setMeta, createFile, deleteFile, open, log, getFile,
+    events, parse, apply, assets, undo, setMeta, createFile, deleteFile, open, closeTab, reorderTabs, showFiles, log, getFile,
+    get openTabs() { return [...openTabs]; },
     get activeFileId() { return activeFileId; },
     list: () => [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(f => ({ id: f.id, name: f.name, updatedAt: f.updatedAt, createdAt: f.createdAt || f.updatedAt, isOpen: f.id === activeFileId, pageCount: f.pages.length })),
     activity: () => activity,

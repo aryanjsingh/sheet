@@ -66,6 +66,9 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       case 'redo': return ws.undo(fileId, true);
       case 'select': return ws.setMeta(fileId, { selection: args.nodeIds || [] });
       case 'set_active_page': return ws.setMeta(fileId, { activePageId: args.pageId, selection: [] });
+      case 'close_tab': return ws.closeTab(args.fileId);
+      case 'reorder_tabs': return ws.reorderTabs(args.openTabs);
+      case 'show_files': return ws.showFiles();
       case 'open_file': return ws.open(args.fileId);
       case 'create_file': return ws.createFile(args.name, args.cloneFileId);
       case 'delete_file': return ws.deleteFile(args.fileId);
@@ -90,8 +93,9 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   // ---- HTTP ----
   const clients = new Set();
   function snapshot() {
-    const file = ws.getFile();
-    return { file, files: ws.list(), history: ws.canUndo(file.id), activity: ws.activity().slice(0, 30) };
+    // Keep a document for the idle renderer while the Files view covers it.
+    const file = ws.getFile(ws.activeFileId || ws.list()[0].id);
+    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, files: ws.list(), history: ws.canUndo(file.id), activity: ws.activity().slice(0, 30) };
   }
   let pending = null;
   function broadcast() {
