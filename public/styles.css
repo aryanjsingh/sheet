@@ -479,3 +479,19 @@ details.p-section:not([open]) .p-title { color: var(--muted); }
 
 @keyframes chip-in { from { opacity: 0; transform: translateY(3px); } }
 #hover-box, #selection .sel { transition: border-radius 0s; }
+
+/* Team state remains visible while the local editor stays responsive offline. */
+.team-status { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; border-radius: 12px; padding: 5px 8px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-status:hover { background: #ffffff0d; }
+.team-status::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #888; vertical-align: 1px; }
+.team-status.online::before { background: #14AE5C; }
+.team-status.connecting::before { background: #FFC700; }
+.team-status.offline::before { background: #F24822; }
+.team-form { display: grid; gap: 16px; min-width: 350px; }
+.team-form label { display: grid; gap: 6px; }
+.team-form input { width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--text); outline: none; box-sizing: border-box; }
+.team-key { display: flex; gap: 8px; }
+.team-colors { display: flex; gap: 10px; }
+.team-colors button { background: var(--swatch); border: 2px solid transparent; border-radius: 50%; width: 28px; height: 28px; cursor: pointer; }
+.team-colors button[aria-pressed=true] { outline: 2px solid white; outline-offset: 2px; }
+.team-error { color: #F24822; min-height: 16px; margin: 0; }

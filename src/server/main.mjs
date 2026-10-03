@@ -13,7 +13,8 @@ import { createFonts } from './fonts.mjs';
 import { createBrowser } from './browser.mjs';
 import { TOOLS, createToolHandlers } from './tools.mjs';
 import { SERVER_INSTRUCTIONS } from './guide.mjs';
-import { find } from '../core/document.mjs';
+import { createSync, readCloudConfig } from './sync.mjs';
+import { find, setSite, newFile } from '../core/document.mjs';
 import { PROJECT_ROOT, sheetPaths, prepareDataDir } from './paths.mjs';
 
 // Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
@@ -27,9 +28,12 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   let token;
   try { token = (await fs.readFile(tokenPath, 'utf8')).trim(); } catch { token = randomBytes(24).toString('hex'); await fs.writeFile(tokenPath, token, { mode: 0o600 }); }
 
+  const config = await readCloudConfig(paths);
+  setSite(config?.site || '0');
   const fonts = createFonts(path.join(paths.system, 'cache'));
   const browser = createBrowser(fonts);
   const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys), resolveFont: (family, weight, italic) => fonts.resolve(family, weight, italic) });
+  const sync = await createSync({ ws, paths, config, origin });
   const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
   const validator = new AjvJsonSchemaValidator();
   const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
@@ -92,10 +96,12 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
 
   // ---- HTTP ----
   const clients = new Set();
+  let idleFile;
   function snapshot() {
     // Keep a document for the idle renderer while the Files view covers it.
-    const file = ws.getFile(ws.activeFileId || ws.list()[0].id);
-    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, files: ws.list(), history: ws.canUndo(file.id), activity: ws.activity().slice(0, 30) };
+    const id = ws.activeFileId || ws.list()[0]?.id;
+    const file = id ? ws.getFile(id) : (idleFile ||= newFile('Untitled'));
+    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
   }
   let pending = null;
   function broadcast() {
@@ -109,6 +115,9 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   ws.events.on('change', broadcast);
   ws.events.on('files', broadcast);
   ws.events.on('activity', broadcast);
+  const named = (name, data) => { for (const res of clients) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`); };
+  sync.events.on('team', data => named('team', data));
+  sync.events.on('presence', data => named('presence', data));
 
   const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
   const sendJSON = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
@@ -141,12 +150,13 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
         res.write(`data: ${JSON.stringify(snapshot())}\n\n`);
+        res.write(`event: team\ndata: ${JSON.stringify(sync.team())}\n\n`);
         clients.add(res); req.on('close', () => clients.delete(res));
         return;
       }
       const asset = url.pathname.match(/^\/file-assets\/([^/]+)\/([^/]+)$/);
       if (asset && req.method === 'GET') {
-        const found = await ws.assets.read(asset[1], asset[2]);
+        const found = await ws.assets.read(asset[1], asset[2]) || await sync.fetchAsset(asset[1], asset[2]);
         if (!found) { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', ...(found.type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } : {}) });
         res.end(found.bytes); return;
@@ -155,6 +165,10 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     if (url.pathname === '/api/fonts.css') { const css = await fonts.css(url.searchParams.getAll('family')); res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'max-age=3600' }); res.end(css); return; }
       if (url.pathname.startsWith('/api/')) {
         if (req.headers.authorization !== `Bearer ${token}`) { sendJSON(res, 401, { error: 'Unauthorized' }); return; }
+        if (url.pathname === '/api/team' && req.method === 'GET') { sendJSON(res, 200, sync.team()); return; }
+        if (url.pathname === '/api/team' && req.method === 'POST') { sendJSON(res, 200, await sync.configure(await body(req))); return; }
+        if (url.pathname === '/api/team/leave' && req.method === 'POST') { sendJSON(res, 200, await sync.leave()); return; }
+        if (url.pathname === '/api/presence' && req.method === 'POST') { sync.sendPresence(await body(req)); sendJSON(res, 200, { ok: true }); return; }
         // Mutations answer with the new snapshot so the editor can select what it just created.
         if (url.pathname === '/api/ui' && req.method === 'POST') { const { op, args } = await body(req); const result = await callUI(op, args || {}) ?? null; sendJSON(res, 200, { result, snapshot: snapshot() }); return; }
         if (url.pathname === '/api/tool' && req.method === 'POST') { const { name, args } = await body(req); sendJSON(res, 200, await callTool(name, args || {}, 'ui')); return; }
@@ -182,16 +196,21 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     }
   });
 
-  await new Promise((resolve, reject) => {
-    server.once('error', e => reject(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${port} is already in use`), { code: 'EADDRINUSE' }) : e));
-    server.listen(port, '127.0.0.1', resolve);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', e => reject(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${port} is already in use`), { code: 'EADDRINUSE' }) : e));
+      server.listen(port, '127.0.0.1', resolve);
+    });
+  } catch (e) { await sync.stop(); await browser.close(); throw e; }
   const heartbeat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
   let stopping = null;
   async function stop() {
     stopping ||= (async () => {
       clearInterval(heartbeat);
+      if (pending) clearTimeout(pending);
       for (const c of clients) c.end();
+      clients.clear();
+      await sync.stop();
       await browser.close();
       await new Promise(r => { server.close(r); server.closeAllConnections?.(); setTimeout(r, 1500).unref(); });
     })();

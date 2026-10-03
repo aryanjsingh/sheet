@@ -3,7 +3,7 @@ import { locate, walk, pageOf } from '/core/document.mjs';
 
 const listeners = new Set();
 export const store = {
-  token: null, origin: '', root: '',
+  token: null, origin: '', root: '', team: { status: 'off', peers: [], pending: 0 },
   file: null, files: [], activeFileId: null, openTabs: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
   views: {}, // [fileId, pageId] → pan, zoom, fit mode and last canvas size
@@ -36,6 +36,8 @@ function apply(snapshot) {
 
 function connect() {
   const source = new EventSource('/api/events');
+  source.addEventListener('team', e => { store.team = JSON.parse(e.data); emit('team'); document.dispatchEvent(new CustomEvent('sheet:team-state', { detail: store.team })); });
+  source.addEventListener('presence', e => document.dispatchEvent(new CustomEvent('sheet:presence', { detail: JSON.parse(e.data) })));
   source.onmessage = e => { apply(JSON.parse(e.data)); store.connected = true; emit('remote'); };
   source.onopen = () => { store.connected = true; emit('connection'); };
   source.onerror = () => { store.connected = false; emit('connection'); };

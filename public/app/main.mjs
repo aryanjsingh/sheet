@@ -1,3 +1,4 @@
+import './team.mjs';
 // Sheet editor entry: tool rail, keyboard shortcuts, clipboard, context menu, header controls.
 import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes } from './store.mjs';
 import { icons } from './icons.mjs';
