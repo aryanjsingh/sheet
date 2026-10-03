@@ -247,10 +247,11 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     });
   }
 
-  function removeFile(id, { trash = false } = {}) {
+  function removeFile(id, { trash = false, expectedRevision } = {}) {
     return serial(async () => {
       const file = getFile(id);
-      if (!trash && files.size === 1) throw Error('Keep at least one file');
+      // Sync retires a starter only if no edit landed while this removal was queued.
+      if (expectedRevision !== undefined && file.revision !== expectedRevision) return false;
       const name = fileNames.get(file.id) || diskName(file);
       if (trash) {
         const dir = path.join(paths.system, 'trash');
@@ -259,9 +260,14 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       } else await fs.rm(path.join(filesDir, name), { force: true });
       files.delete(file.id); history.delete(file.id); fileNames.delete(file.id);
       removeTab(file.id);
+      // There is always a file to show: deleting the last one leaves a fresh, empty starter.
+      let starter = null;
+      if (!files.size) { starter = newFile('Untitled'); files.set(starter.id, starter); await persist(starter); focusTab(starter.id); }
       await saveIndex();
       events.emit('files', {});
       events.emit('change', { fileId: file.id, op: 'delete', source: trash ? 'remote' : 'ui', patch: null });
+      // A starter isn't shared until it's edited (sync holds it back).
+      if (starter) events.emit('change', { fileId: starter.id, op: 'starter', source: 'ui', patch: null });
     });
   }
   const deleteFile = id => removeFile(id);

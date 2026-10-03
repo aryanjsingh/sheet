@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { startCloud } from '../cloud/server.mjs';
@@ -35,9 +36,9 @@ test('cloud log recovery, compaction, catch-up, duplicate acknowledgments and tr
   cloud = await startCloud(options);
   assert.deepEqual(await fs.readdir(path.join(options.dataDir, 'trash')), []);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(options.dataDir, 'tombstones.json'), 'utf8')), ['old']);
-  async function request(method, url, chunks = [], authorized = true) {
+  async function request(method, url, chunks = [], authorized = true, acceptEncoding = '') {
     const req = Readable.from(chunks); req.method = method; req.url = url;
-    req.headers = authorized ? { authorization: `Bearer ${options.key}` } : {};
+    req.headers = { ...(authorized ? { authorization: `Bearer ${options.key}` } : {}), 'accept-encoding': acceptEncoding };
     return new Promise((resolve, reject) => {
       const res = { headersSent: false, writeHead(status, headers = {}) { this.headersSent = true; this.status = status; this.headers = headers; }, end(bytes) { resolve({ status: this.status, headers: this.headers, bytes }); } };
       handler(req, res).catch(reject);
@@ -69,6 +70,28 @@ test('cloud log recovery, compaction, catch-up, duplicate acknowledgments and tr
     const end = Date.now() + 5000;
     while (Date.now() < end) { if (fn()) return; await new Promise(r => setTimeout(r, 5)); }
     assert.fail('Cloud transport did not settle');
+  }
+  assert.equal(transport.options.perMessageDeflate.threshold, 4096);
+  assert.equal(transport.options.perMessageDeflate.serverNoContextTakeover, true);
+  assert.equal(transport.options.perMessageDeflate.clientNoContextTakeover, true);
+  assert.equal(transport.options.perMessageDeflate.zlibDeflateOptions.level, 6);
+  assert.equal(transport.options.perMessageDeflate.concurrencyLimit, 2);
+  for (const ext of ['svg', 'png']) {
+    const bytes = Buffer.from(ext === 'svg' ? `<svg>${'<path d="M0 0L1 1"/>'.repeat(1000)}</svg>` : JSON.stringify({ rows: Array(1000).fill('repeated asset content') }));
+    const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 24)}.${ext}`, url = `/assets/file/${name}`;
+    const put = await request('PUT', url, [bytes], true, 'gzip');
+    assert.equal(put.status, 204); assert.equal(put.bytes, undefined);
+    const zipped = await request('GET', url, [], true, 'br, gzip;q=0.8');
+    assert.equal(zipped.status, 200);
+    if (ext === 'png') { assert.equal(zipped.headers['Content-Encoding'], undefined); assert.deepEqual(zipped.bytes, bytes); }
+    else {
+      assert.equal(zipped.headers['Content-Encoding'], 'gzip'); assert.equal(zipped.headers.Vary, 'Accept-Encoding');
+      assert.deepEqual(gunzipSync(zipped.bytes), bytes); assert.ok(zipped.bytes.length < bytes.length / 10);
+    }
+    for (const accept of ['', 'gzip;q=0, *;q=1', 'identity']) {
+      const plain = await request('GET', url, [], true, accept);
+      assert.equal(plain.headers['Content-Encoding'], undefined); assert.deepEqual(plain.bytes, bytes);
+    }
   }
   const a = connect('a'), b = connect('b');
   await waitFor(() => b.messages.some(m => m.t === 'welcome'));

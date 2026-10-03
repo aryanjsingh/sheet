@@ -25,7 +25,9 @@ export async function createSync({ ws, paths, config, origin }) {
   const events = new EventEmitter(), outbox = new Map(), peers = new Map(), orders = new Map();
   // Edits not yet acknowledged, counted the moment they happen; a teammate's patch applied while any are
   // in flight means our copy may differ from the cloud's order, so the ack must take the catch-up path.
-  const unacked = new Map(), tainted = new Set();
+  const unacked = new Map(), tainted = new Set(), deferred = new Set(), starters = new Set(), downloads = new Set();
+  let downloadTotal = 0;
+  const pristine = file => !state.known.includes(file.id) && file.revision === 0 && file.pages.every(p => !p.children?.length) && !file.comments?.length && !file.tokens?.length;
   const statePath = path.join(paths.system, 'sync.json'), outDir = path.join(paths.system, 'outbox');
   let state = { seq: {}, known: [], uploaded: {}, clientSeq: 0, orderCatchup: {} };
   try { state = { ...state, ...JSON.parse(await fs.readFile(statePath, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -54,7 +56,7 @@ export async function createSync({ ws, paths, config, origin }) {
     if (entries.length) await atomic(path.join(outDir, `${id}.jsonl`), entries.map(e => JSON.stringify(e) + '\n').join(''));
     else { outbox.delete(id); await fs.rm(path.join(outDir, `${id}.jsonl`), { force: true }); }
   };
-  const team = () => ({ config: config ? (({ teamKey, ...publicConfig }) => publicConfig)(config) : null, status, peers: [...peers.values()], pending: [...outbox.values()].reduce((n, entries) => n + entries.length, 0), error });
+  const team = () => ({ config: config ? (({ teamKey, ...publicConfig }) => publicConfig)(config) : null, status, peers: [...peers.values()], downloading: downloads.size ? { done: downloadTotal - downloads.size, total: downloadTotal } : null, pending: [...outbox.values()].reduce((n, entries) => n + entries.length, 0), error });
   const publish = () => events.emit('team', team());
   function fail(e) { error = e.message; publish(); if (ready) socket?.terminate(); }
   const know = id => { if (!state.known.includes(id)) state.known.push(id); };
@@ -90,12 +92,15 @@ export async function createSync({ ws, paths, config, origin }) {
     // on top of one of ours that the cloud hasn't confirmed yet.
     if (source === 'remote' && unacked.get(fileId)) tainted.add(fileId);
     if (!config || source === 'remote') return;
-    if (patch && op !== 'create' && op !== 'delete') unacked.set(fileId, (unacked.get(fileId) || 0) + 1);
+    if (op === 'starter') { if (!state.known.includes(fileId)) deferred.add(fileId); return; }
+    const firstEdit = deferred.has(fileId) && !!patch;
+    if (firstEdit) { deferred.delete(fileId); starters.delete(fileId); }
+    if (patch && !firstEdit && op !== 'create' && op !== 'delete') unacked.set(fileId, (unacked.get(fileId) || 0) + 1);
     // Capture creates now, before a later queued edit changes the workspace copy.
-    const file = op === 'create' ? structuredClone(ws.getFile(fileId)) : null;
+    const file = op === 'create' || firstEdit ? structuredClone(ws.getFile(fileId)) : null;
     enqueue(async () => {
       let entry;
-      if (op === 'create') entry = { t: 'create', file };
+      if (op === 'create' || firstEdit) entry = { t: 'create', file };
       else if (op === 'delete' && source === 'ui') entry = { t: 'delete', fileId };
       else if (patch) entry = { t: 'patch', fileId, clientSeq: ++state.clientSeq, patch };
       if (!entry) return;
@@ -104,13 +109,32 @@ export async function createSync({ ws, paths, config, origin }) {
   }
   if (config) { state.identity = { deviceId: config.deviceId, site: config.site }; await save(); }
   ws.events.on('change', change);
+  async function retireStarters() {
+    // Keep the last local file usable until its replacement has reached disk.
+    if (!starters.size || !ws.list().some(f => !starters.has(f.id))) return;
+    for (const id of starters) {
+      if (local(id) && pristine(ws.getFile(id))) {
+        const removed = await ws.removeFile(id, { trash: true, expectedRevision: 0 });
+        if (removed === false) continue;
+      }
+      starters.delete(id); deferred.delete(id);
+    }
+    if (!ws.openTabs.length && ws.list().length) await ws.open(ws.list()[0].id);
+  }
   async function receive(m) {
     if (m.t === 'welcome') {
       peers.clear(); for (const p of m.peers) peers.set(p.deviceId, { ...p, online: true });
+      downloads.clear(); starters.clear();
+      for (const f of m.files) if (!local(f.id)) downloads.add(f.id);
+      downloadTotal = downloads.size;
       const cloud = new Set(m.files.map(f => f.id)), deleted = new Set(m.deleted || []); ready = true; status = 'online'; error = null; backoff = 1000;
       for (const { id } of ws.list()) if (!cloud.has(id)) {
         if (deleted.has(id)) { await ws.removeFile(id, { trash: true }); outbox.delete(id); await saveOutbox(id); }
-        else {
+        else if (pristine(ws.getFile(id))) {
+          deferred.add(id); if (cloud.size) starters.add(id);
+          outbox.delete(id); await saveOutbox(id);
+        } else {
+          deferred.delete(id); starters.delete(id);
           // A missing cloud copy may be data loss; restore it before pending patches.
           delete state.seq[id]; delete state.orderCatchup[id]; orders.delete(id);
           state.uploaded = {};
@@ -120,7 +144,8 @@ export async function createSync({ ws, paths, config, origin }) {
           }
         }
       }
-      for (const id of cloud) know(id);
+      await retireStarters();
+      for (const id of cloud) { know(id); deferred.delete(id); starters.delete(id); }
       await save();
       send({ t: 'subscribe', files: ws.list().filter(f => cloud.has(f.id)).map(f => ({ id: f.id, seq: Math.min(state.seq[f.id] || 0, state.orderCatchup[f.id] ? state.orderCatchup[f.id].from - 1 : Infinity) })) });
       for (const id of outbox.keys()) await resend(id);
@@ -134,6 +159,8 @@ export async function createSync({ ws, paths, config, origin }) {
       await ws.putFile(file); state.seq[id] = m.seq; know(id); orders.set(id, { floor: m.seq, children: {}, pages: m.seq }); delete state.orderCatchup[id];
       outbox.set(id, (outbox.get(id) || []).filter(e => e.t !== 'create')); await saveOutbox(id);
       for (const entry of outbox.get(id) || []) if (entry.t === 'patch') await ws.applyRemote(id, entry.patch);
+      await retireStarters();
+      downloads.delete(id);
       await save(); await resend(id); publish();
     } else if (m.t === 'patch') {
       if (!local(m.fileId)) return;
@@ -172,6 +199,7 @@ export async function createSync({ ws, paths, config, origin }) {
       await saveOutbox(m.fileId); state.seq[m.fileId] = Math.max(state.seq[m.fileId] || 0, m.seq); know(m.fileId); await save(); publish();
       if (!direct && own && local(m.fileId)) send({ t: 'subscribe', files: state.known.map(id => ({ id, seq: id === m.fileId ? state.orderCatchup[id].from - 1 : state.seq[id] || 0 })) });
     } else if (m.t === 'deleted') {
+      downloads.delete(m.fileId); starters.delete(m.fileId); deferred.delete(m.fileId);
       if (local(m.fileId)) await ws.removeFile(m.fileId, { trash: true });
       outbox.delete(m.fileId); await saveOutbox(m.fileId); delete state.seq[m.fileId]; delete state.orderCatchup[m.fileId]; know(m.fileId); await save(); publish();
     } else if (m.t === 'peer') {
@@ -187,18 +215,18 @@ export async function createSync({ ws, paths, config, origin }) {
   }
   async function connect() {
     const current = ++generation;
-    clearTimeout(reconnectTimer); socket?.terminate(); ready = false; peers.clear();
+    clearTimeout(reconnectTimer); socket?.terminate(); ready = false; downloads.clear(); peers.clear();
     if (!config || stopped) { status = 'off'; publish(); return; }
     status = 'connecting'; publish();
     try {
       const { default: WebSocket } = await import('ws');
       if (current !== generation || stopped) return;
       const url = new URL('/sync', config.server); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-      const client = socket = new WebSocket(url, { headers: { Authorization: `Bearer ${config.teamKey}` }, maxPayload: 96 * 1024 * 1024, handshakeTimeout: 10000 });
+      const client = socket = new WebSocket(url, { headers: { Authorization: `Bearer ${config.teamKey}` }, maxPayload: 96 * 1024 * 1024, perMessageDeflate: true, handshakeTimeout: 10000 });
       client.on('open', () => { if (current === generation) send({ t: 'hello', deviceId: config.deviceId, site: config.site, name: config.name, color: config.color, app: 'Sheet' }); });
       client.on('message', bytes => { if (current === generation) enqueue(() => current === generation ? receive(JSON.parse(bytes.toString())) : undefined); });
       client.on('error', e => { if (current === generation) { error = e.message.includes('401') ? 'Incorrect team key' : `Cloud unreachable: ${e.message}`; publish(); } });
-      client.on('close', () => { if (current === generation && !stopped && config) { ready = false; status = 'offline'; peers.clear(); publish(); reconnectTimer = setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); } });
+      client.on('close', () => { if (current === generation && !stopped && config) { ready = false; status = 'offline'; downloads.clear(); peers.clear(); publish(); reconnectTimer = setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); } });
     } catch (e) { if (current === generation) { status = 'offline'; fail(e); reconnectTimer = setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); } }
   }
   const api = {
@@ -220,7 +248,7 @@ export async function createSync({ ws, paths, config, origin }) {
     async leave() {
       ++generation; clearTimeout(reconnectTimer); socket?.terminate(); ready = false;
       await enqueue(async () => { config = null; await fs.rm(path.join(paths.system, 'cloud.json'), { force: true }); });
-      peers.clear(); status = 'off'; error = null; setSite('0'); publish(); return team();
+      downloads.clear(); starters.clear(); deferred.clear(); peers.clear(); status = 'off'; error = null; setSite('0'); publish(); return team();
     },
     sendPresence(presence) {
       if (!validPresence(presence)) throw Error('Invalid presence');

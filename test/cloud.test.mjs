@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
 import { fork } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { startCloud } from '../cloud/server.mjs';
@@ -12,6 +13,7 @@ import '../src/server/paths.mjs'; // use Sheet's bundled browser for the image d
 import { newFile, clone } from '../src/core/document.mjs';
 import { diff } from '../src/core/patch.mjs';
 
+const { WebSocketServer } = createRequire(new URL('../cloud/server.mjs', import.meta.url))('ws');
 const cleanups = new WeakMap();
 const cleanup = (t, fn) => cleanups.get(t).push(fn);
 async function localhost(t) {
@@ -182,7 +184,10 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
   await until(async () => (await a.team()).status === 'online' && (await b.team()).status === 'online' && !(await a.team()).pending && !(await b.team()).pending, 10000);
   assert.deepEqual((await a.bootstrap()).files.map(f => f.id).sort(), ids);
   assert.deepEqual((await b.bootstrap()).files.map(f => f.id).sort(), ids);
-  for (const identity of ['a', 'b']) assert.deepEqual(await fs.readdir(path.join(dir, identity, '.sheet/trash')).catch(e => { if (e.code === 'ENOENT') return []; throw e; }), []);
+  for (const identity of ['a', 'b']) {
+    const trash = await fs.readdir(path.join(dir, identity, '.sheet/trash')).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
+    assert.equal(trash.some(name => ids.some(id => name.includes(id))), false);
+  }
   await until(async () => canon(getFrame(await a.file(id))) === canon(getFrame(await b.file(id))));
   assert.equal((await fetch(`${base}/health`).then(r => r.json())).files, ids.length);
   const assetPath = new URL(image).pathname.replace('/file-assets/', '/assets/');
@@ -200,4 +205,34 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
   const team = await a.team(); assert.equal('teamKey' in team.config, false);
   assert.equal((await a.api('/api/team/leave', {})).status, 'off');
   assert.ok((await a.bootstrap()).files.length > 0);
+});
+
+
+test('large generated files negotiate compression on both ends and round-trip on first download', async t => {
+  if (!await localhost(t)) return;
+  const dir = await directory(t), serverSockets = [];
+  const emit = WebSocketServer.prototype.emit;
+  t.mock.method(WebSocketServer.prototype, 'emit', function (name, ...args) {
+    if (name === 'connection') serverSockets.push(args[0]);
+    return emit.call(this, name, ...args);
+  });
+  const cloud = await startCloud({ port: 0, dataDir: dir, key, logger: () => {} }); cleanup(t, () => cloud.stop());
+  const a = await peer(cloud.port, 'large_sender'); cleanup(t, () => a.socket.terminate());
+  const file = newFile('Generated compression fixture');
+  const text = 'Repeated design text with styles and spacing. '.repeat(Math.ceil(8 * 1024 * 1024 / 45));
+  file.pages[0].children = [{ id: 'text', type: 'text', name: 'Generated text', text, styles: { fontSize: '16px', color: '#123456' } }];
+  assert.ok(Buffer.byteLength(JSON.stringify(file)) >= 8 * 1024 * 1024);
+  a.send({ t: 'create', file });
+  await until(() => a.messages.some(m => m.t === 'file'), 15000);
+  const b = await peer(cloud.port, 'large_receiver'); cleanup(t, () => b.socket.terminate());
+  for (const socket of [a.socket, b.socket, ...serverSockets]) assert.match(socket.extensions, /permessage-deflate/);
+  const before = b.socket._socket.bytesRead;
+  let header;
+  b.socket._socket.once('data', bytes => { header = bytes[0]; });
+  b.send({ t: 'subscribe', files: [] });
+  await until(() => b.messages.some(m => m.t === 'file'), 15000);
+  assert.deepEqual(b.messages.find(m => m.t === 'file').file, file);
+  assert.deepEqual(a.messages.find(m => m.t === 'file').file, file);
+  assert.equal(header & 0x40, 0x40); // RSV1 marks a compressed message.
+  assert.ok(b.socket._socket.bytesRead - before < Buffer.byteLength(JSON.stringify(file)) / 20);
 });

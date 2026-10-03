@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { createWorkspace } from '../src/server/workspace.mjs';
 import { sheetPaths } from '../src/server/paths.mjs';
 import { applyPatch } from '../src/core/patch.mjs';
-import { setSite } from '../src/core/document.mjs';
+import { newFile, setSite } from '../src/core/document.mjs';
 import { validId, validAsset, validPresence } from '../cloud/protocol.mjs';
 
 // Replace only the transport; exercise the real sync queue, workspace and durable outbox.
@@ -26,7 +26,7 @@ async function laptop(t, prepare = async () => {}) {
   await prepare(ws, paths);
   let socket;
   class WebSocket extends EventEmitter {
-    constructor() { super(); socket = this; this.readyState = 1; this.messages = []; queueMicrotask(() => this.emit('open')); }
+    constructor(url, options) { super(); this.options = options; socket = this; this.readyState = 1; this.messages = []; queueMicrotask(() => this.emit('open')); }
     send(bytes) { this.messages.push(JSON.parse(bytes)); }
     terminate() { this.readyState = 3; this.emit('close'); }
     receive(m) { this.emit('message', Buffer.from(JSON.stringify(m))); }
@@ -129,4 +129,99 @@ test('a remote insert before a consecutive ack still catches up the cloud child 
   const canonical = { ...ours, children: { [pageId]: ['left', 'right'] } };
   socket.receive({ t: 'patch', fileId: id, seq: 2, deviceId: 'd_a', patch: canonical });
   await until(() => ws.getFile(id).pages[0].children.map(n => n.id).join(',') === 'left,right');
+});
+
+
+test('joining replaces a pristine starter with team files without uploading it', async t => {
+  const { ws, paths, sync, socket, welcome } = await laptop(t);
+  const starter = ws.list()[0].id, first = newFile('Team first'), second = newFile('Team second');
+  await welcome([first, second].map(f => ({ id: f.id, seq: 0 })));
+  assert.equal(socket.options.perMessageDeflate, true);
+  assert.equal(socket.messages.some(m => m.t === 'create' || m.t === 'patch'), false);
+  assert.equal(JSON.stringify(sync.team().downloading), JSON.stringify({ done: 0, total: 2 }));
+  assert.equal(ws.list().length, 1); assert.ok(ws.openTabs.length);
+  socket.receive({ t: 'file', file: first, seq: 0 });
+  await until(() => sync.team().downloading?.done === 1);
+  assert.equal(ws.list().some(f => f.id === starter), false);
+  assert.equal(ws.activeFileId, first.id); assert.deepEqual(ws.openTabs, [first.id]);
+  assert.ok((await fs.readdir(path.join(paths.system, 'trash'))).some(n => n.includes(starter)));
+  await ws.apply(first.id, 'rename_file', { name: 'Edit while downloading' });
+  await until(() => socket.messages.some(m => m.t === 'patch'));
+  const patch = socket.messages.find(m => m.t === 'patch');
+  socket.receive({ t: 'ack', fileId: first.id, clientSeq: patch.clientSeq, seq: 1 });
+  socket.receive({ t: 'file', file: second, seq: 0 });
+  await until(() => sync.team().downloading === null && sync.team().pending === 0);
+  assert.equal(ws.getFile(first.id).name, 'Edit while downloading');
+  assert.equal(socket.messages.some(m => m.t === 'create'), false);
+});
+
+test('an empty cloud keeps a pristine starter local until its first edit creates the full file', async t => {
+  const { ws, sync, socket, welcome } = await laptop(t);
+  const id = ws.list()[0].id;
+  await welcome([]);
+  assert.equal(sync.team().pending, 0); assert.equal(sync.team().downloading, null);
+  assert.equal(socket.messages.some(m => m.t === 'create'), false);
+  assert.equal(ws.activeFileId, id);
+  // Repeated welcomes must not promote an untouched file.
+  await welcome([]);
+  await ws.apply(id, 'rename_file', { name: 'First real edit' });
+  await until(() => socket.messages.some(m => m.t === 'create'));
+  const created = socket.messages.find(m => m.t === 'create').file;
+  assert.equal(created.name, 'First real edit'); assert.equal(created.revision, 1);
+  assert.equal(socket.messages.some(m => m.t === 'patch'), false);
+  await ws.apply(id, 'rename_file', { name: 'Second edit' });
+  await until(() => socket.messages.some(m => m.t === 'patch'));
+  socket.receive({ t: 'file', file: created, seq: 0 });
+  await until(() => ws.getFile(id).name === 'Second edit');
+  const patch = socket.messages.find(m => m.t === 'patch');
+  socket.receive({ t: 'ack', fileId: id, clientSeq: patch.clientSeq, seq: 1 });
+  await until(() => sync.team().pending === 0);
+  assert.equal(socket.messages.filter(m => m.t === 'create').length, 1);
+  assert.equal(ws.getFile(id).name, 'Second edit');
+});
+
+test('editing the starter while team files download protects it from trash', async t => {
+  const { ws, sync, socket, welcome } = await laptop(t);
+  const id = ws.list()[0].id, remote = newFile('Remote');
+  await welcome([{ id: remote.id, seq: 0 }]);
+  await ws.apply(id, 'rename_file', { name: 'Keep my work' });
+  await until(() => socket.messages.some(m => m.t === 'create'));
+  socket.receive({ t: 'file', file: remote, seq: 0 });
+  await until(() => sync.team().downloading === null);
+  assert.equal(ws.getFile(id).name, 'Keep my work'); assert.equal(ws.activeFileId, id);
+});
+
+test('revision, layers on any page, comments and tokens each protect unsynced files', async t => {
+  let ids;
+  const { ws, socket, welcome } = await laptop(t, async ws => {
+    const files = [structuredClone(ws.getFile(ws.list()[0].id))];
+    for (let i = 0; i < 3; i++) files.push(structuredClone(await ws.createFile(`Local ${i}`)));
+    files[0].revision = 1;
+    files[1].pages.push({ id: 'extra', name: 'Other page', children: [{ id: 'layer', type: 'rectangle', styles: {} }] });
+    files[2].comments = [{ id: 'comment', text: 'Keep' }];
+    files[3].tokens = [{ name: 'color', value: '#fff' }];
+    for (const file of files) await ws.putFile(file);
+    ids = files.map(f => f.id);
+  });
+  await welcome([]);
+  await until(() => socket.messages.filter(m => m.t === 'create').length === 4);
+  assert.deepEqual(ws.list().map(f => f.id).sort(), ids.sort());
+});
+
+
+test('a starter edit queued at trash time survives and sends create', async t => {
+  const { ws, sync, socket, welcome } = await laptop(t);
+  const id = ws.list()[0].id, remote = newFile('Replacement');
+  await welcome([{ id: remote.id, seq: 0 }]);
+  const remove = ws.removeFile;
+  t.mock.method(ws, 'removeFile', async (fileId, options) => {
+    const edit = ws.apply(fileId, 'rename_file', { name: 'Queued edit survives' });
+    const removed = remove(fileId, options);
+    await edit; return removed;
+  });
+  socket.receive({ t: 'file', file: remote, seq: 0 });
+  await until(() => sync.team().downloading === null && socket.messages.some(m => m.t === 'create'));
+  assert.equal(ws.getFile(id).name, 'Queued edit survives');
+  assert.equal(socket.messages.find(m => m.t === 'create').file.name, 'Queued edit survives');
+  assert.equal(ws.activeFileId, id);
 });

@@ -27,6 +27,9 @@ const until = async (label, fn, ms = 15000) => { const t = Date.now(); while (Da
 try {
   const a = await laptop('a'), b = await laptop('b');
   await until('both laptops online over HTTPS', async () => (await a.team()).status === 'online' && (await b.team()).status === 'online');
+  // A fresh laptop first downloads every team file; edits queue behind that.
+  const teamFiles = (await fetch(`${server}/health`).then(r => r.json())).files;
+  await until(`both laptops downloaded the ${teamFiles} team files`, async () => (await a.api('/api/bootstrap')).files.length >= teamFiles && (await b.api('/api/bootstrap')).files.length >= teamFiles, 180000);
   const id = (await a.ui('create_file', { name: 'Live sync check (safe to delete)' })).result.id;
   await until('new file appears on the other laptop', async () => (await b.api('/api/bootstrap')).files.some(f => f.id === id));
   const board = (await a.ui('create_artboard', { fileId: id, name: 'Live board', styles: { width: '300px', height: '200px' } })).result;

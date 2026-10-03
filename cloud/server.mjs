@@ -5,9 +5,21 @@ import path from 'node:path';
 import { timingSafeEqual, randomBytes, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { walk } from '../src/core/document.mjs';
 import { applyPatch, diff } from '../src/core/patch.mjs';
 import { validId, validAsset, validMessage, validFile } from './protocol.mjs';
+
+const compress = promisify(gzip);
+const acceptsGzip = header => {
+  const encodings = new Map(String(header || '').split(',').map(part => {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    const q = params.find(p => p.trim().startsWith('q='));
+    return [name, q ? Number(q.trim().slice(2)) : 1];
+  }));
+  return (encodings.get('gzip') ?? encodings.get('*') ?? 0) > 0;
+};
 
 export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT || 7101), host = process.env.SHEET_CLOUD_HOST || '127.0.0.1', dataDir = process.env.SHEET_CLOUD_DATA || './data', key = process.env.SHEET_TEAM_KEY, logger = console.log } = {}) {
   if (typeof key !== 'string' || key.length < 32) throw Error('SHEET_TEAM_KEY must contain at least 32 characters');
@@ -97,7 +109,11 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
       const target = path.join(dirs.assets, a[1], a[2]);
       if (req.method === 'GET') {
         const bytes = await fs.readFile(target);
-        res.writeHead(200, { 'Content-Type': mime[path.extname(a[2]).slice(1)], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }); res.end(bytes);
+        const type = mime[path.extname(a[2]).slice(1)], compressible = type === 'image/svg+xml' || type === 'application/json';
+        const zipped = compressible && acceptsGzip(req.headers['accept-encoding']);
+        const body = zipped ? await compress(bytes, { level: 6 }) : bytes;
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+          ...(compressible ? { Vary: 'Accept-Encoding' } : {}), ...(zipped ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': body.length }); res.end(body);
       } else {
         let size = 0; const chunks = [];
         for await (const chunk of req) { size += chunk.length; if (size > 25 * 1024 * 1024) throw Object.assign(Error('Asset too large'), { status: 413 }); chunks.push(chunk); }
@@ -108,7 +124,9 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
       }
     } catch (e) { log(`error ${e.message}`); if (!res.headersSent) res.writeHead(e.status || (e.code === 'ENOENT' ? 404 : 400)); res.end(); }
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 96 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 96 * 1024 * 1024, perMessageDeflate: {
+    threshold: 4096, serverNoContextTakeover: true, clientNoContextTakeover: true, zlibDeflateOptions: { level: 6 }, concurrencyLimit: 2,
+  } });
   server.on('upgrade', (req, socket, head) => {
     if (req.url !== '/sync' || !authorized(req)) { log('error rejected upgrade'); socket.end(`HTTP/1.1 ${req.url === '/sync' ? '401 Unauthorized' : '404 Not Found'}\r\nConnection: close\r\n\r\n`); return; }
     wss.handleUpgrade(req, socket, head, client => wss.emit('connection', client));

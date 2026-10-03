@@ -34,8 +34,10 @@ function fitLabel(b, zoom) {
   const width = (parseFloat(b.width) || b.content.offsetWidth || 0) * zoom;
   b.label.style.transform = `scale(${1 / zoom})`;
   b.label.style.maxWidth = `${Math.max(0, width)}px`;
-  b.label.style.visibility = width < 16 ? 'hidden' : '';
+  b.label.style.visibility = b.unlabeled || width < 16 ? 'hidden' : '';
 }
+// Unitless numbers are pixels (imported files may store left: 3290).
+const px = v => typeof v === 'number' ? `${v}px` : v;
 
 // The canvas area (panels are docked beside it, so all of it is visible).
 export function visibleArea() {
@@ -130,8 +132,10 @@ export function render() {
       world.append(el);
     }
     b.el.dataset.board = a.id;
-    b.el.style.left = a.styles.left || '0px';
-    b.el.style.top = a.styles.top || '0px';
+    b.el.style.left = px(a.styles.left) || '0px';
+    b.el.style.top = px(a.styles.top) || '0px';
+    // Only artboards get a name on the canvas; loose shapes and text on the page, and hidden layers, don't.
+    b.unlabeled = a.type !== 'artboard' || a.styles.visibility === 'hidden' || a.styles.display === 'none';
     b.label.dataset.boardLabel = a.id;
     b.label.querySelector('.label-text').textContent = a.name;
     b.width = a.styles.width;

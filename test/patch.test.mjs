@@ -235,8 +235,10 @@ test('workspace skips no-op history, repairs selection on deletion, and accepts 
   assert.equal((await fs.readdir(paths.designs)).filter(n => n.includes(file.id)).length, 1);
   await ws.removeFile(original, { trash: true });
   await ws.removeFile(file.id, { trash: true });
-  assert.equal(ws.list().length, 0);
-  assert.equal(ws.activeFileId, null);
+  // Removing the last file leaves a fresh, empty starter open.
+  assert.equal(ws.list().length, 1);
+  assert.equal(ws.activeFileId, ws.list()[0].id);
+  assert.equal(ws.getFile().pages.every(p => !p.children.length), true);
   assert.equal((await fs.readdir(path.join(paths.system, 'trash'))).length, 2);
 });
 

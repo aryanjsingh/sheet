@@ -13,7 +13,7 @@ export function renderTeam() {
   const state = store.team || { status: 'off', peers: [], pending: 0 };
   const pill = $('#connection');
   pill.className = `team-status ${state.status}`;
-  pill.textContent = state.status === 'off' ? 'Local only' : state.status === 'connecting' ? 'Connecting…' : state.status === 'offline' ? 'Offline — saved on this Mac' : state.pending ? `Syncing ${state.pending} changes…` : `Synced · ${state.peers.length + 1} online`;
+  pill.textContent = state.status === 'off' ? 'Local only' : state.status === 'connecting' ? 'Connecting…' : state.status === 'offline' ? 'Offline — saved on this Mac' : state.downloading ? `Downloading ${state.downloading.done} of ${state.downloading.total} files…` : state.pending ? `Syncing ${state.pending} changes…` : `Synced · ${state.peers.length + 1} online`;
   pill.title = state.error || `${pill.textContent} · Team settings`;
 }
 export async function openTeam() {
