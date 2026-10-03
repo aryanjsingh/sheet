@@ -1,0 +1,7 @@
+# Keep LF everywhere: tests compare exports byte for byte and parse sources by line.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.woff2 binary
+*.icns binary
+*.ico binary
