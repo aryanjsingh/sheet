@@ -2,14 +2,17 @@
 import { locate, walk, pageOf } from '/core/document.mjs';
 
 const listeners = new Set();
+const presenceListeners = new Set();
 export const store = {
   token: null, origin: '', root: '',
   file: null, files: [], activeFileId: null, openTabs: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
+  team: { status: 'off', peers: [], pending: 0 },
   views: {}, // [fileId, pageId] → pan, zoom, fit mode and last canvas size
 };
 
 export const on = fn => (listeners.add(fn), () => listeners.delete(fn));
+export const onPresence = fn => (presenceListeners.add(fn), () => presenceListeners.delete(fn));
 export const emit = (reason = 'state') => listeners.forEach(fn => fn(reason));
 
 export async function bootstrap() {
@@ -37,11 +40,14 @@ function apply(snapshot) {
 function connect() {
   const source = new EventSource('/api/events');
   source.onmessage = e => { apply(JSON.parse(e.data)); store.connected = true; emit('remote'); };
+  // Cursor traffic must not redraw the panels at 30 Hz.
+  source.addEventListener('presence', e => { const data = JSON.parse(e.data); presenceListeners.forEach(fn => fn(data)); });
+  source.addEventListener('team', e => { store.team = JSON.parse(e.data); emit('team'); });
   source.onopen = () => { store.connected = true; emit('connection'); };
   source.onerror = () => { store.connected = false; emit('connection'); };
 }
 
-async function post(path, body) {
+export async function post(path, body) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${store.token}` }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw Error(data.error || res.statusText);

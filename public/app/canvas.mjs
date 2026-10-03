@@ -51,6 +51,13 @@ export function setZoom(zoom, anchor = { x: visibleArea().cx, y: visibleArea().c
   v.zoom = z;
   applyView();
 }
+export function centerOn(x, y) {
+  const v = view(), a = visibleArea();
+  v.fitIds = null;
+  v.x = a.cx - x * v.zoom;
+  v.y = a.cy - y * v.zoom;
+  applyView();
+}
 export function zoomToFit(ids) {
   const v = view();
   const rects = [];
