@@ -106,7 +106,9 @@ test('after Sheet exits, the verified version replaces the installed app in plac
   await exited;
   const finished = text => /installed|not installed|could not/.test(text);
   for (let i = 0; i < 300 && !finished(await fs.readFile(log, 'utf8').catch(() => '')); i++) await new Promise(resolve => setTimeout(resolve, 100));
-  for (let i = 0; i < 50 && (await leftovers(path.dirname(installed))).length; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  // The script logs the swap first, then removes its staging and work folders.
+  const cleaning = async () => (await leftovers(path.dirname(installed))).length || await fs.access(workDir).then(() => true, () => false);
+  for (let i = 0; i < 100 && await cleaning(); i++) await new Promise(resolve => setTimeout(resolve, 100));
   const details = `log:\n${await fs.readFile(log, 'utf8').catch(() => '(none)')}\nscript output:\n${await fs.readFile(output, 'utf8').catch(() => '(none)')}`;
   assert.match(await fs.readFile(log, 'utf8').catch(() => ''), /installed \S/, details);
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.2.0');
