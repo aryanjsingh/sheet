@@ -37,7 +37,7 @@ try {
   await p.locator(`[data-file-id="${b}"] .tab-close`).click();
   await p.waitForFunction(() => document.querySelectorAll('.file-tab').length === 1);
   assert.deepEqual(await state(), { active: a, tabs: [a] });
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dataDir, '.sheet/workspace.json'))), { activeFileId: a, openTabs: [a] });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dataDir, '.sheet/workspace.json'))), { activeFileId: a, openTabs: [a], pinnedFileIds: [] });
   await p.reload();
   await p.waitForSelector('.file-tab');
   assert.deepEqual(await state(), { active: a, tabs: [a] });
@@ -67,7 +67,7 @@ try {
   await p.keyboard.press('Control+w');
   await p.waitForSelector('#files-view:not([hidden])');
   assert.deepEqual((await state()).tabs, []);
-  await p.getByRole('button', { name: 'Renamed', exact: true }).click();
+  await p.locator('.files-row', { hasText: 'Renamed' }).locator('.files-open').click();
   await p.waitForSelector('.file-tab');
   assert.equal((await state()).active, a);
   await p.locator('.file-tab').click({ button: 'middle' });

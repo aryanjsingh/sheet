@@ -86,6 +86,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       case 'close_tab': return ws.closeTab(args.fileId);
       case 'reorder_tabs': return ws.reorderTabs(args.openTabs);
       case 'show_files': return ws.showFiles();
+      case 'set_pinned': return ws.setPinned(args.fileId, args.pinned);
       case 'open_file': return ws.open(args.fileId);
       case 'create_file': return ws.createFile(args.name, args.cloneFileId);
       case 'delete_file': return ws.deleteFile(args.fileId);
@@ -114,7 +115,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     // Keep a document for the idle renderer while the Files view covers it.
     const id = ws.activeFileId || ws.list()[0]?.id;
     const file = id ? ws.getFile(id) : (idleFile ||= newFile('Untitled'));
-    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
+    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, pinnedFileIds: ws.pinnedFileIds, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
   }
   let pending = null;
   function broadcast() {

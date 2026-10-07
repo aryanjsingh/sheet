@@ -122,13 +122,22 @@ const observer = new IntersectionObserver(entries => {
 }, { root: view, rootMargin: '240px 0px' });
 
 function makeCard(file) {
-  const element = h('<button type="button" class="files-row"><span class="files-meta"><span class="files-name"></span><span class="files-edited"></span></span><span class="files-preview" aria-hidden="true"></span></button>');
+  const element = h('<div class="files-row"><button type="button" class="files-open"><span class="files-meta"><span class="files-name"></span><span class="files-edited"></span></span><span class="files-preview" aria-hidden="true"></span></button><button type="button" class="files-pin icon-button" aria-label="Pin to Dashboard" aria-pressed="false" title="Pin to Dashboard"></button></div>');
   element.dataset.fileId = file.id;
-  const card = { id: file.id, element, file, name: $('.files-name', element), edited: $('.files-edited', element), preview: $('.files-preview', element), key: null, visible: false, status: 'idle', controller: null, url: null, degraded: false };
-  element.addEventListener('click', () => ui('open_file', { fileId: card.id }).catch(fail));
+  const card = { id: file.id, element, file, open: $('.files-open', element), pin: $('.files-pin', element), name: $('.files-name', element), edited: $('.files-edited', element), preview: $('.files-preview', element), key: null, visible: false, status: 'idle', controller: null, url: null, degraded: false };
+  card.pin.innerHTML = icons.pin;
+  card.open.addEventListener('click', () => ui('open_file', { fileId: card.id }).catch(fail));
+  card.pin.addEventListener('click', () => ui('set_pinned', { fileId: card.id, pinned: card.pin.getAttribute('aria-pressed') !== 'true' }).catch(fail));
   placeholder(card);
   return card;
 }
+
+function section(title) {
+  const heading = h('<h2 class="files-section"></h2>');
+  heading.textContent = title;
+  return heading;
+}
+const pinnedHeading = section('Pinned'), recentHeading = section('Recent');
 
 export function renderFiles() {
   const visible = !store.activeFileId && !pageHidden;
@@ -143,12 +152,28 @@ export function renderFiles() {
   }
   showing = true;
   $('.files-empty', list)?.remove();
-  for (const [index, file] of store.files.entries()) {
+  const byId = new Map(store.files.map(file => [file.id, file]));
+  const pinned = (store.pinnedFileIds || []).filter(id => byId.has(id));
+  const pinnedSet = new Set(pinned);
+  const recent = store.files.filter(file => !pinnedSet.has(file.id));
+  const order = pinned.length ? [pinnedHeading, ...pinned.map(id => byId.get(id)), ...(recent.length ? [recentHeading] : []), ...recent] : recent;
+  for (const heading of [pinnedHeading, recentHeading]) if (!order.includes(heading)) heading.remove();
+  for (const [index, item] of order.entries()) {
+    if (item === pinnedHeading || item === recentHeading) {
+      if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
+      continue;
+    }
+    const file = item;
     let card = cards.get(file.id);
     if (!card) { card = makeCard(file); cards.set(file.id, card); }
     card.file = file;
     if (card.name.textContent !== file.name) card.name.textContent = file.name;
-    card.element.title = file.name;
+    if (card.open.title !== file.name) { card.open.title = file.name; card.pin.setAttribute('aria-label', `Pin ${file.name}`); }
+    const isPinned = String(pinnedSet.has(file.id));
+    if (card.pin.getAttribute('aria-pressed') !== isPinned) {
+      card.pin.setAttribute('aria-pressed', isPinned);
+      card.pin.title = isPinned === 'true' ? 'Unpin from Dashboard' : 'Pin to Dashboard';
+    }
     updateTime(card);
     const known = store.file?.id === file.id ? store.file : null;
     const key = JSON.stringify([file.updatedAt, file.revision ?? known?.revision, file.activePageId ?? known?.activePageId]);

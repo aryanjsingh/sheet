@@ -30,7 +30,7 @@ test('tabs insert after the active file, focus without duplication, reorder and 
   await ws.closeTab(b);
   assert.equal(ws.activeFileId, null);
   assert.equal(ws.list().length, 3);
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'))), { activeFileId: null, openTabs: [] });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'))), { activeFileId: null, openTabs: [], pinnedFileIds: [] });
   const loaded = await createWorkspace(paths);
   assert.deepEqual(loaded.openTabs, []);
   assert.equal(loaded.activeFileId, null);
@@ -51,6 +51,32 @@ test('deleting a file removes its tab and load drops missing and duplicate ids',
   assert.deepEqual(loaded.openTabs, [b]);
   await loaded.open(b);
   assert.equal(loaded.activeFileId, b);
+});
+
+test('pins keep pin order, survive restarts, ignore repeats and drop deleted files', async t => {
+  const { ws, paths } = await workspace(t);
+  const a = ws.activeFileId, b = (await ws.createFile('Second')).id, c = (await ws.createFile('Third')).id;
+  const changes = [];
+  ws.events.on('files', () => changes.push('files'));
+  await ws.setPinned(c, true); await ws.setPinned(a, true);
+  await ws.setPinned(c, true);
+  assert.deepEqual(ws.pinnedFileIds, [c, a], 'newer pins go after older ones; pinning again changes nothing');
+  assert.equal(changes.length, 2);
+  await assert.rejects(ws.setPinned('missing', true));
+  await assert.rejects(ws.setPinned(b, 'yes'), /true or false/);
+  await ws.setPinned(b, false);
+  assert.deepEqual(ws.pinnedFileIds, [c, a]);
+  const saved = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json')));
+  assert.deepEqual(saved.pinnedFileIds, [c, a]);
+  assert.deepEqual(saved.openTabs, ws.openTabs, 'pinning leaves tabs alone');
+  await ws.deleteFile(c);
+  assert.deepEqual(ws.pinnedFileIds, [a]);
+  await fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ ...saved, pinnedFileIds: ['missing', b, a, b] }));
+  const loaded = await createWorkspace(paths);
+  assert.deepEqual(loaded.pinnedFileIds, [b, a], 'load drops missing and duplicate pins');
+  await loaded.setPinned(b, false);
+  assert.deepEqual(loaded.pinnedFileIds, [a]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'))).pinnedFileIds, [a]);
 });
 
 test('case-only file renames keep the saved design on case-insensitive filesystems', async t => {

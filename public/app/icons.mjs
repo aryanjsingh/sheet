@@ -52,6 +52,7 @@ export const icons = {
   fit: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />'),
   clip: svg('<rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 9.5h4v4" />'),
   trash: svg('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9" />'),
+  pin: svg('<path d="M8 11v3.5" /><path d="M3.5 11h9v-1.2a1.3 1.3 0 0 0-.7-1.2l-1.2-.6a1.3 1.3 0 0 1-.7-1.2V4h.6a1.3 1.3 0 0 0 0-2.5H5.5a1.3 1.3 0 0 0 0 2.5h.6v2.8a1.3 1.3 0 0 1-.7 1.2l-1.2.6a1.3 1.3 0 0 0-.7 1.2z" />'),
   duplicate: svg('<rect x="5" y="5" width="8.5" height="8.5" rx="1.2" /><path d="M11 5V3.5A1 1 0 0 0 10 2.5H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5" />'),
 };
 

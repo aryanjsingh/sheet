@@ -5,7 +5,7 @@ const listeners = new Set();
 const presenceListeners = new Set();
 export const store = {
   token: null, origin: '', root: '', team: { status: 'off', peers: [], pending: 0 },
-  file: null, files: [], activeFileId: null, openTabs: [], history: { undo: false, redo: false }, activity: [],
+  file: null, files: [], activeFileId: null, openTabs: [], pinnedFileIds: [], history: { undo: false, redo: false }, activity: [],
   selection: [], tool: 'select', connected: false,
   team: { status: 'off', peers: [], pending: 0 },
   views: {}, // [fileId, pageId] → pan, zoom, fit mode and last canvas size
@@ -31,6 +31,7 @@ function apply(snapshot) {
   store.files = snapshot.files;
   store.activeFileId = snapshot.activeFileId;
   store.openTabs = snapshot.openTabs;
+  store.pinnedFileIds = snapshot.pinnedFileIds || [];
   store.history = snapshot.history;
   store.activity = snapshot.activity;
   if (prevFile && prevFile !== store.file.id) { clearTimeout(selectTimer); store.selection = []; }
@@ -57,7 +58,7 @@ export async function post(path, body) {
 // Editor operations: mutations, undo, selection, files.
 export async function ui(op, args = {}) {
   const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
-  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
+  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
   return result;
 }
 

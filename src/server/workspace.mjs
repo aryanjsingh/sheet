@@ -24,7 +24,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   const history = new Map();
   const activity = [];
   const assets = createAssets(paths.assets, origin);
-  let activeFileId = null, openTabs = [];
+  let activeFileId = null, openTabs = [], pinnedFileIds = [];
   let queue = Promise.resolve();
 
   for (const name of await fs.readdir(filesDir)) {
@@ -41,6 +41,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   let index = {};
   try { index = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'), 'utf8')); } catch {}
   activeFileId = index.activeFileId;
+  if (Array.isArray(index.pinnedFileIds)) pinnedFileIds = [...new Set(index.pinnedFileIds)].filter(id => files.has(id));
   if (!files.size) { const f = newFile('Untitled'); files.set(f.id, f); await persist(f); }
   if (Array.isArray(index.openTabs)) {
     openTabs = [...new Set(index.openTabs)].filter(id => files.has(id));
@@ -97,7 +98,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     }
     fileNames.set(file.id, name);
   }
-  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId, openTabs }));
+  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId, openTabs, pinnedFileIds }));
 
   await saveIndex();
 
@@ -264,6 +265,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       } else await fs.rm(path.join(filesDir, name), { force: true });
       files.delete(file.id); history.delete(file.id); fileNames.delete(file.id);
       removeTab(file.id);
+      pinnedFileIds = pinnedFileIds.filter(id => id !== file.id);
       // There is always a file to show: deleting the last one leaves a fresh, empty starter.
       let starter = null;
       if (!files.size) { starter = newFile('Untitled'); files.set(starter.id, starter); await persist(starter); focusTab(starter.id); }
@@ -298,6 +300,17 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     });
   }
 
+  // Pins are this machine's Dashboard shortcuts, kept in the order they were pinned; teammates keep their own.
+  function setPinned(id, pinned) {
+    return serial(async () => {
+      getFile(id);
+      if (typeof pinned !== 'boolean') throw Error('Expected pinned to be true or false');
+      if (pinned === pinnedFileIds.includes(id)) return;
+      pinnedFileIds = pinned ? [...pinnedFileIds, id] : pinnedFileIds.filter(other => other !== id);
+      await saveIndex(); events.emit('files', {});
+    });
+  }
+
   function log(entry) {
     activity.unshift({ ...entry, time: new Date().toISOString() });
     activity.length = Math.min(activity.length, 60);
@@ -305,8 +318,9 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   }
 
   return {
-    events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, closeTab, reorderTabs, showFiles, log, getFile,
+    events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, closeTab, reorderTabs, showFiles, setPinned, log, getFile,
     get openTabs() { return [...openTabs]; },
+    get pinnedFileIds() { return [...pinnedFileIds]; },
     get activeFileId() { return activeFileId; },
     list: () => [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(f => ({ id: f.id, name: f.name, updatedAt: f.updatedAt, createdAt: f.createdAt || f.updatedAt, isOpen: f.id === activeFileId, pageCount: f.pages.length, activePageId: f.activePageId, revision: f.revision })),
     activity: () => activity,

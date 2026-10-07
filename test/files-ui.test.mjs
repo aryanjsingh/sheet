@@ -12,8 +12,8 @@ const png = (degraded = false) => new Response('preview', { headers: { 'Content-
 
 function gallery(files, responses = []) {
   const window = parseHTML(markup), { document, MutationObserver } = window;
-  const store = { files, activeFileId: null, file: null, token: 'local-token' };
-  const requests = [], revoked = [], timers = new Map(), mutations = [];
+  const store = { files, pinnedFileIds: [], activeFileId: null, file: null, token: 'local-token' };
+  const requests = [], revoked = [], timers = new Map(), mutations = [], calls = [];
   let observer, nextTimer = 1, nextURL = 1;
   const list = document.querySelector('#files-list');
   const mutationObserver = new MutationObserver(records => mutations.push(...records));
@@ -22,8 +22,8 @@ function gallery(files, responses = []) {
     document, store, AbortController,
     $: (selector, root = document) => root.querySelector(selector),
     h: html => { const template = document.createElement('template'); template.innerHTML = html; return template.content.firstElementChild; },
-    icons: { grid: '<svg></svg>', rows: '<svg></svg>', artboard: '<svg></svg>' },
-    localStorage: { getItem: () => null, setItem() {} }, ui: async () => {}, fail: error => { throw error; },
+    icons: { grid: '<svg></svg>', rows: '<svg></svg>', artboard: '<svg></svg>', pin: '<svg></svg>' },
+    localStorage: { getItem: () => null, setItem() {} }, ui: async (op, args) => { calls.push([op, JSON.parse(JSON.stringify(args))]); }, fail: error => { throw error; },
     IntersectionObserver: class {
       constructor(callback) { this.callback = callback; this.targets = new Set(); observer = this; }
       observe(element) { this.targets.add(element); }
@@ -44,7 +44,7 @@ function gallery(files, responses = []) {
   vm.runInNewContext(source + '\nglobalThis.renderGallery = renderFiles;', context);
   const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
   return {
-    document, store, list, requests, revoked, timers, mutations, tick,
+    document, store, list, requests, revoked, timers, mutations, calls, tick,
     render: () => context.renderGallery(),
     card: id => list.querySelector(`[data-file-id="${id}"]`),
     resetMutations: async () => { await tick(); mutations.length = 0; },
@@ -79,6 +79,35 @@ test('hidden Files snapshots only remove deleted cards and defer all other DOM c
   assert.equal(g.card('a').querySelector('.files-name').textContent, 'Renamed while hidden');
   assert.ok(g.card('c'));
   assert.equal(g.timers.size, 1);
+});
+
+test('pinned files lead the Dashboard in pin order and toggle without rebuilding cards', async () => {
+  const g = gallery([file('a'), file('b'), file('c')]);
+  const layout = () => [...g.list.children].map(el => el.dataset.fileId || el.textContent);
+  g.render();
+  assert.deepEqual(layout(), ['a', 'b', 'c'], 'no section headings until something is pinned');
+  const original = g.card('c');
+  const pin = id => g.card(id).querySelector('.files-pin');
+  assert.equal(pin('c').getAttribute('aria-label'), 'Pin Design c');
+  pin('c').click();
+  assert.deepEqual(g.calls.at(-1), ['set_pinned', { fileId: 'c', pinned: true }]);
+  g.store.pinnedFileIds = ['c', 'a']; g.render();
+  assert.deepEqual(layout(), ['Pinned', 'c', 'a', 'Recent', 'b']);
+  assert.equal(g.card('c'), original, 'pinning moves the existing card');
+  assert.equal(pin('c').getAttribute('aria-pressed'), 'true');
+  assert.equal(pin('c').title, 'Unpin from Dashboard');
+  assert.equal(pin('b').getAttribute('aria-pressed'), 'false');
+  pin('a').click();
+  assert.deepEqual(g.calls.at(-1), ['set_pinned', { fileId: 'a', pinned: false }]);
+  g.card('a').querySelector('.files-open').click();
+  assert.deepEqual(g.calls.at(-1), ['open_file', { fileId: 'a' }], 'opening and pinning are separate controls');
+  g.store.pinnedFileIds = ['c', 'a', 'b']; g.render();
+  assert.deepEqual(layout(), ['Pinned', 'c', 'a', 'b'], 'Recent disappears when every file is pinned');
+  g.store.files = [file('a'), file('b')]; g.store.pinnedFileIds = ['c', 'a', 'b']; g.render();
+  assert.deepEqual(layout(), ['Pinned', 'a', 'b'], 'pins for deleted files are ignored');
+  g.store.pinnedFileIds = []; g.render();
+  assert.deepEqual(layout(), ['a', 'b']);
+  assert.equal(pin('a').getAttribute('aria-pressed'), 'false');
 });
 
 test('visible revisions reload previews without replacing cards or overriding their accessible text', async () => {
