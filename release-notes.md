@@ -1,4 +1,4 @@
-# Sheet 1.1.3
+# Sheet 1.1.4
 
 The home screen is now **Dashboard**, with canvas previews, edited times, and grid/list views. The desktop update control checks GitHub releases and downloads the matching app archive. Broken or offline assets still produce usable previews, failed font requests retry after a short cooldown, and previews share the export renderer.
 
