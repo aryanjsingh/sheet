@@ -73,7 +73,7 @@ test('archives for another version are rejected without touching the installed a
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.1.5');
 });
 
-test('after Sheet exits, the verified version replaces the installed app in place', { skip: !native, timeout: 60_000 }, async t => {
+test('after Sheet exits, the verified version replaces the installed app in place', { skip: !native, timeout: 90_000 }, async t => {
   const { root, installed, archive, workDir, executable, resources } = await setup(t);
   const plan = await prepareUpdate({ archive, version: '1.2.0', workDir, executable });
   assert.equal(plan.target, installed);
@@ -90,8 +90,8 @@ test('after Sheet exits, the verified version replaces the installed app in plac
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.1.5', 'nothing changes while Sheet runs');
   await exited;
   const finished = text => /installed|not installed|could not/.test(text);
-  for (let i = 0; i < 450 && !finished(await fs.readFile(log, 'utf8').catch(() => '')); i++) await new Promise(resolve => setTimeout(resolve, 100));
-  for (let i = 0; i < 100 && (await leftovers(path.dirname(installed))).length; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  for (let i = 0; i < 300 && !finished(await fs.readFile(log, 'utf8').catch(() => '')); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  for (let i = 0; i < 50 && (await leftovers(path.dirname(installed))).length; i++) await new Promise(resolve => setTimeout(resolve, 100));
   const details = `log:\n${await fs.readFile(log, 'utf8').catch(() => '(none)')}\nscript output:\n${await fs.readFile(output, 'utf8').catch(() => '(none)')}`;
   assert.match(await fs.readFile(log, 'utf8').catch(() => ''), /installed \S/, details);
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.2.0');

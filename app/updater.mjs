@@ -45,6 +45,7 @@ while (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
   }
   Start-Sleep -Milliseconds 200
 }
+Note 'Sheet has quit; replacing the app'
 # Helper processes and antivirus scans can hold files briefly after Sheet exits.
 $moved = $false; $problem = $null
 for ($i = 0; $i -lt 75 -and -not $moved; $i++) {
