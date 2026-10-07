@@ -10,7 +10,7 @@ const native = ['darwin', 'win32'].includes(process.platform);
 
 test('updates install over the running app bundle or folder, never a translocated copy', () => {
   assert.equal(installLocation('darwin', '/Applications/Sheet.app/Contents/MacOS/Sheet'), '/Applications/Sheet.app');
-  assert.equal(installLocation('win32', 'C:\\Users\\me\\Sheet-win32-x64\\Sheet.exe'), path.dirname('C:\\Users\\me\\Sheet-win32-x64\\Sheet.exe'));
+  assert.equal(installLocation('win32', 'C:\\Users\\me\\Sheet-win32-x64\\Sheet.exe'), 'C:\\Users\\me\\Sheet-win32-x64');
   assert.throws(() => installLocation('darwin', '/private/var/folders/x/AppTranslocation/ABC/d/Sheet.app/Contents/MacOS/Sheet'), /Applications folder/);
   assert.throws(() => installLocation('darwin', '/Users/me/project/node_modules/electron/dist/Electron'), /Sheet\.app/);
   assert.throws(() => installLocation('linux', '/opt/sheet/sheet'), /macOS and Windows/);
@@ -80,14 +80,20 @@ test('after Sheet exits, the verified version replaces the installed app in plac
   assert.equal(path.dirname(plan.staging), path.dirname(installed), 'the swap is a rename on the same volume');
   const running = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' });
   const exited = new Promise(resolve => running.once('exit', resolve));
-  const log = path.join(root, 'update.log');
-  launchUpdate(plan, { pid: running.pid, log, relaunch: false });
+  const log = path.join(root, 'update.log'), output = path.join(root, 'script-output.txt');
+  // Keep the script's own output so a failure on CI shows why the swap did not happen.
+  const outputFile = await fs.open(output, 'w');
+  t.after(() => outputFile.close().catch(() => {}));
+  const spawnImpl = (command, args, options) => spawn(command, args, { ...options, stdio: ['ignore', outputFile.fd, outputFile.fd] });
+  launchUpdate(plan, { pid: running.pid, log, relaunch: false, spawnImpl });
   await new Promise(resolve => setTimeout(resolve, 500));
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.1.5', 'nothing changes while Sheet runs');
   await exited;
-  for (let i = 0; i < 200 && !(await fs.readFile(log, 'utf8').catch(() => '')).includes('installed'); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  const finished = text => /installed|not installed|could not/.test(text);
+  for (let i = 0; i < 450 && !finished(await fs.readFile(log, 'utf8').catch(() => '')); i++) await new Promise(resolve => setTimeout(resolve, 100));
   for (let i = 0; i < 100 && (await leftovers(path.dirname(installed))).length; i++) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.match(await fs.readFile(log, 'utf8'), /installed/);
+  const details = `log:\n${await fs.readFile(log, 'utf8').catch(() => '(none)')}\nscript output:\n${await fs.readFile(output, 'utf8').catch(() => '(none)')}`;
+  assert.match(await fs.readFile(log, 'utf8').catch(() => ''), /installed \S/, details);
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.2.0');
   await fs.access(path.join(resources, 'only-in-1.2.0.txt'));
   await assert.rejects(fs.access(path.join(resources, 'only-in-1.1.5.txt')), 'no files from the old version remain');

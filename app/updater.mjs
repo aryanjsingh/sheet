@@ -34,6 +34,7 @@ exit 0
 
 const WINDOWS_SCRIPT = `param([int]$ProcessId, [string]$Target, [string]$Replacement, [string]$Backup, [string]$Staging, [string]$Work, [string]$Log, [string]$Launch)
 function Note($message) { Add-Content -LiteralPath $Log -Value "$((Get-Date).ToUniversalTime().ToString('o')) $message" -ErrorAction SilentlyContinue }
+Note "waiting for Sheet ($ProcessId) to quit"
 $deadline = (Get-Date).AddSeconds(120)
 while (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
   if ((Get-Date) -gt $deadline) {
@@ -45,15 +46,15 @@ while (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
   Start-Sleep -Milliseconds 200
 }
 # Helper processes and antivirus scans can hold files briefly after Sheet exits.
-$moved = $false
+$moved = $false; $problem = $null
 for ($i = 0; $i -lt 75 -and -not $moved; $i++) {
-  try { Move-Item -LiteralPath $Target -Destination $Backup -ErrorAction Stop; $moved = $true }
-  catch { Start-Sleep -Milliseconds 200 }
+  try { [System.IO.Directory]::Move($Target, $Backup); $moved = $true }
+  catch { $problem = $_; Start-Sleep -Milliseconds 200 }
 }
 if ($moved) {
-  try { Move-Item -LiteralPath $Replacement -Destination $Target -ErrorAction Stop; Note "installed $Target" }
-  catch { Note "could not move the new version into place; restoring: $_"; Move-Item -LiteralPath $Backup -Destination $Target -ErrorAction SilentlyContinue }
-} else { Note 'Sheet files stayed in use; the update was not installed' }
+  try { [System.IO.Directory]::Move($Replacement, $Target); Note "installed $Target" }
+  catch { Note "could not move the new version into place; restoring: $_"; try { [System.IO.Directory]::Move($Backup, $Target) } catch { Note "could not restore the previous version: $_" } }
+} else { Note "Sheet files stayed in use; the update was not installed: $problem" }
 if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
 if ($Launch -eq 'launch') { Start-Process -FilePath (Join-Path $Target 'Sheet.exe') }
@@ -64,12 +65,12 @@ const exists = file => fs.access(file).then(() => true, () => false);
 // The folder that holds this copy of Sheet: Sheet.app on macOS, the extracted folder on Windows.
 export function installLocation(platform, executable) {
   if (platform === 'darwin') {
-    const bundle = path.resolve(executable, '../../..');
-    if (path.extname(bundle) !== '.app') throw Error('Sheet must run from Sheet.app to install updates.');
+    const bundle = path.posix.resolve(executable, '../../..');
+    if (path.posix.extname(bundle) !== '.app') throw Error('Sheet must run from Sheet.app to install updates.');
     if (bundle.includes('/AppTranslocation/')) throw Error('Move Sheet.app to your Applications folder, open it from there, then install the update again.');
     return bundle;
   }
-  if (platform === 'win32') return path.dirname(executable);
+  if (platform === 'win32') return path.win32.dirname(executable);
   throw Error('Updates install on macOS and Windows.');
 }
 
