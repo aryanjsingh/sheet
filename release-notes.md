@@ -1,6 +1,8 @@
-# Sheet 1.1.4
+# Sheet 1.1.5
 
-The home screen is now **Dashboard**, with canvas previews, edited times, and grid/list views. The desktop update control checks GitHub releases and downloads the matching app archive. Broken or offline assets still produce usable previews, failed font requests retry after a short cooldown, and previews share the export renderer.
+**Install update** now updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Nothing is left in Downloads and no second copy of the app is created. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 manually once (replace your existing Sheet.app or Sheet folder); later updates install themselves.
+
+The home screen is **Dashboard**, with canvas previews, edited times, and grid/list views. Broken or offline assets still produce usable previews, failed font requests retry after a short cooldown, and previews share the export renderer.
 
 Standalone macOS and Windows apps include the rendering browser and video encoder; Node and a project checkout are not required.
 

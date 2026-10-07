@@ -1,23 +1,25 @@
 // The desktop strip reflects the published release feed, including failed checks.
+// Installing replaces the running app in place and restarts it (see app/updater.mjs).
 import { store, on } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, toast, fail } from './ui-kit.mjs';
 
 const button = $('#strip-update');
-let status = null, busy = false, initialized = false;
+let status = null, busy = false, restarting = false, initialized = false;
 const native = () => document.documentElement.classList.contains('in-app');
+const isAvailable = () => status?.status === 'available' && status.available;
 
 function render() {
-  const available = status?.status === 'available' && status.available;
+  const available = isAvailable();
   button.querySelector('.update-icon').innerHTML = available ? icons.download : icons.rotate;
-  const label = available ? 'Download update' : 'Check for updates';
+  const label = restarting ? 'Restarting…' : available ? (busy ? 'Installing update…' : 'Install update') : 'Check for updates';
   button.querySelector('.update-label').textContent = label;
   button.setAttribute('aria-label', label);
-  button.setAttribute('aria-busy', String(busy));
-  button.disabled = busy || !store.token;
+  button.setAttribute('aria-busy', String(busy || restarting));
+  button.disabled = busy || restarting || !store.token;
   button.classList.toggle('available', !!available);
   button.title = status?.error?.message || (available
-    ? `Download Sheet ${status.latestVersion}`
+    ? `Install Sheet ${status.latestVersion} and restart`
     : status?.status === 'current' ? `Sheet ${status.currentVersion} is up to date — check again` : label);
 }
 
@@ -35,32 +37,26 @@ async function check(manual = false) {
   try {
     status = await (await request(manual ? '/api/updates/check' : '/api/updates', manual ? 'POST' : 'GET')).json();
     if (status.error) { if (manual) throw Error(status.error.message); }
-    else if (manual) toast(status.available ? `Sheet ${status.latestVersion} is ready to download` : `Sheet ${status.currentVersion} is up to date`);
+    else if (manual) toast(status.available ? `Sheet ${status.latestVersion} is ready to install` : `Sheet ${status.currentVersion} is up to date`);
   } catch (error) {
     status = { status: 'error', error: { message: error.message } };
     if (manual) fail(error);
   } finally { busy = false; render(); }
 }
 
-async function download() {
+async function install() {
   busy = true; render();
   try {
-    const response = await request('/api/updates/download', 'POST');
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || status.asset.name;
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    toast('Update download started');
+    const result = await (await request('/api/updates/install', 'POST')).json();
+    restarting = true;
+    toast(`Sheet ${result.version} is installed. Restarting…`);
   } catch (error) { fail(error); }
   finally { busy = false; render(); }
 }
 
 button.addEventListener('click', () => {
-  if (busy || !native()) return;
-  if (status?.status === 'available' && status.available) download();
+  if (busy || restarting || !native()) return;
+  if (isAvailable()) install();
   else check(true);
 });
 function initialize() {

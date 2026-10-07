@@ -24,14 +24,14 @@ test('native strip reserves window controls before styles load; browser mode sta
   }
 });
 
-async function desktop(platform) {
-  let ready, menu, window;
-  const scripts = [], listeners = new Map(), createdFolders = [], existingFiles = new Set();
+async function desktop(platform, { packaged = false, version = '1.1.5', files = {} } = {}) {
+  let ready, menu, window, started = null;
+  const scripts = [], listeners = new Map(), createdFolders = [], existingFiles = new Set(), written = new Map(Object.entries(files)), removed = [], dialogs = [], quits = [], timers = [], updates = [];
   class BrowserWindow {
     constructor(options) {
       window = this; this.options = options;
       this.webContents = {
-        setWindowOpenHandler() {}, on: (event, callback) => listeners.set(event, callback),
+        setWindowOpenHandler() {}, on: (event, callback) => listeners.set(event, callback), once: (event, callback) => listeners.set(`once:${event}`, callback),
         executeJavaScript: async script => { scripts.push(script); },
       };
     }
@@ -41,16 +41,28 @@ async function desktop(platform) {
     isFullScreen() { return !!this.fullscreen; }
   }
   vm.runInNewContext(source, {
-    process: { platform }, path, fs: { mkdirSync: folder => createdFolders.push(folder), existsSync: file => existingFiles.has(file) }, BrowserWindow, nativeTheme: {}, clipboard: {}, shell: {}, dialog: {},
-    app: { setName() {}, getPath: () => 'Downloads', requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: callback => { ready = callback; } }) },
+    process: { platform, pid: 4242 }, path, BrowserWindow, nativeTheme: {}, clipboard: {}, shell: {},
+    fs: {
+      mkdirSync: folder => createdFolders.push(folder), existsSync: file => existingFiles.has(file),
+      writeFileSync: (file, data) => written.set(file, data), rmSync: file => { removed.push(file); written.delete(file); },
+      readFileSync: file => { if (!written.has(file)) throw Object.assign(Error('missing'), { code: 'ENOENT' }); return written.get(file); },
+    },
+    dialog: { showMessageBox: async options => { dialogs.push(options); } },
+    app: { setName() {}, isPackaged: packaged, getVersion: () => version, getPath: name => name === 'exe' ? '/Applications/Sheet.app/Contents/MacOS/Sheet' : name,
+      quit: () => quits.push(true), requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: callback => { ready = callback; } }) },
+    setTimeout: (callback, delay) => timers.push({ callback, delay }),
+    startSheet: async options => { started = options; return { paths: { root: 'data', exports: 'exports', system: 'system' }, stop: async () => {} }; },
+    prepareUpdate: async options => { updates.push(['prepare', options]); return { plan: true }; },
+    launchUpdate: (plan, options) => updates.push(['launch', plan, options]),
     Menu: { buildFromTemplate: t => t, setApplicationMenu: t => { menu = t; } },
     session: { defaultSession: { on: (event, callback) => listeners.set(event, callback) } },
-    sheetPaths: () => ({ root: 'data', exports: 'exports' }),
-    safeFileName, AbortSignal, fetch: async () => ({ ok: true, json: async () => ({ app: 'sheet', data: 'data' }) }),
+    sheetPaths: () => ({ root: 'data', exports: 'exports', system: 'system' }),
+    // A packaged app starts its own server; a development app reuses an existing one.
+    safeFileName, AbortSignal, fetch: async () => packaged ? { ok: false } : { ok: true, json: async () => ({ app: 'sheet', data: 'data' }) },
   });
   await ready();
   await listeners.get('did-finish-load')();
-  return { menu, window, scripts, listeners, createdFolders, existingFiles };
+  return { menu, window, scripts, listeners, createdFolders, existingFiles, written, removed, dialogs, quits, timers, updates, started: () => started };
 }
 
 test('Windows uses native right-side controls and exposes team and tab actions in File', async () => {
@@ -73,7 +85,7 @@ test('Windows uses native right-side controls and exposes team and tab actions i
   assert.match(css, /\.in-app\.win #strip \{ padding-left: 8px; padding-right: 140px; \}/);
 });
 
-test('desktop saves release archives in Downloads without replacing files, and design exports in Exports', async () => {
+test('desktop downloads are design exports saved in Exports without replacing files', async () => {
   const { listeners, scripts, createdFolders, existingFiles } = await desktop('darwin');
   const download = (name, state = 'completed') => {
     let target, done;
@@ -81,16 +93,44 @@ test('desktop saves release archives in Downloads without replacing files, and d
     done({}, state);
     return target;
   };
-  existingFiles.add(path.join('Downloads', 'Sheet-1.2.0-mac-arm64.zip'));
-  assert.equal(download('Sheet-1.2.0-mac-arm64.zip'), path.join('Downloads', 'Sheet-1.2.0-mac-arm64 2.zip'));
-  assert.match(scripts.at(-1), /Saved to Downloads/);
-  assert.equal(download('Sheet-1.2.0+build.7-mac-arm64.zip'), path.join('Downloads', 'Sheet-1.2.0+build.7-mac-arm64.zip'));
-  assert.equal(download('Design.png'), path.join('exports', 'Design.png'));
-  assert.match(scripts.at(-1), /Saved to Sheet\/Exports/);
-  download('Sheet-1.2.0-mac-arm64.zip', 'interrupted');
+  existingFiles.add(path.join('exports', 'Design.png'));
+  assert.equal(download('Design.png'), path.join('exports', 'Design 2.png'));
+  assert.match(scripts.at(-1), /Saved to Sheet\/Exports\/Design 2\.png/);
+  download('Other.pdf', 'interrupted');
   assert.match(scripts.at(-1), /Download could not be saved/);
   assert.match(scripts.at(-1), /error: true/);
-  assert.deepEqual(createdFolders, ['Downloads', 'Downloads', 'exports', 'Downloads']);
+  assert.deepEqual(createdFolders, ['exports', 'exports']);
+});
+
+test('only the packaged app installs updates in place, then quits for the swap', async () => {
+  const dev = await desktop('darwin');
+  assert.equal(dev.started(), null, 'a development app reuses the running server');
+  const e = await desktop('darwin', { packaged: true });
+  const { installUpdate } = e.started();
+  assert.equal(typeof installUpdate, 'function');
+  await installUpdate({ archive: '/tmp/work/Sheet-1.2.0-mac-arm64.zip', version: '1.2.0', workDir: '/tmp/work' });
+  assert.deepEqual({ ...e.updates[0][1] }, { archive: '/tmp/work/Sheet-1.2.0-mac-arm64.zip', version: '1.2.0', workDir: '/tmp/work', executable: '/Applications/Sheet.app/Contents/MacOS/Sheet' });
+  assert.equal(e.updates[1][0], 'launch');
+  assert.deepEqual({ ...e.updates[1][2] }, { pid: 4242, log: path.join('system', 'update.log') });
+  assert.deepEqual(JSON.parse(e.written.get(path.join('system', 'update.json'))), { version: '1.2.0', from: '1.1.5' });
+  assert.equal(e.quits.length, 0, 'the editor receives its answer before Sheet quits');
+  e.timers.at(-1).callback();
+  assert.equal(e.quits.length, 1);
+});
+
+test('after an update restart the app confirms the new version or explains the failure', async () => {
+  const marker = path.join('system', 'update.json');
+  const ok = await desktop('darwin', { packaged: true, version: '1.2.0', files: { [marker]: JSON.stringify({ version: '1.2.0', from: '1.1.5' }) } });
+  await ok.listeners.get('once:did-finish-load')();
+  assert.match(ok.scripts.at(-1), /Sheet updated to 1\.2\.0/);
+  assert.deepEqual(ok.removed, [marker]);
+  assert.equal(ok.dialogs.length, 0);
+  const failed = await desktop('darwin', { packaged: true, version: '1.1.5', files: { [marker]: JSON.stringify({ version: '1.2.0', from: '1.1.5' }) } });
+  assert.equal(failed.dialogs.length, 1);
+  assert.match(failed.dialogs[0].message, /1\.2\.0 could not be installed/);
+  assert.match(failed.dialogs[0].detail, /update\.log/);
+  const none = await desktop('darwin', { packaged: true });
+  assert.equal(none.dialogs.length + none.removed.length, 0);
 });
 
 test('Mac keeps traffic lights, the application menu and the window menu', async () => {

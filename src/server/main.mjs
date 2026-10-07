@@ -1,6 +1,8 @@
 // Sheet server: the editor, its live-update stream, and the MCP endpoint agents connect to.
 import http from 'node:http';
 import fs from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +27,9 @@ const { version, repository } = JSON.parse(await fs.readFile(path.join(PROJECT_R
 
 // Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
 // Returns { origin, paths, stop }. Used by `npm start` (below) and by the desktop app.
-export async function startSheet({ port = Number(process.env.PORT || 4317), dataDir } = {}) {
+// The packaged desktop app passes `installUpdate({ archive, version, workDir })`, which
+// replaces the app and restarts it; other copies can check for updates but not install them.
+export async function startSheet({ port = Number(process.env.PORT || 4317), dataDir, installUpdate = null } = {}) {
   const root = PROJECT_ROOT;
   const origin = `http://127.0.0.1:${port}`;
   const paths = sheetPaths(dataDir);
@@ -42,6 +46,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   const sync = await createSync({ ws, paths, config, origin });
   const previews = createFilePreviews({ ws, fonts, browser, origin, cacheDir: path.join(paths.system, 'cache', 'file-previews') });
   const updates = createUpdates({ version, repository: process.env.SHEET_UPDATE_REPOSITORY || repository });
+  let installing = false;
   const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
   const validator = new AjvJsonSchemaValidator();
   const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
@@ -183,19 +188,28 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
         if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
           const method = url.pathname.endsWith('/check') ? 'POST' : 'GET';
           if (req.method !== method) { res.writeHead(405, { Allow: method }); res.end(); return; }
-          sendJSON(res, 200, await updates.check({ force: method === 'POST' })); return;
+          sendJSON(res, 200, { ...await updates.check({ force: method === 'POST' }), installable: !!installUpdate }); return;
         }
-        if (url.pathname === '/api/updates/download') {
+        if (url.pathname === '/api/updates/install') {
           if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
+          if (!installUpdate) { sendJSON(res, 409, { error: 'This copy of Sheet runs from a project checkout. Update it with git pull, or install the desktop app.' }); return; }
+          if (installing) { sendJSON(res, 409, { error: 'An update is already being installed.' }); return; }
+          installing = true;
           const controller = new AbortController();
           const cancel = () => { if (!res.writableFinished) controller.abort(); };
           res.once('close', cancel);
+          const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sheet-update-'));
           try {
             const download = await updates.download({ signal: controller.signal });
-            res.writeHead(200, { 'Content-Type': download.contentType, 'Content-Length': download.size,
-              'Content-Disposition': `attachment; filename="${download.filename}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-            await pipeline(Readable.fromWeb(download.stream), res);
-          } finally { res.removeListener('close', cancel); }
+            const archive = path.join(workDir, download.filename);
+            // The download stream fails before its last chunk unless size and checksum match.
+            await pipeline(Readable.fromWeb(download.stream), createWriteStream(archive, { mode: 0o600 }));
+            await installUpdate({ archive, version: download.version, workDir });
+            sendJSON(res, 200, { status: 'restarting', version: download.version });
+          } catch (e) {
+            await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+            throw e;
+          } finally { installing = false; res.removeListener('close', cancel); }
           return;
         }
         if (url.pathname === '/api/team' && req.method === 'GET') { sendJSON(res, 200, sync.team()); return; }

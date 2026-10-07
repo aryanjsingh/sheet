@@ -38,7 +38,7 @@ function editor(responses, { native = true } = {}) {
   const idle = async () => {
     for (let i = 0; i < 20; i++) {
       await new Promise(resolve => setImmediate(resolve));
-      if (button.getAttribute('aria-busy') === 'false') return;
+      if (button.getAttribute('aria-busy') === 'false' || button.textContent.includes('Restarting')) return;
     }
     assert.fail('Update control did not finish its request');
   };
@@ -110,50 +110,38 @@ test('failed manual checks display the error, do not claim current, and remain r
   assert.deepEqual(e.failures, ['GitHub denied access to updates.']);
   assert.equal(e.messages.length, 0, 'the failed check never says the app is current');
   await e.click();
-  assert.equal(e.label(), 'Download update');
-  assert.equal(e.button.getAttribute('aria-label'), 'Download update');
+  assert.equal(e.label(), 'Install update');
+  assert.equal(e.button.getAttribute('aria-label'), 'Install update');
   assert.equal(e.button.classList.contains('available'), true);
   assert.equal(e.button.querySelector('.update-icon svg').dataset.icon, 'download');
-  assert.equal(e.button.title, 'Download Sheet 1.2.0');
-  assert.equal(e.messages.at(-1), 'Sheet 1.2.0 is ready to download');
+  assert.equal(e.button.title, 'Install Sheet 1.2.0 and restart');
+  assert.equal(e.messages.at(-1), 'Sheet 1.2.0 is ready to install');
 });
 
-test('available updates save the completed archive with the endpoint filename and release the blob URL', async () => {
-  const filename = 'Sheet-1.2.0-mac-x64.zip';
-  const e = editor([json(available), new Response('test', { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` } })]);
+test('installing an available update replaces the app and leaves the control restarting', async () => {
+  const e = editor([json(available), json({ status: 'restarting', version: '1.2.0' })]);
   await e.ready();
-  assert.equal(e.label(), 'Download update');
+  assert.equal(e.label(), 'Install update');
   await e.click();
-  assert.equal(e.requests.at(-1).url, '/api/updates/download');
-  assert.equal(e.requests.at(-1).method, 'POST');
-  assert.equal(e.requests.at(-1).authorization, 'Bearer local-token');
-  assert.deepEqual(e.saves, [{ href: 'blob:test-0', filename }]);
-  assert.equal(e.objectURLs.length, 1);
-  assert.equal(await e.objectURLs[0].blob.text(), 'test');
-  assert.equal(e.objectURLs[0].blob.type, 'application/zip');
-  assert.equal(e.messages.at(-1), 'Update download started');
-  assert.equal(e.button.disabled, false);
-  assert.equal(e.timers[0].delay, 60_000);
-  e.timers[0].callback();
-  assert.deepEqual(e.revoked, ['blob:test-0']);
+  assert.deepEqual(e.requests.at(-1), { url: '/api/updates/install', method: 'POST', authorization: 'Bearer local-token' });
+  assert.equal(e.messages.at(-1), 'Sheet 1.2.0 is installed. Restarting…');
+  assert.equal(e.label(), 'Restarting…');
+  assert.equal(e.button.disabled, true);
+  e.button.click();
+  assert.equal(e.requests.length, 2, 'a restarting app ignores further clicks');
+  assert.equal(e.saves.length, 0, 'nothing is saved to Downloads');
 });
 
-test('an interrupted archive response never creates a save and can be retried', async () => {
-  const broken = new Response(new ReadableStream({ start(controller) {
-    controller.enqueue(new TextEncoder().encode('partial archive'));
-    controller.error(new TypeError('The update download was interrupted.'));
-  } }), { headers: { 'Content-Type': 'application/zip' } });
-  const e = editor([json(available), broken, new Response('test', { headers: { 'Content-Type': 'application/zip' } })]);
+test('a failed install reports the server error and can be retried', async () => {
+  const refused = new Response(JSON.stringify({ error: 'The update archive could not be unpacked. Try again.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  const e = editor([json(available), refused, json({ status: 'restarting', version: '1.2.0' })]);
   await e.ready();
   await e.click();
-  assert.equal(e.saves.length, 0);
-  assert.equal(e.objectURLs.length, 0);
-  assert.equal(e.messages.length, 0);
-  assert.deepEqual(e.failures, ['The update download was interrupted.']);
+  assert.deepEqual(e.failures, ['The update archive could not be unpacked. Try again.']);
   assert.equal(e.button.disabled, false);
-  assert.equal(e.label(), 'Download update');
+  assert.equal(e.label(), 'Install update');
   await e.click();
-  assert.deepEqual(e.saves, [{ href: 'blob:test-0', filename: available.asset.name }]);
+  assert.equal(e.label(), 'Restarting…');
 });
 
 test('busy update checks reject duplicate clicks', async () => {

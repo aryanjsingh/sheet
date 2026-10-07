@@ -228,7 +228,7 @@ export function createUpdates({ version, repository = process.env.SHEET_UPDATE_R
         if (lastChunk) controller.enqueue(lastChunk);
       },
     }));
-    return { stream, filename: asset.name, size: asset.size, contentType: 'application/zip' };
+    return { stream, filename: asset.name, size: asset.size, version: status.latestVersion, contentType: 'application/zip' };
   }
 
   return { check, download };

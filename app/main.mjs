@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { startSheet } from '../src/server/main.mjs';
 import { sheetPaths, safeFileName } from '../src/server/paths.mjs';
+import { prepareUpdate, launchUpdate } from './updater.mjs';
 
 const PORT = 4317;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -28,7 +29,7 @@ async function start() {
   const existing = await runningSheet();
   if (existing) { paths = sheetPaths(existing.data); return; }
   try {
-    sheet = await startSheet({ port: PORT });
+    sheet = await startSheet({ port: PORT, installUpdate: app.isPackaged ? installUpdate : null });
     paths = sheet.paths;
   } catch (e) {
     dialog.showErrorBox('Sheet could not start', e.code === 'EADDRINUSE'
@@ -66,21 +67,44 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
-// Design exports go to Exports; release archives go to the user's Downloads.
+function toast(message, error = false) {
+  win?.webContents.executeJavaScript(`window.sheetToast?.(${JSON.stringify(message)}, { error: ${error} })`).catch(() => {});
+}
+
+// Exports from the editor are saved straight into the data folder's Exports/.
 function saveDownloadsToExports() {
   session.defaultSession.on('will-download', (_e, item) => {
+    fs.mkdirSync(paths.exports, { recursive: true });
     const name = safeFileName(item.getFilename()), ext = path.extname(name), base = path.basename(name, ext);
-    const update = /^Sheet-\d+\.\d+\.\d+(?:\+[0-9A-Za-z.-]+)?-(?:mac-(?:arm64|x64)|win-x64)\.zip$/.test(name);
-    const folder = update ? app.getPath('downloads') : paths.exports;
-    fs.mkdirSync(folder, { recursive: true });
-    let target = path.join(folder, name), n = 1;
-    while (fs.existsSync(target)) target = path.join(folder, `${base} ${++n}${ext}`);
+    let target = path.join(paths.exports, name), n = 1;
+    while (fs.existsSync(target)) target = path.join(paths.exports, `${base} ${++n}${ext}`);
     item.setSavePath(target);
     item.once('done', (_ev, state) => {
-      const message = state === 'completed' ? `Saved to ${update ? 'Downloads' : 'Sheet/Exports'}/${path.basename(target)}` : 'Download could not be saved. Try again.';
-      win?.webContents.executeJavaScript(`window.sheetToast?.(${JSON.stringify(message)}, { error: ${state !== 'completed'} })`).catch(() => {});
+      toast(state === 'completed' ? `Saved to Sheet/Exports/${path.basename(target)}` : 'Download could not be saved. Try again.', state !== 'completed');
     });
   });
+}
+
+// Called by the server once the release archive is downloaded and verified. The swap
+// script waits for this process to exit, replaces the app and opens the new version.
+async function installUpdate({ archive, version, workDir }) {
+  const plan = await prepareUpdate({ archive, version, workDir, executable: app.getPath('exe') });
+  fs.writeFileSync(path.join(paths.system, 'update.json'), JSON.stringify({ version, from: app.getVersion() }));
+  launchUpdate(plan, { pid: process.pid, log: path.join(paths.system, 'update.log') });
+  setTimeout(() => app.quit(), 400); // let the editor receive its answer first
+}
+
+// After an update restart, say whether the new version is the one now running.
+function reportUpdate() {
+  const file = path.join(paths.system || '', 'update.json');
+  let pending;
+  try { pending = JSON.parse(fs.readFileSync(file, 'utf8')); fs.rmSync(file, { force: true }); } catch { return; }
+  if (pending?.version === app.getVersion()) {
+    win?.webContents.once('did-finish-load', () => toast(`Sheet updated to ${pending.version}`));
+  } else {
+    dialog.showMessageBox({ type: 'warning', message: `Sheet ${pending?.version} could not be installed`,
+      detail: `Sheet ${app.getVersion()} is still installed. Details are in ${path.join(paths.system, 'update.log')}.` }).catch(() => {});
+  }
 }
 
 function buildMenu() {
@@ -136,4 +160,5 @@ app.whenReady().then(async () => {
   buildMenu();
   saveDownloadsToExports();
   createWindow();
+  reportUpdate();
 });
