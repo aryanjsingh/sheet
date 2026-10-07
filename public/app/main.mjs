@@ -7,6 +7,7 @@ import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, 
 import { render as renderLeft } from './left-panel.mjs';
 import { render as renderInspector, connectDialog, toggleCode } from './inspector.mjs';
 import './tabs.mjs';
+import './updates.mjs';
 import './cursors.mjs';
 import { renderNode } from '/core/render.mjs';
 
@@ -33,7 +34,7 @@ for (const t of TOOLS) {
 on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === store.tool)); });
 
 // ---------- window strip (desktop app) ----------
-if (/Electron/.test(navigator.userAgent)) document.documentElement.classList.add('in-app');
+window.sheetToast = toast;
 
 
 // ---------- header ----------

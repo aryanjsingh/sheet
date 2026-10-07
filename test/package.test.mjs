@@ -16,7 +16,7 @@ test('release staging includes all runtime inputs without development files or d
   assert.deepEqual((await fs.readdir(stage)).sort(), ['BUILD-INFO.json', 'app', 'cloud', 'package-lock.json', 'package.json', 'public', 'src']);
   assert.deepEqual(await fs.readdir(path.join(stage, 'cloud')), ['protocol.mjs']);
   const manifest = JSON.parse(await fs.readFile(path.join(stage, 'package.json'), 'utf8'));
-  assert.deepEqual(manifest, { name: pkg.name, productName: 'Sheet', version: pkg.version, type: 'module', main: 'app/main.mjs', dependencies: pkg.dependencies });
+  assert.deepEqual(manifest, { name: pkg.name, productName: 'Sheet', version: pkg.version, repository: pkg.repository, type: 'module', main: 'app/main.mjs', dependencies: pkg.dependencies });
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(stage, 'BUILD-INFO.json'), 'utf8')), {
     repository: pkg.repository.url, commit: 'test-commit', version: pkg.version, standalone: true, platform: 'win32', arch: 'x64',
   });

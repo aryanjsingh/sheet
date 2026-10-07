@@ -1,7 +1,8 @@
 // File tabs share the workspace order; canvas views stay keyed by file and page.
 import { store, on, ui } from './store.mjs';
-import { $, h, esc, fail } from './ui-kit.mjs';
+import { $, h, fail } from './ui-kit.mjs';
 import { renameFile } from './left-panel.mjs';
+import { renderFiles } from './files.mjs';
 
 const tabs = $('#strip-tabs');
 let drag = null, suppressClick = false, lastActive = null;
@@ -79,10 +80,7 @@ function render() {
     [...tabs.children].find(el => el.dataset.fileId === store.activeFileId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     lastActive = store.activeFileId;
   }
-  if (!store.activeFileId) $('#files-list').replaceChildren(...store.files.map(f => {
-    const b = h(`<button class="files-row">${esc(f.name)}</button>`);
-    b.addEventListener('click', () => open(f.id)); return b;
-  }));
+  renderFiles();
 }
 on(render);
 

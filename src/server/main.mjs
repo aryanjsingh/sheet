@@ -4,6 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -11,13 +13,15 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { createWorkspace } from './workspace.mjs';
 import { createFonts } from './fonts.mjs';
 import { createBrowser } from './browser.mjs';
+import { createFilePreviews } from './file-previews.mjs';
+import { createUpdates } from './updates.mjs';
 import { TOOLS, createToolHandlers } from './tools.mjs';
 import { SERVER_INSTRUCTIONS } from './guide.mjs';
 import { createSync, readCloudConfig } from './sync.mjs';
 import { find, setSite, newFile } from '../core/document.mjs';
 import { PROJECT_ROOT, sheetPaths, prepareDataDir } from './paths.mjs';
 
-const { version } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
+const { version, repository } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
 
 // Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
 // Returns { origin, paths, stop }. Used by `npm start` (below) and by the desktop app.
@@ -36,6 +40,8 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   const browser = createBrowser(fonts);
   const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys), resolveFont: (family, weight, italic) => fonts.resolve(family, weight, italic) });
   const sync = await createSync({ ws, paths, config, origin });
+  const previews = createFilePreviews({ ws, fonts, browser, origin, cacheDir: path.join(paths.system, 'cache', 'file-previews') });
+  const updates = createUpdates({ version, repository: process.env.SHEET_UPDATE_REPOSITORY || repository });
   const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
   const validator = new AjvJsonSchemaValidator();
   const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
@@ -167,6 +173,31 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     if (url.pathname === '/api/fonts.css') { const css = await fonts.css(url.searchParams.getAll('family')); res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'max-age=3600' }); res.end(css); return; }
       if (url.pathname.startsWith('/api/')) {
         if (req.headers.authorization !== `Bearer ${token}`) { sendJSON(res, 401, { error: 'Unauthorized' }); return; }
+        if (url.pathname === '/api/file-preview') {
+          if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
+          const { bytes, degraded } = await previews.get(url.searchParams.get('fileId'));
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+            ...(degraded ? { 'X-Sheet-Preview-Degraded': '1' } : {}) });
+          res.end(bytes); return;
+        }
+        if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
+          const method = url.pathname.endsWith('/check') ? 'POST' : 'GET';
+          if (req.method !== method) { res.writeHead(405, { Allow: method }); res.end(); return; }
+          sendJSON(res, 200, await updates.check({ force: method === 'POST' })); return;
+        }
+        if (url.pathname === '/api/updates/download') {
+          if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
+          const controller = new AbortController();
+          const cancel = () => { if (!res.writableFinished) controller.abort(); };
+          res.once('close', cancel);
+          try {
+            const download = await updates.download({ signal: controller.signal });
+            res.writeHead(200, { 'Content-Type': download.contentType, 'Content-Length': download.size,
+              'Content-Disposition': `attachment; filename="${download.filename}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            await pipeline(Readable.fromWeb(download.stream), res);
+          } finally { res.removeListener('close', cancel); }
+          return;
+        }
         if (url.pathname === '/api/team' && req.method === 'GET') { sendJSON(res, 200, sync.team()); return; }
         if (url.pathname === '/api/team' && req.method === 'POST') { sendJSON(res, 200, await sync.configure(await body(req))); return; }
         if (url.pathname === '/api/team/leave' && req.method === 'POST') { sendJSON(res, 200, await sync.leave()); return; }
@@ -203,7 +234,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       server.once('error', e => reject(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${port} is already in use`), { code: 'EADDRINUSE' }) : e));
       server.listen(port, '127.0.0.1', resolve);
     });
-  } catch (e) { await sync.stop(); await browser.close(); throw e; }
+  } catch (e) { await sync.stop(); await previews.close(); await browser.close(); throw e; }
   const heartbeat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
   let stopping = null;
   async function stop() {
@@ -213,6 +244,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       for (const c of clients) c.end();
       clients.clear();
       await sync.stop();
+      await previews.close();
       await browser.close();
       await new Promise(r => { server.close(r); server.closeAllConnections?.(); setTimeout(r, 1500).unref(); });
     })();

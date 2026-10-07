@@ -5,16 +5,108 @@ import { find } from '../core/document.mjs';
 
 const MAX_EDGE = 2000; // screenshots are capped to fit model image limits
 
-export function createBrowser(fonts) {
-  let browserPromise = null;
+export function createBrowser(fonts, { launch = options => chromium.launch(options) } = {}) {
+  let session = null;
+  let closed = false, closePromise = null;
   const contexts = new Map();
   const layoutCache = new Map();
+  let previewContext = null, colorPage = null;
+
+  const assertOpen = () => { if (closed) throw Error('Rendering browser is closed'); };
+  function forget(current) {
+    if (session !== current) return;
+    session = null;
+    contexts.clear(); previewContext = null; colorPage = null;
+  }
+
+  async function connection() {
+    assertOpen();
+    if (!session) {
+      const current = { promise: null };
+      session = current;
+      current.promise = Promise.resolve().then(() => {
+        assertOpen();
+        return launch({ headless: true });
+      }).then(async browser => {
+        browser.on('disconnected', () => forget(current));
+        if (closed || session !== current || !browser.isConnected()) {
+          await browser.close().catch(() => {});
+          throw Error(closed ? 'Rendering browser is closed' : 'Rendering browser disconnected');
+        }
+        return browser;
+      }).catch(error => { forget(current); throw error; });
+    }
+    const current = session;
+    const browser = await current.promise;
+    assertOpen();
+    if (session !== current || !browser.isConnected()) {
+      forget(current);
+      throw Error('Rendering browser disconnected');
+    }
+    return { browser, current };
+  }
 
   async function context(scale = 1) {
-    browserPromise ||= chromium.launch({ headless: true }).catch(e => { browserPromise = null; throw e; });
+    assertOpen();
     const key = String(scale);
-    if (!contexts.has(key)) contexts.set(key, (await browserPromise).newContext({ deviceScaleFactor: scale, viewport: { width: 1440, height: 900 } }));
+    if (!contexts.has(key)) {
+      const pending = (async () => {
+        const { browser, current } = await connection();
+        const result = await browser.newContext({ deviceScaleFactor: scale, viewport: { width: 1440, height: 900 } });
+        result.on('close', () => { if (contexts.get(key) === pending) contexts.delete(key); });
+        if (closed || session !== current || contexts.get(key) !== pending) {
+          await result.close().catch(() => {});
+          throw Error(closed ? 'Rendering browser is closed' : 'Rendering context was reset');
+        }
+        return result;
+      })().catch(error => { if (contexts.get(key) === pending) contexts.delete(key); throw error; });
+      contexts.set(key, pending);
+    }
     return contexts.get(key);
+  }
+
+  // Gallery pages use a separate context while sharing the exports' Chromium process.
+  async function openPreviewPage({ width = 600, height = 380 } = {}) {
+    assertOpen();
+    if (!previewContext) {
+      const pending = (async () => {
+        const { browser, current } = await connection();
+        const result = await browser.newContext({ deviceScaleFactor: 1, viewport: { width, height } });
+        result.on('close', () => { if (previewContext === pending) previewContext = null; });
+        if (closed || session !== current || previewContext !== pending) {
+          await result.close().catch(() => {});
+          throw Error(closed ? 'Rendering browser is closed' : 'Preview context was reset');
+        }
+        return result;
+      })().catch(error => { if (previewContext === pending) previewContext = null; throw error; });
+      previewContext = pending;
+    }
+    const page = await (await previewContext).newPage();
+    try { await page.setViewportSize({ width, height }); return page; }
+    catch (error) { await page.close().catch(() => {}); throw error; }
+  }
+
+  async function resetPreviewContext() {
+    const pending = previewContext;
+    previewContext = null;
+    if (pending) await pending.then(value => value.close()).catch(() => {});
+  }
+
+  async function color() {
+    assertOpen();
+    if (!colorPage) {
+      const pending = (async () => {
+        const page = await (await context(1)).newPage();
+        page.on('close', () => { if (colorPage === pending) colorPage = null; });
+        if (closed || colorPage !== pending || page.isClosed()) {
+          await page.close().catch(() => {});
+          throw Error(closed ? 'Rendering browser is closed' : 'Rendering context was reset');
+        }
+        return page;
+      })().catch(error => { if (colorPage === pending) colorPage = null; throw error; });
+      colorPage = pending;
+    }
+    return colorPage;
   }
 
   // Open a page with the artboard rendered at the origin, fonts loaded.
@@ -24,11 +116,13 @@ export function createBrowser(fonts) {
     const fontCSS = await fonts.css([...familiesIn(artboard)].filter(f => !own.has(String(f).toLowerCase())));
     const page = await (await context(scale)).newPage();
     const width = Math.max(1, Math.ceil(parseFloat(artboard.styles.width) || 1440));
-    await page.setViewportSize({ width: Math.min(width, 8000), height: 900 });
-    await page.setContent(renderDocument(file, artboard, { ids: true, fontCSS, background }), { waitUntil: 'load', timeout: 30000 });
-    await page.evaluate(async () => { document.body.offsetHeight; await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); });
-    await page.evaluate(snapTextWidths);
-    return page;
+    try {
+      await page.setViewportSize({ width: Math.min(width, 8000), height: 900 });
+      await page.setContent(renderDocument(file, artboard, { ids: true, fontCSS, background }), { waitUntil: 'load', timeout: 30000 });
+      await page.evaluate(async () => { document.body.offsetHeight; await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); });
+      await page.evaluate(snapTextWidths);
+      return page;
+    } catch (error) { await page.close().catch(() => {}); throw error; }
   }
 
   // Bounding boxes of every node in an artboard, relative to the artboard's top-left.
@@ -117,11 +211,9 @@ export function createBrowser(fonts) {
   }
 
   // Chromium's own sRGB → OKLab conversion (what gradients store), for 'RRGGBB' keys.
-  let colorPage = null;
   async function oklab(keys) {
     if (!keys.length) return {};
-    colorPage ||= (await context(1)).newPage();
-    const page = await colorPage;
+    const page = await color();
     return page.evaluate(list => {
       const el = document.body.appendChild(document.createElement('div'));
       const out = {};
@@ -141,8 +233,7 @@ export function createBrowser(fonts) {
     if (!res.ok) throw Error(`Could not load the image fill (${res.status})`);
     const type = (res.headers.get('content-type') || 'image/png').split(';')[0];
     const b64 = Buffer.from(await res.arrayBuffer()).toString('base64');
-    colorPage ||= (await context(1)).newPage();
-    const page = await colorPage;
+    const page = await color();
     return page.evaluate(async ({ b64, type }) => {
       const img = new Image();
       img.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type }));
@@ -173,10 +264,14 @@ export function createBrowser(fonts) {
     return Buffer.from(await out.save());
   }
 
-  async function close() {
-    if (browserPromise) await (await browserPromise).close().catch(() => {});
-    browserPromise = null; contexts.clear(); colorPage = null;
+  function close() {
+    if (closePromise) return closePromise;
+    closed = true;
+    const current = session;
+    session = null; contexts.clear(); previewContext = null; colorPage = null;
+    closePromise = current ? current.promise.then(browser => browser.close()).catch(() => {}) : Promise.resolve();
+    return closePromise;
   }
 
-  return { layout, capture, frames, oklab, imageForAI, combinedPDF, close };
+  return { layout, capture, frames, oklab, imageForAI, combinedPDF, openPreviewPage, resetPreviewContext, close };
 }

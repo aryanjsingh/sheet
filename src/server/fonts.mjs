@@ -10,14 +10,19 @@ const run = promisify(execFile);
 const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const REGISTERED_AXES = ['opsz', 'slnt', 'wdth', 'wght']; // alphabetical, as the css2 API requires
 const STYLE_NAMES = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' };
+const FAILURE_COOLDOWN = 30000;
 
-export function createFonts(cacheDir) {
-  let metadata = null, metadataPromise = null;
-  const cssCache = new Map();
+export function createFonts(cacheDir, { now = Date.now } = {}) {
+  let metadata = null, metadataPromise = null, metadataFailure = null;
+  const cssCache = new Map(), cssFailures = new Map();
   let localFamilies = null;
 
-  async function google() {
+  async function google({ strict = false } = {}) {
     if (metadata) return metadata;
+    if (metadataFailure && now() < metadataFailure.retryAt) {
+      if (strict) throw metadataFailure.error;
+      return new Map();
+    }
     metadataPromise ||= (async () => {
       const file = path.join(cacheDir, 'google-fonts.json');
       let json;
@@ -25,21 +30,29 @@ export function createFonts(cacheDir) {
         const stat = await fs.stat(file);
         if (Date.now() - stat.mtimeMs < 7 * 864e5) json = JSON.parse(await fs.readFile(file, 'utf8'));
       } catch {}
-      if (!json) {
-        try {
-          const text = await (await fetch('https://fonts.google.com/metadata/fonts', { signal: AbortSignal.timeout(15000) })).text();
-          json = JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
-          await fs.mkdir(cacheDir, { recursive: true });
-          await fs.writeFile(file, JSON.stringify({ familyMetadataList: json.familyMetadataList.map(f => ({ family: f.family, category: f.category, fonts: Object.keys(f.fonts), axes: f.axes })) }));
-          json = JSON.parse(await fs.readFile(file, 'utf8'));
-        } catch {
-          json = { familyMetadataList: [] }; // offline: local fonts still work
-        }
+      if (!Array.isArray(json?.familyMetadataList)) {
+        const response = await fetch('https://fonts.google.com/metadata/fonts', { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw Error('Google font discovery failed');
+        const text = await response.text();
+        json = JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
+        if (!Array.isArray(json.familyMetadataList)) throw Error('Google font discovery failed');
+        json = { familyMetadataList: json.familyMetadataList.map(f => ({ family: f.family, category: f.category, fonts: Array.isArray(f.fonts) ? f.fonts : Object.keys(f.fonts), axes: f.axes })) };
+        // An unwritable cache should not discard successfully fetched fonts.
+        await fs.mkdir(cacheDir, { recursive: true }).then(() => fs.writeFile(file, JSON.stringify(json))).catch(() => {});
       }
       metadata = new Map(json.familyMetadataList.map(f => [f.family.toLowerCase(), { ...f, fonts: Array.isArray(f.fonts) ? f.fonts : Object.keys(f.fonts) }]));
+      metadataFailure = null;
       return metadata;
-    })();
-    return metadataPromise;
+    })().catch(error => {
+      metadataFailure = { error, retryAt: now() + FAILURE_COOLDOWN };
+      metadataPromise = null;
+      throw error;
+    });
+    try { return await metadataPromise; }
+    catch (error) {
+      if (strict) throw error;
+      return new Map(); // Local callers can work offline; retry discovery after a short cooldown.
+    }
   }
 
   async function local() {
@@ -83,25 +96,43 @@ export function createFonts(cacheDir) {
   }
 
   // @font-face CSS for every web font among `families`; installed fonts need none.
-  async function css(families) {
-    const meta = await google();
+  // Strict preview callers must distinguish a failed download from a valid fallback.
+  async function css(families, { strict = false } = {}) {
+    const names = new Set([...families].map(f => String(f).trim()).filter(f => f && !isGenericFamily(f)));
+    if (!names.size) return '';
+    const meta = await google({ strict });
     const parts = [];
-    for (const name of new Set([...families].map(f => String(f).trim()).filter(f => f && !isGenericFamily(f)))) {
+    for (const name of names) {
       const entry = meta.get(name.toLowerCase());
       if (!entry) continue;
+      const failure = cssFailures.get(entry.family);
+      if (failure && now() < failure.retryAt) {
+        if (strict) throw failure.error;
+        continue;
+      }
       if (!cssCache.has(entry.family)) {
         cssCache.set(entry.family, (async () => {
           const file = path.join(cacheDir, 'css', entry.family.replace(/\W+/g, '_') + '.css');
-          try { return await fs.readFile(file, 'utf8'); } catch {}
+          try {
+            const cached = await fs.readFile(file, 'utf8');
+            if (/@font-face\b/i.test(cached)) { cssFailures.delete(entry.family); return cached; }
+          } catch {}
           const res = await fetch(cssUrl(entry), { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(15000) });
-          if (!res.ok) return '';
+          if (!res.ok) throw Error('Google font CSS could not be loaded');
           const text = await res.text();
-          await fs.mkdir(path.dirname(file), { recursive: true });
-          await fs.writeFile(file, text);
+          if (!text.trim()) throw Error('Google font CSS was empty');
+          if (!/@font-face\b/i.test(text)) throw Error('Google font CSS was invalid');
+          await fs.mkdir(path.dirname(file), { recursive: true }).then(() => fs.writeFile(file, text)).catch(() => {});
+          cssFailures.delete(entry.family);
           return text;
-        })().catch(() => ''));
+        })().catch(error => {
+          cssFailures.set(entry.family, { error, retryAt: now() + FAILURE_COOLDOWN });
+          cssCache.delete(entry.family);
+          throw error;
+        }));
       }
-      parts.push(await cssCache.get(entry.family));
+      try { parts.push(await cssCache.get(entry.family)); }
+      catch (error) { if (strict) throw error; }
     }
     return parts.join('\n');
   }
@@ -192,7 +223,9 @@ export function createFonts(cacheDir) {
         : 'system-ui, sans-serif';
       out = { fontFamily, fontWeight: String(Math.min(900, Math.max(100, Math.round(w / 100) * 100))) };
     }
-    resolved.set(key, out);
+    // A temporary discovery failure may have selected a fallback before a Google font.
+    // Let the same stack resolve again once discovery can be retried.
+    if (meta === metadata) resolved.set(key, out);
     return out;
   }
 

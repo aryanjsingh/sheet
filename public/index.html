@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sheet</title>
+  <script id="window-chrome">
+    // Reserve native window controls before the strip's first paint, including reloads.
+    if (/Electron/.test(navigator.userAgent)) {
+      document.documentElement.classList.add('in-app');
+      if (/Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('mac-window-controls');
+      if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+    }
+  </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/api/fonts.css?family=Inter">
   <link rel="stylesheet" href="/styles.css">
@@ -16,8 +24,21 @@
       <span class="strip-sep"></span>
       <div id="strip-tabs" role="tablist" aria-label="Open files"></div>
       <button id="strip-new" title="New file  ⌘T" aria-label="New file">+</button>
+      <button id="strip-update" title="Check for updates" aria-label="Check for updates"><span class="update-icon" aria-hidden="true"></span><span class="update-label">Check for updates</span></button>
     </header>
-    <section id="files-view" hidden aria-label="Files"><h1>Files</h1><button id="files-new">New file</button><div id="files-list"></div></section>
+    <section id="files-view" hidden aria-label="Files">
+      <div class="files-header">
+        <h1>Files</h1>
+        <div class="files-actions">
+          <button id="files-new" class="button"><span aria-hidden="true">+</span>New file</button>
+          <div class="files-view-toggle" role="group" aria-label="File view">
+            <button id="files-grid" class="icon-button" aria-label="Grid view" aria-pressed="true" title="Grid view"></button>
+            <button id="files-list-toggle" class="icon-button" aria-label="List view" aria-pressed="false" title="List view"></button>
+          </div>
+        </div>
+      </div>
+      <div id="files-list" aria-label="Design files"></div>
+    </section>
     <aside id="left" class="panel">
       <header class="file-header">
         <button id="file-menu-button" class="file-title" aria-haspopup="menu">
@@ -65,7 +86,6 @@
           <button class="button" id="empty-connect">Connect your agent</button>
         </div>
       </div>
-      <div id="toast" role="status" aria-live="polite"></div>
     </main>
 
     <aside id="right" class="panel">
@@ -82,6 +102,7 @@
   </div>
 
   <div id="menu-layer"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <dialog id="dialog"></dialog>
   <input id="file-input" type="file" accept="image/*" hidden>
   <script type="module" src="/app/main.mjs"></script>

@@ -48,9 +48,16 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
   });
-  win.webContents.on('did-finish-load', () => {
-    win?.webContents.executeJavaScript(`document.documentElement.classList.add('in-app'${process.platform === 'win32' ? ", 'win'" : ''})`).catch(() => {});
-  });
+  const syncWindowControls = () => {
+    if (!win) return;
+    win.webContents.executeJavaScript(`
+      document.documentElement.classList.add('in-app'${process.platform === 'win32' ? ", 'win'" : ''});
+      document.documentElement.classList.toggle('mac-window-controls', ${process.platform === 'darwin' && !win.isFullScreen()});
+    `).catch(() => {});
+  };
+  win.webContents.on('did-finish-load', syncWindowControls);
+  win.on('enter-full-screen', syncWindowControls);
+  win.on('leave-full-screen', syncWindowControls);
   win.loadURL(ORIGIN);
   win.once('ready-to-show', () => win.show());
   // Links to other sites open in the browser, never inside Sheet.
@@ -59,15 +66,20 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
-// Exports from the editor are saved straight into the data folder's Exports/.
+// Design exports go to Exports; release archives go to the user's Downloads.
 function saveDownloadsToExports() {
   session.defaultSession.on('will-download', (_e, item) => {
-    fs.mkdirSync(paths.exports, { recursive: true });
     const name = safeFileName(item.getFilename()), ext = path.extname(name), base = path.basename(name, ext);
-    let target = path.join(paths.exports, name), n = 1;
-    while (fs.existsSync(target)) target = path.join(paths.exports, `${base} ${++n}${ext}`);
+    const update = /^Sheet-\d+\.\d+\.\d+(?:\+[0-9A-Za-z.-]+)?-(?:mac-(?:arm64|x64)|win-x64)\.zip$/.test(name);
+    const folder = update ? app.getPath('downloads') : paths.exports;
+    fs.mkdirSync(folder, { recursive: true });
+    let target = path.join(folder, name), n = 1;
+    while (fs.existsSync(target)) target = path.join(folder, `${base} ${++n}${ext}`);
     item.setSavePath(target);
-    item.once('done', (_ev, state) => { if (state === 'completed') win?.webContents.executeJavaScript(`window.sheetToast?.(${JSON.stringify(`Saved to Sheet/Exports/${path.basename(target)}`)})`).catch(() => {}); });
+    item.once('done', (_ev, state) => {
+      const message = state === 'completed' ? `Saved to ${update ? 'Downloads' : 'Sheet/Exports'}/${path.basename(target)}` : 'Download could not be saved. Try again.';
+      win?.webContents.executeJavaScript(`window.sheetToast?.(${JSON.stringify(message)}, { error: ${state !== 'completed'} })`).catch(() => {});
+    });
   });
 }
 

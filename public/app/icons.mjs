@@ -3,6 +3,7 @@ const svg = (body, { fill = 'none', size = 16, stroke = 1.5 } = {}) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16" fill="${fill}" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const icons = {
+  grid: svg('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>'),
   select: svg('<path d="M3.5 2.5 12.5 7l-4.2 1.2-1.9 4.3z" />'),
   hand: svg('<path d="M5.5 8V3.8a1 1 0 0 1 2 0V7.5M7.5 7V2.8a1 1 0 0 1 2 0V7.5M9.5 7.5V3.8a1 1 0 0 1 2 0V9a4.5 4.5 0 0 1-4.5 4.5 4.3 4.3 0 0 1-3.6-1.9L2 9.6a1 1 0 0 1 1.5-1.3L5.5 10" />'),
   frame: svg('<path d="M5 2v12M11 2v12M2 5h12M2 11h12" />'),

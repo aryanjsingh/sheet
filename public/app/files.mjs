@@ -1,0 +1,183 @@
+// The Files gallery keeps its cards and previews through live workspace snapshots.
+import { store, ui } from './store.mjs';
+import { $, h, fail } from './ui-kit.mjs';
+import { icons } from './icons.mjs';
+
+const view = $('#files-view'), list = $('#files-list');
+const gridButton = $('#files-grid'), listButton = $('#files-list-toggle');
+const cards = new Map(), queue = [];
+let showing = false, loading = 0, clock = null, generation = 0, pageHidden = false;
+let mode = 'grid';
+try { if (localStorage.getItem('sheet:files:view') === 'list') mode = 'list'; } catch {}
+
+gridButton.innerHTML = icons.grid;
+listButton.innerHTML = icons.rows;
+function setMode(next) {
+  mode = next;
+  list.classList.toggle('list-view', mode === 'list');
+  gridButton.setAttribute('aria-pressed', String(mode === 'grid'));
+  listButton.setAttribute('aria-pressed', String(mode === 'list'));
+  try { localStorage.setItem('sheet:files:view', mode); } catch {}
+}
+setMode(mode);
+gridButton.addEventListener('click', () => setMode('grid'));
+listButton.addEventListener('click', () => setMode('list'));
+
+function editedAt(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Edit time unavailable';
+  const seconds = Math.max(0, (Date.now() - date.getTime()) / 1000);
+  if (seconds < 60) return 'Edited just now';
+  const [count, unit] = seconds < 3600 ? [Math.floor(seconds / 60), 'minute']
+    : seconds < 86400 ? [Math.floor(seconds / 3600), 'hour']
+    : seconds < 30 * 86400 ? [Math.floor(seconds / 86400), 'day'] : [null, null];
+  return count === null ? `Edited ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+    : `Edited ${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
+function updateTime(card) {
+  card.edited.textContent = editedAt(card.file.updatedAt);
+  const date = new Date(card.file.updatedAt);
+  card.edited.title = Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
+}
+
+function placeholder(card, message = 'Loading preview…') {
+  const el = h(`<span class="files-preview-placeholder">${icons.artboard}<span></span></span>`);
+  el.lastElementChild.textContent = message;
+  card.preview.replaceChildren(el);
+  card.preview.removeAttribute('aria-busy');
+}
+
+function release(card) {
+  card.controller?.abort();
+  card.controller = null;
+  if (card.url) URL.revokeObjectURL(card.url);
+  card.url = null;
+  card.degraded = false;
+}
+
+function enqueue(card) {
+  if (!showing || !card.visible || card.status !== 'idle' || !store.token) return;
+  card.status = 'queued';
+  queue.push(card);
+  drain();
+}
+
+function drain() {
+  while (showing && loading < 2 && queue.length) {
+    const card = queue.shift();
+    if (cards.get(card.id) !== card || card.status !== 'queued') continue;
+    if (!card.visible) { card.status = 'idle'; continue; }
+    const started = generation;
+    loading++;
+    load(card).finally(() => { if (started === generation) { loading--; drain(); } });
+  }
+}
+
+async function load(card) {
+  const key = card.key, controller = new AbortController();
+  card.controller = controller;
+  card.status = 'loading';
+  if (!card.url) placeholder(card);
+  card.preview.setAttribute('aria-busy', 'true');
+  let url;
+  try {
+    const response = await fetch(`/api/file-preview?fileId=${encodeURIComponent(card.id)}`, {
+      headers: { Authorization: `Bearer ${store.token}` }, signal: controller.signal, cache: 'no-store',
+    });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw Error('Preview unavailable');
+    url = URL.createObjectURL(await response.blob());
+    const image = new Image();
+    image.alt = ''; image.decoding = 'async'; image.src = url;
+    await image.decode();
+    if (controller.signal.aborted || cards.get(card.id) !== card || card.key !== key || card.controller !== controller) return;
+    if (card.url) URL.revokeObjectURL(card.url);
+    card.url = url; url = null;
+    card.degraded = response.headers.get('x-sheet-preview-degraded') === '1';
+    card.preview.replaceChildren(image);
+    card.preview.removeAttribute('aria-busy');
+    card.preview.title = card.degraded ? 'Some assets are unavailable. Reopen Files to refresh this preview.' : '';
+    card.status = 'loaded';
+  } catch (error) {
+    if (cards.get(card.id) !== card || card.key !== key || card.controller !== controller) return;
+    // Cancellation already resets the card, so only genuine failures reach here.
+    card.status = card.url ? 'loaded' : 'error';
+    card.degraded = Boolean(card.url);
+    if (!card.url) placeholder(card, 'Preview unavailable');
+    card.preview.removeAttribute('aria-busy');
+    card.preview.title = 'Reopen Files to try this preview again.';
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    if (card.controller === controller) card.controller = null;
+  }
+}
+
+const observer = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    const card = cards.get(entry.target.dataset.fileId);
+    if (!card || card.element !== entry.target) continue;
+    card.visible = showing && entry.isIntersecting;
+    if (card.visible) enqueue(card);
+  }
+}, { root: view, rootMargin: '240px 0px' });
+
+function makeCard(file) {
+  const element = h('<button type="button" class="files-row"><span class="files-meta"><span class="files-name"></span><span class="files-edited"></span></span><span class="files-preview" aria-hidden="true"></span></button>');
+  element.dataset.fileId = file.id;
+  const card = { id: file.id, element, file, name: $('.files-name', element), edited: $('.files-edited', element), preview: $('.files-preview', element), key: null, visible: false, status: 'idle', controller: null, url: null, degraded: false };
+  element.addEventListener('click', () => ui('open_file', { fileId: card.id }).catch(fail));
+  placeholder(card);
+  return card;
+}
+
+export function renderFiles() {
+  const visible = !store.activeFileId && !pageHidden;
+  const entering = visible && !showing;
+  const ids = new Set(store.files.map(file => file.id));
+  for (const [id, card] of cards) if (!ids.has(id)) {
+    observer.unobserve(card.element); release(card); card.element.remove(); cards.delete(id);
+  }
+  if (!visible) {
+    if (showing) pause();
+    return;
+  }
+  showing = true;
+  $('.files-empty', list)?.remove();
+  for (const [index, file] of store.files.entries()) {
+    let card = cards.get(file.id);
+    if (!card) { card = makeCard(file); cards.set(file.id, card); }
+    card.file = file;
+    if (card.name.textContent !== file.name) card.name.textContent = file.name;
+    card.element.title = file.name;
+    updateTime(card);
+    const known = store.file?.id === file.id ? store.file : null;
+    const key = JSON.stringify([file.updatedAt, file.revision ?? known?.revision, file.activePageId ?? known?.activePageId]);
+    if (card.key !== key) {
+      release(card); card.key = key; card.status = 'idle'; placeholder(card);
+    } else if (entering && (card.status === 'error' || card.degraded)) {
+      card.status = 'idle';
+      if (!card.url) placeholder(card);
+      card.preview.title = '';
+    }
+    if (list.children[index] !== card.element) list.insertBefore(card.element, list.children[index] || null);
+    observer.observe(card.element); enqueue(card);
+  }
+  if (!store.files.length) list.append(h('<div class="files-empty">No files yet. Create a new file to start designing.</div>'));
+  if (!clock) clock = setInterval(() => cards.forEach(updateTime), 60000);
+}
+
+function pause(releaseURLs = false) {
+  showing = false; observer.disconnect(); queue.length = 0;
+  generation++; loading = 0;
+  clearInterval(clock); clock = null;
+  for (const card of cards.values()) {
+    card.visible = false;
+    if (releaseURLs || card.status === 'queued' || card.status === 'loading') {
+      card.controller?.abort(); card.controller = null; card.status = 'idle';
+    }
+    if (releaseURLs) release(card);
+  }
+}
+
+addEventListener('pagehide', () => { pageHidden = true; pause(true); });
+addEventListener('pageshow', event => { pageHidden = false; if (event.persisted) renderFiles(); });

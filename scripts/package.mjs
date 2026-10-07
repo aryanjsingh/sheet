@@ -30,7 +30,7 @@ export async function stageApp(project, stage, { platform, arch, commit }) {
   await fs.copyFile(path.join(project, 'cloud/protocol.mjs'), path.join(stage, 'cloud/protocol.mjs'));
   await fs.copyFile(path.join(project, 'package-lock.json'), path.join(stage, 'package-lock.json'));
   await fs.writeFile(path.join(stage, 'package.json'), JSON.stringify({
-    name: pkg.name, productName: 'Sheet', version: pkg.version, type: 'module', main: 'app/main.mjs', dependencies: pkg.dependencies,
+    name: pkg.name, productName: 'Sheet', version: pkg.version, repository: pkg.repository, type: 'module', main: 'app/main.mjs', dependencies: pkg.dependencies,
   }, null, 2) + '\n');
   await fs.writeFile(path.join(stage, 'BUILD-INFO.json'), JSON.stringify({
     repository: pkg.repository?.url || pkg.repository, commit, version: pkg.version, standalone: true, platform, arch,
