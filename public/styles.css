@@ -108,12 +108,10 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 .files-open { display: flex; flex-direction: column; width: 100%; min-width: 0; text-align: left; border-radius: 10px; }
 .files-open:focus-visible { outline-offset: -2px; }
 .files-meta { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 18px 52px 14px 18px; }
-.files-pin { position: absolute; top: 14px; right: 12px; color: var(--muted); opacity: 0; transition: opacity 120ms var(--ease); }
+.files-pin { position: absolute; top: 14px; right: 12px; color: var(--muted); }
 .files-pin:hover { background: var(--active); color: var(--text); }
-.files-row:hover .files-pin, .files-pin:focus-visible, .files-pin[aria-pressed="true"] { opacity: 1; }
 .files-pin[aria-pressed="true"] { color: var(--text); }
 .files-pin[aria-pressed="true"] svg path:last-child { fill: currentColor; }
-@media (hover: none) { .files-pin { opacity: 1; } }
 .files-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; color: var(--text-2); }
 .files-edited { color: var(--muted); font-size: 13px; line-height: 18px; }
 .files-preview { position: relative; display: grid; place-items: center; margin: 0 4px 4px; aspect-ratio: 600 / 380; overflow: hidden; border-radius: 6px; background: var(--canvas); }

@@ -1,8 +1,10 @@
-# Sheet 1.1.5
+# Sheet 1.1.6
 
-**Install update** now updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Nothing is left in Downloads and no second copy of the app is created. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 manually once (replace your existing Sheet.app or Sheet folder); later updates install themselves.
+**Pin files in Dashboard.** Every Dashboard card has a pin in its top-right corner. Pinned files move to a **Pinned** section above **Recent**, in the order you pinned them, and stay pinned after a restart. Pins are personal to your computer; teammates keep their own.
 
-The home screen is **Dashboard**, with canvas previews, edited times, and grid/list views. Broken or offline assets still produce usable previews, failed font requests retry after a short cooldown, and previews share the export renderer.
+**Check for updates** now answers on the button itself: it reads **Checking for updates…**, then **Up to date** (or **Update check failed**) for a few seconds. Before, a check that found nothing new only showed a brief message at the bottom of the window.
+
+**Install update** updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 or later manually once; later updates install themselves.
 
 Standalone macOS and Windows apps include the rendering browser and video encoder; Node and a project checkout are not required.
 
