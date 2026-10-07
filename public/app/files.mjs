@@ -1,4 +1,4 @@
-// The Files gallery keeps its cards and previews through live workspace snapshots.
+// The Dashboard gallery keeps its cards and previews through live workspace snapshots.
 import { store, ui } from './store.mjs';
 import { $, h, fail } from './ui-kit.mjs';
 import { icons } from './icons.mjs';
@@ -96,7 +96,7 @@ async function load(card) {
     card.degraded = response.headers.get('x-sheet-preview-degraded') === '1';
     card.preview.replaceChildren(image);
     card.preview.removeAttribute('aria-busy');
-    card.preview.title = card.degraded ? 'Some assets are unavailable. Reopen Files to refresh this preview.' : '';
+    card.preview.title = card.degraded ? 'Some assets are unavailable. Reopen Dashboard to refresh this preview.' : '';
     card.status = 'loaded';
   } catch (error) {
     if (cards.get(card.id) !== card || card.key !== key || card.controller !== controller) return;
@@ -105,7 +105,7 @@ async function load(card) {
     card.degraded = Boolean(card.url);
     if (!card.url) placeholder(card, 'Preview unavailable');
     card.preview.removeAttribute('aria-busy');
-    card.preview.title = 'Reopen Files to try this preview again.';
+    card.preview.title = 'Reopen Dashboard to try this preview again.';
   } finally {
     if (url) URL.revokeObjectURL(url);
     if (card.controller === controller) card.controller = null;

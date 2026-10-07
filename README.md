@@ -142,7 +142,7 @@ Several people can work in the same files at once, each in their own Sheet: ever
 - A small server, **Sheet Cloud** (`cloud/`), orders the changes and stores the files. Access is one shared team key; there are no accounts.
 - Undo only reverts your own changes. Deleted files stay in the server's trash for 30 days.
 
-**Join a team:** open **Sheet → Team…** on Mac or **File → Team…** on Windows, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Files view.
+**Join a team:** open **Sheet → Team…** on Mac or **File → Team…** on Windows, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Dashboard.
 
 **Run your own server:** see [`cloud/README.md`](cloud/README.md) and [`docs/team-sync.md`](docs/team-sync.md). `cloud/deploy/setup-server.sh` prepares an Ubuntu server (Caddy for HTTPS, a hardened service, daily backups) and `cloud/deploy/deploy.sh` ships updates.
 
