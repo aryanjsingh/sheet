@@ -6,13 +6,22 @@ import { $, toast, fail } from './ui-kit.mjs';
 
 const button = $('#strip-update');
 let status = null, busy = false, restarting = false, initialized = false;
+// A manual check shows its answer on the button for a few seconds, next to the toast.
+let checking = false, outcome = null, outcomeTimer = 0;
 const native = () => document.documentElement.classList.contains('in-app');
 const isAvailable = () => status?.status === 'available' && status.available;
 
+function showOutcome(value) {
+  outcome = value;
+  const id = ++outcomeTimer;
+  setTimeout(() => { if (id === outcomeTimer) { outcome = null; render(); } }, 4000);
+}
+
 function render() {
   const available = isAvailable();
-  button.querySelector('.update-icon').innerHTML = available ? icons.download : icons.rotate;
-  const label = restarting ? 'Restarting…' : available ? (busy ? 'Installing update…' : 'Install update') : 'Check for updates';
+  button.querySelector('.update-icon').innerHTML = available ? icons.download : outcome === 'current' ? icons.check : icons.rotate;
+  const label = restarting ? 'Restarting…' : available ? (busy ? 'Installing update…' : 'Install update')
+    : checking ? 'Checking for updates…' : outcome === 'current' ? 'Up to date' : outcome === 'failed' ? 'Update check failed' : 'Check for updates';
   button.querySelector('.update-label').textContent = label;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-busy', String(busy || restarting));
@@ -33,15 +42,18 @@ async function request(url, method = 'GET') {
 }
 
 async function check(manual = false) {
-  busy = true; render();
+  busy = true; checking = manual; outcome = null; outcomeTimer++; render();
   try {
     status = await (await request(manual ? '/api/updates/check' : '/api/updates', manual ? 'POST' : 'GET')).json();
     if (status.error) { if (manual) throw Error(status.error.message); }
-    else if (manual) toast(status.available ? `Sheet ${status.latestVersion} is ready to install` : `Sheet ${status.currentVersion} is up to date`);
+    else if (manual) {
+      toast(status.available ? `Sheet ${status.latestVersion} is ready to install` : `Sheet ${status.currentVersion} is up to date`);
+      if (!status.available) showOutcome('current');
+    }
   } catch (error) {
     status = { status: 'error', error: { message: error.message } };
-    if (manual) fail(error);
-  } finally { busy = false; render(); }
+    if (manual) { fail(error); showOutcome('failed'); }
+  } finally { busy = false; checking = false; render(); }
 }
 
 async function install() {

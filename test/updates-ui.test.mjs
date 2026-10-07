@@ -21,7 +21,7 @@ function editor(responses, { native = true } = {}) {
   });
   vm.runInNewContext(source, {
     document, MutationObserver, store, on: callback => { change = callback; }, $: selector => document.querySelector(selector),
-    icons: { rotate: '<svg data-icon="check"></svg>', download: '<svg data-icon="download"></svg>' },
+    icons: { rotate: '<svg data-icon="rotate"></svg>', check: '<svg data-icon="check"></svg>', download: '<svg data-icon="download"></svg>' },
     toast: message => messages.push(message), fail: error => failures.push(error.message),
     fetch: async (url, options) => {
       requests.push({ url, method: options.method, authorization: options.headers.Authorization });
@@ -96,6 +96,29 @@ test('the permanent update control checks once after bootstrap and manually chec
   assert.equal(e.failures.length, 0);
 });
 
+test('a manual check shows its progress and answer on the button, then returns to normal', async () => {
+  let resolve;
+  const e = editor([json(current), () => new Promise(done => { resolve = done; }), json(current)]);
+  await e.ready();
+  e.button.click();
+  assert.equal(e.label(), 'Checking for updates…');
+  assert.equal(e.button.getAttribute('aria-busy'), 'true');
+  resolve(json(current)); await e.idle();
+  assert.equal(e.label(), 'Up to date');
+  assert.equal(e.button.getAttribute('aria-label'), 'Up to date');
+  assert.equal(e.button.querySelector('.update-icon svg').dataset.icon, 'check');
+  assert.equal(e.button.disabled, false, 'the answer does not block another check');
+  const first = e.timers.at(-1);
+  assert.equal(first.delay, 4000);
+  await e.click();
+  assert.equal(e.label(), 'Up to date');
+  first.callback();
+  assert.equal(e.label(), 'Up to date', 'an earlier reset cannot cut a later answer short');
+  e.timers.at(-1).callback();
+  assert.equal(e.label(), 'Check for updates');
+  assert.equal(e.button.querySelector('.update-icon svg').dataset.icon, 'rotate');
+});
+
 test('failed manual checks display the error, do not claim current, and remain retryable', async () => {
   const e = editor([
     json(current),
@@ -104,6 +127,8 @@ test('failed manual checks display the error, do not claim current, and remain r
   ]);
   await e.ready();
   await e.click();
+  assert.equal(e.label(), 'Update check failed');
+  e.timers.at(-1).callback();
   assert.equal(e.label(), 'Check for updates');
   assert.equal(e.button.disabled, false);
   assert.equal(e.button.title, 'GitHub denied access to updates.');
