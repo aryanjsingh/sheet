@@ -32,7 +32,8 @@ rm -rf "$work"
 exit 0
 `;
 
-const WINDOWS_SCRIPT = `param([int]$ProcessId, [string]$Target, [string]$Replacement, [string]$Backup, [string]$Staging, [string]$Work, [string]$Log, [string]$Launch)
+const WINDOWS_SCRIPT = `$ProcessId = [int]$env:SHEET_UPDATE_PID; $Target = $env:SHEET_UPDATE_TARGET; $Replacement = $env:SHEET_UPDATE_REPLACEMENT
+$Backup = $env:SHEET_UPDATE_BACKUP; $Staging = $env:SHEET_UPDATE_STAGING; $Work = $env:SHEET_UPDATE_WORK; $Log = $env:SHEET_UPDATE_LOG; $Launch = $env:SHEET_UPDATE_LAUNCH
 function Note($message) { Add-Content -LiteralPath $Log -Value "$((Get-Date).ToUniversalTime().ToString('o')) $message" -ErrorAction SilentlyContinue }
 Note "waiting for Sheet ($ProcessId) to quit"
 $deadline = (Get-Date).AddSeconds(120)
@@ -125,15 +126,24 @@ export async function prepareUpdate({ archive, version, workDir, platform = proc
   }
 }
 
-// Start the swap. It waits for `pid` to exit, so call this just before quitting.
+// Start the swap. It waits for `pid` to exit, so quit once this resolves.
 export function launchUpdate(plan, { pid, log, relaunch = true, spawnImpl = spawn }) {
   const args = [String(pid), plan.target, plan.replacement, plan.backup, plan.staging, plan.workDir, log, relaunch ? 'launch' : 'skip'];
-  const [command, prefix] = plan.platform === 'darwin'
-    ? ['/bin/sh', [plan.script]]
-    : ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', plan.script]];
-  const names = ['-ProcessId', '-Target', '-Replacement', '-Backup', '-Staging', '-Work', '-Log', '-Launch'];
-  const child = spawnImpl(command, plan.platform === 'darwin' ? [...prefix, ...args] : [...prefix, ...args.flatMap((value, i) => [names[i], value])],
-    { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  return child;
+  const started = (child, event) => new Promise((resolve, reject) => {
+    child.once('error', () => reject(Error('The update could not be started. Try again.')));
+    child.once(event, code => event === 'exit' && code !== 0 ? reject(Error('The update could not be started. Try again.')) : resolve());
+    child.unref();
+  });
+  if (plan.platform === 'darwin') {
+    return started(spawnImpl('/bin/sh', [plan.script, ...args], { detached: true, stdio: 'ignore' }), 'spawn');
+  }
+  // PowerShell exits before running anything when started with DETACHED_PROCESS (no console),
+  // and a non-detached child dies with Sheet's job object. A child's own children leave that
+  // job, so this short-lived PowerShell starts the swap script as a hidden, independent process.
+  // Paths travel in the environment because Start-Process does not quote its arguments.
+  const names = ['PID', 'TARGET', 'REPLACEMENT', 'BACKUP', 'STAGING', 'WORK', 'LOG', 'LAUNCH'];
+  const env = { ...process.env, SHEET_UPDATE_SCRIPT: plan.script, ...Object.fromEntries(names.map((name, i) => [`SHEET_UPDATE_${name}`, args[i]])) };
+  const command = "Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('\"' + $env:SHEET_UPDATE_SCRIPT + '\"')) -ErrorAction Stop";
+  return started(spawnImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
+    { env, stdio: 'ignore', windowsHide: true }), 'exit');
 }

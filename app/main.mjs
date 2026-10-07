@@ -89,8 +89,14 @@ function saveDownloadsToExports() {
 // script waits for this process to exit, replaces the app and opens the new version.
 async function installUpdate({ archive, version, workDir }) {
   const plan = await prepareUpdate({ archive, version, workDir, executable: app.getPath('exe') });
-  fs.writeFileSync(path.join(paths.system, 'update.json'), JSON.stringify({ version, from: app.getVersion() }));
-  launchUpdate(plan, { pid: process.pid, log: path.join(paths.system, 'update.log') });
+  const marker = path.join(paths.system, 'update.json');
+  fs.writeFileSync(marker, JSON.stringify({ version, from: app.getVersion() }));
+  try { await launchUpdate(plan, { pid: process.pid, log: path.join(paths.system, 'update.log') }); }
+  catch (error) {
+    fs.rmSync(marker, { force: true });
+    fs.rmSync(plan.staging, { recursive: true, force: true });
+    throw error;
+  }
   setTimeout(() => app.quit(), 400); // let the editor receive its answer first
 }
 

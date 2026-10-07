@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { installLocation, prepareUpdate, launchUpdate } from '../app/updater.mjs';
 
 const native = ['darwin', 'win32'].includes(process.platform);
@@ -16,18 +17,31 @@ test('updates install over the running app bundle or folder, never a translocate
   assert.throws(() => installLocation('linux', '/opt/sheet/sheet'), /macOS and Windows/);
 });
 
-test('the swap script receives every path as a separate argument', () => {
+function fakeChild(event, value) {
+  const child = new EventEmitter();
+  child.unref = () => {};
+  setImmediate(() => child.emit(event, value));
+  return child;
+}
+
+test('the swap script receives every path as a separate argument', async () => {
   const calls = [];
-  const spawnImpl = (command, args, options) => { calls.push({ command, args, options }); return { unref() {} }; };
+  const spawnImpl = (command, args, options) => { calls.push({ command, args, options }); return fakeChild(command === '/bin/sh' ? 'spawn' : 'exit', 0); };
   const plan = { target: '/A/Sheet.app', replacement: '/A/.u/new/Sheet.app', backup: '/A/.u/previous', staging: '/A/.u', workDir: '/tmp/w', script: '/tmp/w/install-update.sh' };
-  launchUpdate({ ...plan, platform: 'darwin' }, { pid: 7, log: '/d/update.log', spawnImpl });
+  await launchUpdate({ ...plan, platform: 'darwin' }, { pid: 7, log: '/d/update.log', spawnImpl });
   assert.equal(calls[0].command, '/bin/sh');
   assert.deepEqual(calls[0].args, ['/tmp/w/install-update.sh', '7', '/A/Sheet.app', '/A/.u/new/Sheet.app', '/A/.u/previous', '/A/.u', '/tmp/w', '/d/update.log', 'launch']);
   assert.equal(calls[0].options.detached, true);
-  launchUpdate({ ...plan, platform: 'win32', script: 'C:\\w\\install-update.ps1' }, { pid: 7, log: 'C:\\d\\update.log', relaunch: false, spawnImpl });
+  await launchUpdate({ ...plan, platform: 'win32', script: 'C:\\w\\install-update.ps1' }, { pid: 7, log: 'C:\\d\\update.log', relaunch: false, spawnImpl });
   assert.equal(calls[1].command, 'powershell.exe');
-  assert.deepEqual(calls[1].args.slice(-4), ['-Log', 'C:\\d\\update.log', '-Launch', 'skip']);
-  assert.ok(calls[1].args.includes('-File'));
+  assert.match(calls[1].args.at(-1), /^Start-Process .*-WindowStyle Hidden/);
+  assert.notEqual(calls[1].options.detached, true, 'PowerShell does not run without a console');
+  const env = calls[1].options.env;
+  assert.deepEqual([env.SHEET_UPDATE_SCRIPT, env.SHEET_UPDATE_PID, env.SHEET_UPDATE_TARGET, env.SHEET_UPDATE_LOG, env.SHEET_UPDATE_LAUNCH],
+    ['C:\\w\\install-update.ps1', '7', '/A/Sheet.app', 'C:\\d\\update.log', 'skip']);
+  const failing = () => fakeChild('exit', 1);
+  await assert.rejects(launchUpdate({ ...plan, platform: 'win32' }, { pid: 7, log: 'l', spawnImpl: failing }), /could not be started/);
+  await assert.rejects(launchUpdate({ ...plan, platform: 'darwin' }, { pid: 7, log: 'l', spawnImpl: () => fakeChild('error', Error('ENOENT')) }), /could not be started/);
 });
 
 async function fakeApp(folder, version) {
@@ -78,15 +92,16 @@ test('after Sheet exits, the verified version replaces the installed app in plac
   const plan = await prepareUpdate({ archive, version: '1.2.0', workDir, executable });
   assert.equal(plan.target, installed);
   assert.equal(path.dirname(plan.staging), path.dirname(installed), 'the swap is a rename on the same volume');
-  const running = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' });
+  // Windows PowerShell can take seconds to start twice; "Sheet" must outlive the launcher.
+  const lifetime = process.platform === 'win32' ? 10_000 : 1500;
+  const running = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${lifetime})`], { stdio: 'ignore' });
   const exited = new Promise(resolve => running.once('exit', resolve));
   const log = path.join(root, 'update.log'), output = path.join(root, 'script-output.txt');
   // Keep the script's own output so a failure on CI shows why the swap did not happen.
   const outputFile = await fs.open(output, 'w');
   t.after(() => outputFile.close().catch(() => {}));
   const spawnImpl = (command, args, options) => spawn(command, args, { ...options, stdio: ['ignore', outputFile.fd, outputFile.fd] });
-  launchUpdate(plan, { pid: running.pid, log, relaunch: false, spawnImpl });
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await launchUpdate(plan, { pid: running.pid, log, relaunch: false, spawnImpl });
   assert.equal(JSON.parse(await fs.readFile(path.join(resources, 'BUILD-INFO.json'), 'utf8')).version, '1.1.5', 'nothing changes while Sheet runs');
   await exited;
   const finished = text => /installed|not installed|could not/.test(text);
