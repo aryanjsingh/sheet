@@ -70,6 +70,7 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 - Paste a copied web page (see above) and it becomes an artboard at the page's exact size.
 - Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
 - **Layers panel:** collapsible tree with drag-to-nest, inline rename, and hide and lock toggles.
+- **Copy link:** right-click a selected board or layer (or several selections) to copy an exact reference. Open it while Sheet is running to select and zoom to those layers, or give it to an agent: `open_file` accepts the entire URL and returns the referenced nodes. Links use existing IDs, survive renames and moves within a file, and require the file locally or through team sync; they are not public sharing links.
 - **Design panel sections:**
   - Layout (Fixed / Fit / Fill sizing, rotation, flip);
   - Flex (a 3×3 alignment grid, gap, padding);

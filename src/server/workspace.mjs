@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { parseHTML } from 'linkedom';
-import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto } from '../core/document.mjs';
+import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto, pageOf } from '../core/document.mjs';
+import { parseReference } from '../core/links.mjs';
 import { diff, applyPatch, invert } from '../core/patch.mjs';
 import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
 import { chromiumOklab, uncachedGradientColors } from '../core/gradient.mjs';
@@ -290,6 +291,31 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     if (activeFileId === id) activeFileId = openTabs[i] || openTabs[i - 1] || null;
   }
   function open(id) { return serial(async () => { getFile(id); focusTab(id); await saveIndex(); events.emit('files', {}); }); }
+  function openReference(reference, pageId) {
+    return serial(async () => {
+      const target = parseReference(reference);
+      const file = getFile(target.fileId);
+      const found = target.nodeIds.map(id => {
+        const node = locate(file, id);
+        if (!node) throw Error(`Linked layer not found: ${id}. It may have been deleted. Copy a new link from Sheet.`);
+        return node;
+      });
+      const pages = new Set(found.map(f => f.page.id));
+      if (pages.size > 1) throw Error('Linked layers are now on different pages. Copy a new link for each page.');
+      // Validate the entire target before changing the open file, page or selection.
+      const page = pageOf(file, pageId || found[0]?.page.id || target.pageId);
+      if (found.some(f => f.page.id !== page.id)) throw Error('Linked layers do not belong to the requested page.');
+      const before = clone(file);
+      file.activePageId = page.id;
+      if (target.nodeIds.length || before.activePageId !== page.id) file.selection = target.nodeIds;
+      await persist(file);
+      focusTab(file.id);
+      await saveIndex();
+      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true, patch: diff(before, file) });
+      events.emit('files', {});
+      return { fileId: file.id, pageId: page.id, nodeIds: target.nodeIds };
+    });
+  }
   function closeTab(id = activeFileId) { return serial(async () => { removeTab(id); await saveIndex(); events.emit('files', {}); }); }
   function showFiles() { return serial(async () => { activeFileId = null; await saveIndex(); events.emit('files', {}); }); }
   function reorderTabs(ids) {
@@ -318,7 +344,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   }
 
   return {
-    events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, closeTab, reorderTabs, showFiles, setPinned, log, getFile,
+    events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, openReference, closeTab, reorderTabs, showFiles, setPinned, log, getFile,
     get openTabs() { return [...openTabs]; },
     get pinnedFileIds() { return [...pinnedFileIds]; },
     get activeFileId() { return activeFileId; },

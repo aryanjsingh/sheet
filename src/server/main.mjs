@@ -88,6 +88,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       case 'show_files': return ws.showFiles();
       case 'set_pinned': return ws.setPinned(args.fileId, args.pinned);
       case 'open_file': return ws.open(args.fileId);
+      case 'open_reference': return ws.openReference(args.reference);
       case 'create_file': return ws.createFile(args.name, args.cloneFileId);
       case 'delete_file': return ws.deleteFile(args.fileId);
       case 'finish_working': return ws.setMeta(fileId, { working: [] });

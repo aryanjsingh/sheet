@@ -7,10 +7,10 @@
         "fileId": {
           "type": "string",
           "minLength": 1,
-          "description": "The Sheet file ID to open. Accepts a bare ID or an editor URL containing ?file=<id>."
+          "description": "A bare Sheet file ID or the entire Copy link URL (?file=<id>&node=<layerId>, with repeated node parameters for multiple layers). Returns exact selectedNodes for a selection link."
         },
         "pageId": {
-          "description": "Optional page ID to open. Only applied when the file is not already open — if the file is already open the current page is left unchanged so the user is not pulled away from what they are looking at. A page ID in a /file/<id>/<pageId> URL passed as fileId is also accepted.",
+          "description": "Optional page ID to open, including in an already-open file. Without this, a selection link resolves the layers' current page; a file link accepts ?page=<id> or /file/<id>/<pageId>.",
           "type": "string"
         }
       },

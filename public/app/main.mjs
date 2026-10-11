@@ -10,6 +10,7 @@ import './tabs.mjs';
 import './updates.mjs';
 import './cursors.mjs';
 import { renderNode } from '/core/render.mjs';
+import { selectionLink } from '/core/links.mjs';
 
 // ---------- tool rail ----------
 const TOOLS = [
@@ -277,6 +278,7 @@ function contextMenu(x, y) {
   const one = selectedNodes()[0]?.node;
   menu({ x, y }, [
     { label: 'Copy', shortcut: '⌘C', disabled: !has, run: () => copySelection() },
+    { label: 'Copy link', disabled: !has, run: () => copy(selectionLink(store.origin, store.file.id, store.selection)) },
     { label: 'Cut', shortcut: '⌘X', disabled: !has, run: () => copySelection(true) },
     { label: 'Paste HTML…', shortcut: '⌘V', run: htmlDialog },
     { label: 'Duplicate', shortcut: '⌘D', disabled: !has, run: cmd.duplicate },
@@ -369,9 +371,11 @@ addEventListener('keydown', e => {
 
 // ---------- boot ----------
 try {
-  await bootstrap();
+  const { target, linkError } = await bootstrap();
   setTool('select');
   emit('state');
+  if (target?.nodeIds.length) requestAnimationFrame(() => zoomToFit(target.nodeIds));
+  if (linkError) toast(linkError, { error: true });
 } catch (e) {
   document.body.innerHTML = `<div style="padding:40px;font:14px Inter,system-ui;color:#eee">Sheet couldn't start: ${esc(e.message)}</div>`;
 }

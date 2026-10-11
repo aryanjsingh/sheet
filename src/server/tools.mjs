@@ -12,6 +12,7 @@ import { pngToAvif, encodeVideo } from './media.mjs';
 
 import SCHEMAS from './tool-schemas.json' with { type: 'json' };
 import { svgInner } from '../core/svg.mjs';
+import { selectionLink } from '../core/links.mjs';
 import { DESCRIPTIONS } from './tool-descriptions.mjs';
 
 // Tool list: schemas and annotations from tool-schemas.json, descriptions from tool-descriptions.mjs.
@@ -91,10 +92,17 @@ export function createToolHandlers({ ws, browser, fonts, origin, exportsDir = pa
     },
     async create_file(a) { const f = await ws.createFile(a.name, a.cloneFileId); return [header(f), json({ fileId: f.id, name: f.name })]; },
     async open_file(a) {
-      const id = String(a.fileId).match(/([A-Z0-9]{8,})/)?.[1] || a.fileId;
-      await ws.open(id);
-      if (a.pageId) await ws.setMeta(id, { activePageId: pageOf(read(id), a.pageId).id });
-      const f = read(id); return [header(f), json(await basicInfo(f))];
+      const target = await ws.openReference(a.fileId, a.pageId);
+      const f = read(target.fileId);
+      const info = await basicInfo(f);
+      if (target.nodeIds.length) {
+        info.url = selectionLink(origin, f.id, target.nodeIds);
+        info.selectedNodes = target.nodeIds.map(id => {
+          const { node, artboard, page } = find(f, id);
+          return { id, name: node.name, component: component(node), pageId: page.id, artboardId: artboard.id, artboardName: artboard.name };
+        });
+      }
+      return [header(f), json(info)];
     },
     create_page: mutation('create_page'),
     rename_pages: mutation('rename_pages'),

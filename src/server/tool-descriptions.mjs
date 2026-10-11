@@ -1,7 +1,7 @@
 // Tool descriptions: the rules, defaults and warnings an agent needs for each tool.
 // Input schemas live in tool-schemas.json.
 export const DESCRIPTIONS = {
-  open_file: 'Opens a Sheet file by its ID or URL. An optional pageId only applies when the file is first opened; if it is already open, the page does not change. Returns the same response as get_basic_info.',
+  open_file: 'Opens a Sheet file by its ID or a Copy link URL. A link to boards or layers opens their current page and returns selectedNodes with exact IDs, names and artboard IDs; use those IDs with get_node_info, get_tree_summary or get_screenshot. An optional pageId opens that page even if the file is already open. Returns get_basic_info plus selectedNodes for selection links. Links resolve against this computer’s files; they do not grant access or fetch a remote document.',
   list_files: 'Lists the Sheet files the user has open, followed by recently used files. Timestamps may be missing for files outside the active workspace.',
   create_file: 'Creates a new Sheet file and returns its ID. To work in it, call open_file with that ID.',
   create_page: 'Creates a page in the file and returns its ID. Use the returned pageId in later tool calls to work on the new page.',

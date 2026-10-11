@@ -1,8 +1,8 @@
-# Sheet 1.1.6
+# Sheet 1.1.7
 
-**Pin files in Dashboard.** Every Dashboard card has a pin in its top-right corner. Pinned files move to a **Pinned** section above **Recent**, in the order you pinned them, and stay pinned after a restart. Pins are personal to your computer; teammates keep their own.
+**Copy a link to any board or layer.** Right-click a selection on the canvas or in the Layers panel and choose **Copy link**. Multiple selected layers are included in one link. Open the link while Sheet is running to jump to the right file and page, select the targets, and zoom to them.
 
-**Check for updates** now answers on the button itself: it reads **Checking for updates…**, then **Up to date** (or **Update check failed**) for a few seconds. Before, a check that found nothing new only showed a brief message at the bottom of the window.
+**Give your agent an exact reference.** Paste the link into your conversation. Sheet's existing `open_file` tool accepts the entire URL and returns the exact layer IDs, names, and containing artboards. Links survive renames and moves within a file; deleted or unavailable targets produce a clear error. The file must be available on the receiving computer, locally or through team sync. These links do not publish designs or grant access.
 
 **Install update** updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 or later manually once; later updates install themselves.
 

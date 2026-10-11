@@ -16,13 +16,18 @@ export const onPresence = fn => (presenceListeners.add(fn), () => presenceListen
 export const emit = (reason = 'state') => listeners.forEach(fn => fn(reason));
 
 export async function bootstrap() {
+  const reference = new URLSearchParams(location.search).has('file') ? location.href : null;
   const res = await fetch('/api/bootstrap');
   const data = await res.json();
   Object.assign(store, { token: data.token, origin: data.origin, root: data.root });
   apply(data);
-  const params = new URLSearchParams(location.search);
-  if (params.get('file') && params.get('file') !== store.file.id) await ui('open_file', { fileId: params.get('file') }).catch(() => {});
+  let target, linkError;
+  if (reference) {
+    try { target = await ui('open_reference', { reference }); select(target.nodeIds, { silent: true }); }
+    catch (e) { linkError = e.message; }
+  }
   connect();
+  return { target, linkError };
 }
 
 function apply(snapshot) {
@@ -58,7 +63,7 @@ export async function post(path, body) {
 // Editor operations: mutations, undo, selection, files.
 export async function ui(op, args = {}) {
   const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
-  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
+  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || op === 'open_reference' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
   return result;
 }
 
