@@ -78,7 +78,7 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
 
 test('Reload uses a sandboxed fixed-action bridge and routes the keyboard menu through editor saving', async () => {
   const e = await desktop('darwin', { packaged: true });
-  assert.equal(e.window.options.webPreferences.preload, '/project/app/preload.cjs');
+  assert.equal(e.window.options.webPreferences.preload, path.join('/project', 'app', 'preload.cjs'));
   assert.equal(e.window.options.webPreferences.sandbox, true);
   const item = e.menu.find(menu => menu.label === 'View').submenu.find(item => item.label === 'Reload Sheet');
   assert.equal(item.accelerator, 'CmdOrCtrl+R');
