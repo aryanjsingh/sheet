@@ -132,7 +132,12 @@ test('two local servers sync edits, concurrent children, offline outbox, assets,
   await until(async () => (await b.team()).status === 'offline');
   await b.ui('rename_nodes', { fileId: id, updates: [{ nodeId: right, name: 'Offline edit' }] });
   await until(async () => (await b.team()).pending > 0);
-  assert.match(await fs.readFile(path.join(dir, 'b/.sheet/outbox', `${id}.jsonl`), 'utf8'), /Offline edit/);
+  // Pending includes entries whose asynchronous append is still in progress.
+  // Observe the saved edit before reconnecting, rather than an opened empty file.
+  await until(async () => {
+    try { return /Offline edit/.test(await fs.readFile(path.join(dir, 'b/.sheet/outbox', `${id}.jsonl`), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+  });
   cloud = await startCloud({ port, dataDir: cloudDir, key, logger: () => {} });
   await until(async () => getFrame(await a.file(id))?.children.find(n => n.id === right)?.name === 'Offline edit', 6000);
   await until(async () => !(await b.team()).pending);
