@@ -1,6 +1,6 @@
 import './team.mjs';
 // Sheet editor entry: tool rail, keyboard shortcuts, clipboard, context menu, header controls.
-import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes } from './store.mjs';
+import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes, pendingWriteCheckpoint, flushPendingWrites } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, h, esc, menu, dialog, toast, fail, copy, tooltip } from './ui-kit.mjs';
 import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, finishPen, isTyping, startEditing } from './canvas.mjs';
@@ -13,6 +13,7 @@ import './cursors.mjs';
 import { renderNode } from '/core/render.mjs';
 import { selectionLink } from '/core/links.mjs';
 import { openPresentation, isPresenting } from './presentation.mjs';
+import { openPresentationShare } from './presentation-share.mjs';
 
 // ---------- tool rail ----------
 const TOOLS = [
@@ -53,6 +54,7 @@ $('#zoom-button').addEventListener('click', e => menu(e.currentTarget, [
   { label: 'Zoom to 200%', run: () => setZoom(2) },
 ], { align: 'end' }));
 $('#export-button').addEventListener('click', exportDialog);
+$('#export-button').innerHTML = icons.arrowDown;
 $('#code-button').innerHTML = icons.code;
 $('#code-button').addEventListener('click', () => { toggleCode(); $('#code-button').classList.toggle('on'); });
 const presentButton = $('#present-button');
@@ -62,7 +64,31 @@ presentButton.title = `Present boards  ${/Mac/.test(navigator.platform) ? '⌘' 
 presentButton.addEventListener('pointerdown', e => e.preventDefault());
 presentButton.addEventListener('click', present);
 document.addEventListener('sheet:present', present);
-on(() => { presentButton.disabled = !store.activeFileId; });
+const shareButton = $('#share-button');
+shareButton.addEventListener('pointerdown', e => e.preventDefault());
+shareButton.addEventListener('click', sharePresentation);
+on(() => {
+  presentButton.disabled = !store.activeFileId;
+  shareButton.disabled = !store.activeFileId || openingShare;
+});
+let openingShare = false;
+async function sharePresentation() {
+  if (!store.activeFileId || openingShare || document.querySelector('dialog[open], .menu')) return;
+  const fileId = store.activeFileId, checkpoint = pendingWriteCheckpoint();
+  openingShare = true;
+  shareButton.disabled = true;
+  try {
+    await finishEditing({ strict: true });
+    await finishPen(false, { strict: true });
+    document.activeElement?.blur?.();
+    await flushPendingWrites({ since: checkpoint });
+    if (store.activeFileId !== fileId) return;
+    setTool('select');
+    shareButton.focus({ preventScroll: true });
+    openPresentationShare();
+  } catch (error) { fail(error); }
+  finally { openingShare = false; shareButton.disabled = !store.activeFileId; }
+}
 let openingPresentation = false;
 async function present() {
   if (!store.activeFileId || openingPresentation || isPresenting() || $('#dialog').open || document.querySelector('.menu')) return;

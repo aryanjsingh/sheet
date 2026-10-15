@@ -1,5 +1,9 @@
 # Sheet VPS handoff
 
+**Current domain:** the October 15 domain migration adds **https://sheet.cernan.co**
+as the production address, with the existing sslip.io address retained for compatibility.
+See [the migration record](../docs/custom-domain.md). The inventory below remains historical.
+
 Sheet Cloud currently runs on an **Oracle Cloud Infrastructure (OCI) VM in Mumbai**, at **152.67.10.79**, behind Caddy at **https://sheet.152-67-10-79.sslip.io**. The Sheet editor and MCP server run locally on each computer; this VPS stores and synchronizes team designs and assets.
 
 This is a read-only snapshot from **15 October 2026, 16:10–16:12 IST (10:40–10:42 UTC)**. No server configuration, deployment, service, firewall, or application data was changed. Private keys, team-key values, application records, and access-log contents are excluded. Infrastructure IDs are included in the evidence for identification; they are not login credentials.

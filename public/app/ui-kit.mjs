@@ -112,8 +112,8 @@ export function dialog({ title, body, actions = [], onOpen, wide = false }) {
 }
 
 export async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast('Copied'); }
-  catch { toast('Clipboard blocked — select the text and copy it manually', { error: true }); }
+  try { await navigator.clipboard.writeText(text); toast('Copied'); return true; }
+  catch { toast('Clipboard blocked — select the text and copy it manually', { error: true }); return false; }
 }
 
 // ---- tooltips (first one delays, neighbours appear instantly) ----

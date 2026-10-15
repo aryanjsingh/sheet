@@ -9,7 +9,7 @@ cat > /etc/caddy/Caddyfile <<'CADDY'
 import /etc/caddy/sites/*.caddy
 CADDY
 cat > /etc/caddy/sites/sheet.caddy <<'CADDY'
-sheet.152-67-10-79.sslip.io {
+sheet.cernan.co, sheet.152-67-10-79.sslip.io {
     encode gzip zstd
     reverse_proxy 127.0.0.1:7101
     log {
@@ -26,7 +26,7 @@ printf '%s\n' 'Recording the internal port'
 touch /srv/PORTS.md
 if ! grep -q 'Sheet Cloud' /srv/PORTS.md; then
     if [[ ! -s /srv/PORTS.md ]]; then printf '| Product | Internal address | Public host |\n| --- | --- | --- |\n' > /srv/PORTS.md; fi
-    printf '| Sheet Cloud | 127.0.0.1:7101 | sheet.152-67-10-79.sslip.io |\n' >> /srv/PORTS.md
+    printf '| Sheet Cloud | 127.0.0.1:7101 | sheet.cernan.co (legacy: sheet.152-67-10-79.sslip.io) |\n' >> /srv/PORTS.md
 fi
 printf '%s\n' 'Preparing private environment and data directories'
 install -d -o sheet -g sheet -m 0750 /srv/sheet/data /srv/sheet/data-backups
@@ -95,5 +95,5 @@ systemctl enable sheet-cloud.service
 systemctl enable --now sheet-cloud-backup.timer
 if [[ -f /srv/sheet/app/cloud/server.mjs ]]; then systemctl restart sheet-cloud.service; fi
 printf 'Team key: %s\n' "$(sed -n 's/^SHEET_TEAM_KEY=//p' /srv/sheet/sheet.env | tail -n 1)"
-printf '%s\n' 'Public URL: https://sheet.152-67-10-79.sslip.io'
+printf '%s\n' 'Public URL: https://sheet.cernan.co'
 REMOTE

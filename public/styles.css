@@ -263,12 +263,14 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 .avatar.agent.active { animation: agent-pulse 1.8s ease-in-out infinite; }
 @keyframes agent-pulse { 0%, 100% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px rgba(209, 168, 255, 0.9); } 50% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 6px rgba(209, 168, 255, 0); } }
 .avatar.agent { transition: opacity 300ms var(--ease); }
-.right-header-actions { display: flex; align-items: center; gap: 6px; }
+.right-header-actions { display: flex; align-items: center; gap: 4px; }
+#code-button, #export-button { width: 24px; }
 .zoom-button { height: 28px; padding: 0 8px; border-radius: var(--radius); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .button { height: 28px; padding: 0 12px; border-radius: var(--radius); background: var(--field); color: var(--text); font-weight: 500; transition: transform 120ms var(--ease); }
 .button.primary { background: var(--accent); color: #fff; }
-#export-button { background: var(--accent); color: #fff; }
-#export-button:hover { background: var(--accent-hover); }
+#share-button { padding: 0 9px; background: var(--accent); color: #fff; }
+#share-button:hover:not(:disabled) { background: var(--accent-hover); }
+#share-button:disabled { opacity: .42; cursor: default; }
 .button.danger { color: var(--danger); }
 .button:active, .icon-button:active, .tool:active { transform: scale(0.97); }
 .button.block { width: 100%; }

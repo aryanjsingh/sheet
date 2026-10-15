@@ -1,8 +1,12 @@
-# Sheet 1.1.7
+# Sheet 1.1.8
 
-**Copy a link to any board or layer.** Right-click a selection on the canvas or in the Layers panel and choose **Copy link**. Multiple selected layers are included in one link. Open the link while Sheet is running to jump to the right file and page, select the targets, and zoom to them.
+**Present and share designs with clients.** Use the play button to review your boards one screen at a time, then click **Share** in the design toolbar or the presentation view to create a client link.
 
-**Give your agent an exact reference.** Paste the link into your conversation. Sheet's existing `open_file` tool accepts the entire URL and returns the exact layer IDs, names, and containing artboards. Links survive renames and moves within a file; deleted or unavailable targets produce a clear error. The file must be available on the receiving computer, locally or through team sync. These links do not publish designs or grant access.
+- **A visible Share button for every design.** Choose screens, a title, and an expiry, create a link, and copy or open it from the same dialog. Sharing from Play starts with the screen set you are presenting. Export remains available from its own toolbar button.
+- **Client reviews in the browser.** Links publish a fixed, view-only image snapshot. Clients can navigate screens, fit them to their window, inspect at actual size, and enter fullscreen without installing Sheet. Links default to seven days and can be stopped from the app. Anyone with a link can view its published screens; source files, hidden layers, and the team key are excluded. Later edits require creating a new snapshot.
+- **Cernan domain.** Team sync, assets, and client links are available through `https://sheet.cernan.co`. Existing team credentials continue to work, and the previous server address remains available. Existing clients can switch their server in Team settings.
+- **Safe full-app reload.** The Reload button and View → Reload Sheet save pending edits and restart the app to load local changes. Designs, team settings, open files, and canvas position are retained; undo history resets. An unfinished save or publication keeps the app open.
+- **Rendering and sharing protections.** SVG, CSS token, and font rendering are hardened; published images are normalized; sharing enforces size limits and team authorization. The MCP SDK is updated to 1.32.1.
 
 **Install update** updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 or later manually once; later updates install themselves.
 

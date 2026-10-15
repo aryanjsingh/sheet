@@ -51,6 +51,23 @@
   min-width: 0;
 }
 .presentation-toolbar-end { justify-content: flex-end; gap: 8px; }
+.presentation-share-button {
+  display: inline-flex;
+  height: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+}
+.presentation-share-button svg { width: 14px; height: 14px; }
+.presentation-share-button:hover { background: var(--accent-hover); }
+.presentation-share-button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .presentation-label { flex-shrink: 0; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .presentation-file {
   min-width: 0;
@@ -402,6 +419,8 @@
   .presentation-toolbar { grid-template-columns: 36px minmax(0, 1fr) auto; }
   .presentation-heading span { display: none; }
   .presentation-toolbar-end [data-action="fullscreen"] { display: none; }
+  .presentation-share-button { width: 30px; padding: 0; }
+  .presentation-share-button span { display: none; }
   .presentation-modes button { min-width: 37px; padding: 0 6px; font-size: 11px; }
   .presentation-count { min-width: 64px; }
   .presentation-exit-hint { display: none; }

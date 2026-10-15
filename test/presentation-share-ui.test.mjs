@@ -13,31 +13,39 @@ const link = (title, character = 'a') => ({ id: character.repeat(43), title, scr
 
 function sharing() {
   const { document, window } = parseHTML('<html><body><aside></aside></body></html>');
+  let focused = document.body;
+  Object.defineProperty(document, 'activeElement', { get: () => focused });
+  window.HTMLElement.prototype.focus = function () { focused = this; };
+  window.HTMLElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
   const root = document.querySelector('aside');
   const file = newFile('Studio');
   file.pages[0].children = [1, 2].map(number => ({ id: `${number}-0`, type: 'artboard', name: `Screen ${number}`, children: [] }));
   const store = { file, activeFileId: file.id, selection: [], token: 'test-token' };
-  const listeners = [], requests = [], timers = new Map(), toasts = [];
+  const listeners = [], requests = [], timers = new Map(), toasts = [], copies = [];
   let nextTimer = 1;
   const context = {
-    store, document, window, URL, AbortController, queueMicrotask,
+    store, document, window, URL, AbortController, queueMicrotask, Event: window.Event,
     on: listener => listeners.push(listener), initialPresentation, presentationSequence,
     icons: { link: '<svg></svg>', chevronDown: '<svg></svg>' },
     esc: value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]),
-    copy() {}, toast: message => toasts.push(message),
+    copy: async text => { copies.push(text); return true; }, toast: message => toasts.push(message),
     setTimeout: callback => { const id = nextTimer++; timers.set(id, callback); return id; },
     clearTimeout: id => timers.delete(id),
     // Deliberately allow late responses after abort, as a transport or JSON parse may already have completed.
     fetch: (url, options) => new Promise(resolve => requests.push({ url, ...options, resolve: data => resolve({ ok: true, json: async () => data }) })),
   };
-  vm.runInNewContext(source + '\nglobalThis.sharing = { presentationShareMarkup, bindPresentationShare };', context);
+  vm.runInNewContext(source + '\nglobalThis.sharing = { presentationShareMarkup, bindPresentationShare, openPresentationShare, closePresentationShare };', context);
   const render = () => {
     root.innerHTML = context.sharing.presentationShareMarkup();
     context.sharing.bindPresentationShare(root, render);
   };
   const tick = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve)); };
   return {
-    store, file, root, requests, timers, toasts, render, tick,
+    store, file, root, requests, timers, toasts, copies, document, window, render, tick,
+    open: options => context.sharing.openPresentationShare(options),
+    close: () => context.sharing.closePresentationShare(),
+    get modal() { return document.querySelector('.presentation-share-dialog'); },
     markup: () => context.sharing.presentationShareMarkup(),
     click: selector => { const element = root.querySelector(selector); assert.ok(element, `missing ${selector}`); element.click(); },
     // File activation alone may not invalidate the inspector's cached markup.
@@ -128,4 +136,61 @@ test('reopening sharing refreshes links changed by another client without hiding
   await ui.tick();
   assert.match(ui.root.textContent, /Created in another client/);
   assert.equal(ui.root.querySelector('[data-share-toggle]').getAttribute('aria-expanded'), 'true');
+});
+
+test('Share dialog publishes the presentation scope and keeps copy links in sync with the inspector', async () => {
+  const ui = sharing();
+  ui.render();
+  ui.open({ scope: 'selected', boardIds: ['2-0'] });
+  assert.match(ui.modal.textContent, /Checking presentation sharing/);
+  ui.requests[0].resolve(available());
+  await ui.tick();
+  assert.match(ui.modal.textContent, /1 screen will be shared/);
+  ui.modal.querySelector('[data-share-create]').click();
+  const body = JSON.parse(ui.requests[1].body);
+  assert.equal(body.scope, 'selected');
+  assert.deepEqual(body.boardIds, ['2-0'], 'share the set from Play even when editor selection is empty');
+  assert.equal(body.fileId, ui.file.id);
+  ui.requests[1].resolve(link('Ready for client'));
+  await ui.tick();
+  assert.match(ui.modal.textContent, /Ready for client/);
+  ui.modal.querySelector('[data-share-copy]').click();
+  await ui.tick();
+  assert.equal(ui.modal.querySelector('[data-share-copy]').textContent, 'Copied');
+  assert.equal(ui.modal.querySelector('.presentation-share-url').value, `https://sheet.example/p/${'a'.repeat(43)}`);
+  assert.deepEqual(ui.copies, [`https://sheet.example/p/${'a'.repeat(43)}`]);
+  ui.close();
+  ui.click('[data-share-toggle]');
+  assert.match(ui.root.textContent, /Ready for client/, 'the modal must not replace the inspector render callback');
+});
+
+test('closing Share during creation keeps the result available when reopening', async () => {
+  const ui = sharing();
+  ui.open();
+  ui.requests[0].resolve(available());
+  await ui.tick();
+  ui.modal.querySelector('[data-share-create]').click();
+  const publishing = ui.requests[1];
+  ui.close();
+  assert.equal(ui.modal, null);
+  assert.equal(publishing.signal.aborted, false, 'closing a dialog does not cancel an accepted publication');
+  publishing.resolve(link('Created while closed'));
+  await ui.tick();
+  ui.open();
+  assert.match(ui.modal.textContent, /Created while closed/);
+  assert.equal(ui.modal.querySelector('[data-share-create]').disabled, false);
+  ui.close();
+});
+
+test('switching designs closes Share and ignores the old design response', async () => {
+  const ui = sharing();
+  ui.open();
+  const loading = ui.requests[0];
+  ui.switchTo(null);
+  assert.equal(ui.modal, null);
+  assert.equal(loading.signal.aborted, true);
+  loading.resolve(available([link('Old design link')]));
+  await ui.tick();
+  assert.equal(ui.modal, null);
+  assert.deepEqual(ui.copies, []);
 });

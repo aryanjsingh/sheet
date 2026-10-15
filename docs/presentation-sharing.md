@@ -1,6 +1,8 @@
 # Presentation sharing and security review
 
-Presentation sharing publishes a fixed, view-only snapshot of selected visible screens. The editor's **MCP → Share presentation** section sits below **Connect your agent** and provides screen scope, title, expiry, creation progress, and link management. Recipients can review each screen on desktop or mobile without installing Sheet.
+Presentation sharing publishes a fixed, view-only snapshot of selected visible screens. Click **Share** beside the play button in the design toolbar, or **Share** inside presentation mode. The dialog provides screen scope, title, expiry, creation progress, the full link, and actions to copy, open, or stop sharing. Sharing from presentation mode starts with the screen set being presented. The existing **MCP → Share presentation** section remains available. Recipients can review each screen on desktop or mobile without installing Sheet.
+
+The toolbar commits pending text, drawing, and inspector edits before opening sharing. Closing the Share dialog preserves the presentation and any accepted publication; switching designs closes the dialog and rejects stale responses from the previous design. Escape dismisses sharing first, and copying or typing in the dialog does not trigger presentation navigation.
 
 ## Sharing behavior
 

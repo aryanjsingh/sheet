@@ -1,4 +1,27 @@
-/* MCP actions and read-only presentation sharing in the inspector footer. */
+/* Presentation links in the Share dialog and inspector footer. */
+.presentation-share-dialog {
+  width: min(480px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.presentation-share-dialog-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.presentation-share-dialog-head > div { min-width: 0; }
+.presentation-share-dialog-head h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -.02em; }
+.presentation-share-dialog-head p { overflow: hidden; margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-dialog-body { display: flex; min-height: 0; flex-direction: column; gap: 14px; padding: 18px; overflow: auto; overscroll-behavior: contain; }
+.presentation-share-dialog .presentation-share-fields { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.presentation-share-dialog .presentation-share-field input,
+.presentation-share-dialog .presentation-share-field select { height: 34px; }
+.presentation-share-dialog .presentation-share-create button { min-height: 32px; padding: 0 14px; }
+.presentation-share-dialog .presentation-share-link-actions button { min-height: 30px; }
+
 .mcp-actions {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -160,8 +183,9 @@
 .presentation-share-link-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .presentation-share-link-head > div { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
 .presentation-share-link-head strong { overflow: hidden; color: var(--text-2); font-size: 12px; line-height: 16px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.presentation-share-link-head div span,
-.presentation-share-host { overflow: hidden; color: var(--muted); font-size: 11px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-link-head div span { overflow: hidden; color: var(--muted); font-size: 11px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-url { width: 100%; height: 30px; min-width: 0; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; outline: none; background: var(--panel); color: var(--text-2); font: 11px var(--mono); }
+.presentation-share-url:focus { border-color: var(--accent); }
 .presentation-share-live { flex-shrink: 0; color: var(--accent-ink); font-size: 11px; line-height: 15px; }
 .presentation-share-link-actions { display: flex; gap: 5px; }
 .presentation-share-link-actions button { flex: 1; padding: 0 5px; }

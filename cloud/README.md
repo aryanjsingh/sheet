@@ -1,5 +1,9 @@
 # Sheet Cloud
 
+The production server is **https://sheet.cernan.co**. Team synchronization, assets,
+and client presentation links use this origin. The previous sslip.io hostname
+remains available for existing clients. See [the domain migration](../docs/custom-domain.md).
+
 Requires Node 22 or newer. From `cloud/`, run `npm ci`, then:
 
 ```sh

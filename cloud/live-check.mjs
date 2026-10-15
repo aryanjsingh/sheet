@@ -7,7 +7,7 @@ import net from 'node:net';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 
-const server = process.env.SHEET_CLOUD_URL || 'https://sheet.152-67-10-79.sslip.io', key = process.env.TEAM_KEY;
+const server = process.env.SHEET_CLOUD_URL || 'https://sheet.cernan.co', key = process.env.TEAM_KEY;
 if (!key) { console.error('Set TEAM_KEY first'); process.exit(1); }
 const pause = ms => new Promise(r => setTimeout(r, ms));
 async function freePort() { const s = net.createServer(); s.listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }

@@ -3,6 +3,7 @@ import { icons } from './icons.mjs';
 import { renderDocument, familiesIn, settleText, esc } from '/core/render.mjs';
 import { isGenericFamily, INHERITED_TEXT_PROPS } from '/core/css.mjs';
 import { initialPresentation, presentationSequence, presentationIndex, navigatePresentation, presentationSize, presentationScale, presentationBoard } from './presentation-model.mjs';
+import { openPresentationShare, closePresentationShare, isSharingPresentation } from './presentation-share.mjs';
 
 let active = null;
 export const isPresenting = () => !!active;
@@ -21,6 +22,7 @@ export async function openPresentation() {
       </div>
       <div class="presentation-heading"><strong data-title></strong><span data-page></span></div>
       <div class="presentation-toolbar-end">
+        <button class="presentation-share-button" data-action="share" title="Create or copy a presentation link" aria-label="Share presentation">${icons.link}<span>Share</span></button>
         <div class="presentation-modes" role="group" aria-label="Screen size">
           <button data-action="fit" aria-pressed="true" title="Fit screen (F)">Fit</button>
           <button data-action="actual" aria-pressed="false" title="Actual size (1)">100%</button>
@@ -287,6 +289,7 @@ export async function openPresentation() {
   }
   function close() {
     if (active !== state) return;
+    closePresentationShare();
     active = null;
     ++state.renderVersion;
     state.fontAbort?.abort(); state.loadCancel?.();
@@ -318,6 +321,7 @@ export async function openPresentation() {
       case 'actual': setMode('actual'); break;
       case 'sidebar': state.sidebarOpen = !state.sidebarOpen; updateControls(); layout(); break;
       case 'fullscreen': void toggleFullscreen(); break;
+      case 'share': openPresentationShare({ scope: state.scope, pageId: state.pageId, boardIds: state.boardIds, frameBoardId: state.frameBoardId }); break;
     }
   });
   find('#presentation-scope').value = state.scope;
@@ -330,6 +334,7 @@ export async function openPresentation() {
     renderList(); void renderBoard();
   });
   listen(window, 'keydown', event => {
+    if (isSharingPresentation() || document.querySelector('#dialog[open]')) return;
     // Capture precedes the editor's document/window shortcuts. Native controls keep their defaults.
     event.stopImmediatePropagation();
     if (event.key === 'Escape') { event.preventDefault(); close(); return; }
@@ -341,7 +346,10 @@ export async function openPresentation() {
     else if (event.key.toLowerCase() === 'f') { event.preventDefault(); setMode('fit'); }
     else if (event.key === '1') { event.preventDefault(); setMode('actual'); }
   }, { capture: true });
-  for (const name of ['cut', 'paste', 'copy']) listen(window, name, event => { event.stopImmediatePropagation(); event.preventDefault(); }, { capture: true });
+  for (const name of ['cut', 'paste', 'copy']) listen(window, name, event => {
+    if (isSharingPresentation() || document.querySelector('#dialog[open]')) return;
+    event.stopImmediatePropagation(); event.preventDefault();
+  }, { capture: true });
   for (const name of ['sheet:new-file', 'sheet:close-tab']) listen(window, name, event => { event.stopImmediatePropagation(); event.preventDefault(); close(); }, { capture: true });
   listen(document, 'fullscreenchange', fullscreenControls);
   state.unsubscribe = on(() => {

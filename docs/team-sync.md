@@ -130,4 +130,5 @@ Each product on the shared server is isolated so they never interfere:
 ```
 
 Sheet Cloud: user `sheet`, internal port `7101` on 127.0.0.1, public at
-`https://sheet.152-67-10-79.sslip.io`. A daily timer copies `data/` to `data-backups/` (14 days).
+`https://sheet.cernan.co` (the previous `https://sheet.152-67-10-79.sslip.io`
+address remains available for existing clients). A daily timer copies `data/` to `data-backups/` (14 days).

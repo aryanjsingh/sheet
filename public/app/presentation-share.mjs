@@ -9,7 +9,10 @@ const states = new Map();
 let activeFileId = null;
 let renderInspector = null;
 let pollTimer = null;
+let shareDialog = null;
 const requests = new Map();
+
+export const isSharingPresentation = () => !!shareDialog?.element.open;
 
 const blankState = () => ({
   loaded: false, loading: false, configured: false, available: false, needsUpdate: false,
@@ -46,13 +49,18 @@ function activate(fileId) {
 // Dashboard keeps store.file and may not invalidate the inspector's render cache.
 on(() => {
   const fileId = store.activeFileId === store.file?.id ? store.activeFileId : null;
+  if (shareDialog && shareDialog.fileId !== fileId) closePresentationShare();
+  if (shareDialog) renderShareDialog();
   if (activeFileId === fileId) return;
   activate(fileId);
   if (fileId) { scheduleRefresh(fileId); notify(fileId); }
 });
 
 function notify(fileId) {
-  if (activeFileId === fileId && store.file?.id === fileId) renderInspector?.();
+  if (activeFileId === fileId && store.file?.id === fileId) {
+    renderInspector?.();
+    renderShareDialog();
+  }
 }
 
 async function api(fileId, path, { method = 'GET', body } = {}) {
@@ -159,8 +167,69 @@ function startPolling(fileId) {
 
 function selectionFor(file, scope) {
   const initial = initialPresentation(file, store.selection);
-  const input = { scope, pageId: file.activePageId, boardIds: initial.boardIds, frameBoardId: initial.frameBoardId };
+  const context = shareDialog?.fileId === file.id ? shareDialog.selection : {};
+  const input = { scope, pageId: file.activePageId, boardIds: initial.boardIds, frameBoardId: initial.frameBoardId, ...context };
   return { ...input, sequence: presentationSequence(file, input) };
+}
+
+export function closePresentationShare() {
+  if (!shareDialog) return;
+  const { element, opener } = shareDialog;
+  shareDialog = null;
+  if (element.open) element.close();
+  element.remove();
+  if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+}
+
+function renderShareDialog() {
+  const current = shareDialog, file = store.file;
+  if (!current || file?.id !== current.fileId) return;
+  const state = stateFor(file.id), draft = draftFor(file);
+  const markup = !state.loaded
+    ? '<div class="presentation-share-checking"><span></span><p>Checking presentation sharing…</p></div>'
+    : state.available ? availableMarkup(file, draft, state) : unavailableMarkup(state);
+  current.element.querySelector('[data-share-file]').textContent = file.name || 'Untitled';
+  if (current.markup === markup) return;
+  current.markup = markup;
+  const focused = document.activeElement;
+  const editingTitle = !!focused && current.body.contains(focused) && focused.hasAttribute('data-share-title');
+  const selection = editingTitle ? [focused.selectionStart, focused.selectionEnd] : null;
+  current.body.innerHTML = markup;
+  bindPresentationShare(current.body, renderShareDialog, { inspector: false });
+  if (editingTitle) {
+    const title = current.body.querySelector('[data-share-title]');
+    title?.focus({ preventScroll: true });
+    if (selection && title && selection.every(Number.isInteger)) title.setSelectionRange(...selection);
+  }
+}
+
+export function openPresentationShare(options = {}) {
+  const file = store.file;
+  if (!file || store.activeFileId !== file.id) return;
+  if (shareDialog?.fileId === file.id) { shareDialog.element.focus(); return; }
+  closePresentationShare();
+  activate(file.id);
+  const initial = initialPresentation(file, store.selection), draft = draftFor(file), state = stateFor(file.id);
+  if (!state.creating && !state.progress) draft.scope = options.scope || initial.scope;
+  const element = document.createElement('dialog');
+  element.className = 'presentation-share-dialog';
+  element.setAttribute('aria-labelledby', 'presentation-share-title');
+  element.innerHTML = `<header class="presentation-share-dialog-head"><div><h2 id="presentation-share-title">Share presentation</h2><p data-share-file></p></div><button class="icon-button" data-share-close aria-label="Close sharing">${icons.close}</button></header><div class="presentation-share-dialog-body"></div>`;
+  shareDialog = {
+    fileId: file.id, element, body: element.querySelector('.presentation-share-dialog-body'), opener: document.activeElement,
+    selection: { pageId: options.pageId || file.activePageId, boardIds: options.boardIds || initial.boardIds, frameBoardId: options.frameBoardId || initial.frameBoardId },
+  };
+  element.querySelector('[data-share-close]').addEventListener('click', closePresentationShare);
+  element.addEventListener('cancel', event => { event.preventDefault(); closePresentationShare(); });
+  element.addEventListener('close', () => { if (shareDialog?.element === element) closePresentationShare(); });
+  element.addEventListener('click', event => { if (event.target === element) closePresentationShare(); });
+  element.addEventListener('keydown', event => event.stopPropagation());
+  document.body.append(element);
+  renderShareDialog();
+  element.showModal();
+  (element.querySelector('[data-share-title]') || element.querySelector('[data-share-close]')).focus();
+  void refresh(file.id, { quiet: state.loaded });
+  return element;
 }
 
 function titleForScope(scope) {
@@ -185,7 +254,7 @@ function linkMarkup(item, draft, state) {
   const confirming = draft.revokeId === item.id;
   return `<article class="presentation-share-link">
     <div class="presentation-share-link-head"><div><strong title="${esc(item.title)}">${esc(item.title)}</strong><span>${item.screenCount} screen${item.screenCount === 1 ? '' : 's'} · ${esc(formatDate(item.expiresAt))}</span></div><span class="presentation-share-live">Shared</span></div>
-    ${validURL ? `<span class="presentation-share-host">${esc(new URL(item.url).host)}</span>` : '<span class="presentation-share-link-error">The server returned an invalid link.</span>'}
+    ${validURL ? `<input class="presentation-share-url" aria-label="Presentation link for ${esc(item.title)}" value="${esc(item.url)}" readonly spellcheck="false">` : '<span class="presentation-share-link-error">The server returned an invalid link.</span>'}
     ${confirming ? `<div class="presentation-share-confirm"><span>Stop sharing this link?</span><div><button data-share-cancel-revoke>Cancel</button><button class="danger" data-share-confirm-revoke="${item.id}" ${state.revokeBusy ? 'disabled' : ''}>${state.revokeBusy === item.id ? 'Stopping…' : 'Stop sharing'}</button></div></div>` : `<div class="presentation-share-link-actions"><button data-share-copy="${item.id}" ${validURL ? '' : 'disabled'}>Copy link</button><button data-share-open="${item.id}" ${validURL ? '' : 'disabled'}>Open</button><button class="danger" data-share-revoke="${item.id}">Stop sharing</button></div>`}
   </article>`;
 }
@@ -289,11 +358,11 @@ async function revokePresentation(fileId, id) {
   }
 }
 
-export function bindPresentationShare(root, rerender) {
+export function bindPresentationShare(root, rerender, { inspector = true } = {}) {
   const file = store.file;
   if (!file || store.activeFileId !== file.id) return;
   activate(file.id);
-  renderInspector = rerender;
+  if (inspector) renderInspector = rerender;
   const fileId = file.id, draft = draftFor(file), state = stateFor(fileId);
   const q = selector => root.querySelector(selector);
   const qa = selector => root.querySelectorAll(selector);
@@ -318,11 +387,15 @@ export function bindPresentationShare(root, rerender) {
   q('[data-share-expiry]')?.addEventListener('change', event => { draft.expiresInDays = Number(event.target.value); });
   q('[data-share-create]')?.addEventListener('click', () => void createPresentation(fileId));
   q('[data-share-retry]')?.addEventListener('click', () => { Object.assign(state, { loaded: false, error: '' }); void refresh(fileId); });
-  q('[data-share-team]')?.addEventListener('click', () => document.dispatchEvent(new Event('sheet:team')));
-  qa('[data-share-copy]').forEach(button => button.addEventListener('click', () => {
+  q('[data-share-team]')?.addEventListener('click', () => { closePresentationShare(); document.dispatchEvent(new Event('sheet:team')); });
+  qa('[data-share-copy]').forEach(button => button.addEventListener('click', async () => {
     const item = state.presentations.find(link => link.id === button.dataset.shareCopy);
-    if (item?.url) void copy(item.url);
+    if (item?.url && await copy(item.url)) {
+      button.textContent = 'Copied';
+      setTimeout(() => { if (button.isConnected) button.textContent = 'Copy link'; }, 1800);
+    }
   }));
+  qa('.presentation-share-url').forEach(input => input.addEventListener('click', () => input.select()));
   qa('[data-share-open]').forEach(button => button.addEventListener('click', () => {
     const item = state.presentations.find(link => link.id === button.dataset.shareOpen);
     const url = safePresentationURL(item?.url);
