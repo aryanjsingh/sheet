@@ -11,6 +11,7 @@ const canvas = $('#canvas'), world = $('#world');
 const hoverBox = $('#hover-box'), selectionLayer = $('#selection'), dropLine = $('#drop-line'), marquee = $('#marquee');
 const boards = new Map(); // artboardId → { el, content, key }
 let editing = null, gesture = null, spaceDown = false, hoverId = null;
+export const isGestureActive = () => !!gesture;
 
 document.head.append(h(`<style>${BASE_CSS}</style>`));
 const tokenStyle = document.head.appendChild(document.createElement('style'));
@@ -533,7 +534,7 @@ function drawPen() {
   pen.svg.querySelector('.pen-line').setAttribute('stroke-width', String(1.5 / z));
   pen.svg.querySelector('.pen-dots').innerHTML = pen.points.map((p, i) => `${p.out ? `<line x1="${2 * p.x - p.out.x}" y1="${2 * p.y - p.out.y}" x2="${p.out.x}" y2="${p.out.y}" stroke-width="${1 / z}" />` : ''}<rect x="${p.x - 3 / z}" y="${p.y - 3 / z}" width="${6 / z}" height="${6 / z}" stroke-width="${1 / z}" class="${i ? '' : 'first'}" />`).join('');
 }
-export async function finishPen(closed = false) {
+export async function finishPen(closed = false, { strict = false } = {}) {
   if (!pen) return;
   const { points, board, svg } = pen;
   pen = null; svg.remove();
@@ -547,10 +548,13 @@ export async function finishPen(closed = false) {
   try {
     const r = await ui('write_html', { targetNodeId: board.id, mode: 'insert-children', html });
     select([r.createdNodes[0].id]);
-  } catch (err) { fail(err); }
+  } catch (err) {
+    if (strict) { pen = { points, board, svg }; world.append(svg); drawPen(); throw err; }
+    fail(err);
+  }
   setTool('select');
 }
-addEventListener('keydown', e => { if (pen && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); finishPen(); } }, true);
+addEventListener('keydown', e => { if (!document.documentElement.classList.contains('sheet-reloading') && pen && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); finishPen(); } }, true);
 
 function startComment(e) {
   const path = e.target.closest('.board-content') ? pathAt(e.target) : [];
@@ -581,14 +585,27 @@ function onEditKey(e) {
   e.stopPropagation();
   if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); editing?.el.blur(); }
 }
-export async function finishEditing() {
+export async function finishEditing({ strict = false } = {}) {
   if (!editing) return;
   const { id, el, original } = editing;
   editing = null;
   el.removeEventListener('keydown', onEditKey);
   el.contentEditable = 'false';
   const text = el.innerText.replace(/\n$/, '');
-  if (text !== original) await ui('set_text_content', { updates: [{ nodeId: id, textContent: text }] }).catch(fail);
+  if (text !== original) {
+    try { await ui('set_text_content', { updates: [{ nodeId: id, textContent: text }] }); }
+    catch (error) {
+      if (strict) {
+        editing = { id, el, original };
+        el.contentEditable = 'plaintext-only';
+        el.addEventListener('keydown', onEditKey);
+        el.focus();
+        drawOverlay();
+        throw error;
+      }
+      fail(error);
+    }
+  }
   else { const b = [...boards.values()].find(b => b.content.contains(el)); if (b) b.key = ''; render(); }
   drawOverlay();
 }

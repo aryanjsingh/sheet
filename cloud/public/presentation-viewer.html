@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Presentation · Sheet</title>
+  <link rel="stylesheet" href="/presentation-assets/viewer.css">
+  <script type="module" src="/presentation-assets/viewer.mjs"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="identity"><span class="brand" aria-label="Sheet">S</span><div class="identity-copy"><p class="eyebrow">SHARED PRESENTATION</p><h1 id="title">Loading presentation…</h1></div></div>
+    <div class="tools" id="tools" hidden>
+      <button id="screens-toggle" class="icon-button" aria-label="Show screen list" aria-controls="sidebar" aria-expanded="true" title="Screen list"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M8 3v14"/></svg><span class="button-label">Screens</span></button>
+      <div class="zoom-switch" aria-label="Screen size"><button id="fit" aria-pressed="true">Fit</button><button id="actual" aria-pressed="false" title="Show at actual size">100%</button></div>
+      <button id="fullscreen" class="icon-button" aria-label="Enter fullscreen" title="Fullscreen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg></button>
+    </div>
+  </header>
+  <main class="layout" id="layout">
+    <aside id="sidebar" hidden aria-label="Screens">
+      <div class="sidebar-title"><span>Screens</span><span id="screen-total" class="badge"></span></div>
+      <nav id="screen-list" aria-label="Presentation screens"></nav>
+      <p class="sidebar-note">A snapshot of the design.<br>Shared with Sheet.</p>
+    </aside>
+    <section class="presentation" aria-label="Presentation viewer">
+      <div id="status" class="status" role="status"><span class="status-mark" aria-hidden="true">↗</span><h2 id="status-title">Opening presentation</h2><p id="status-detail">Getting the screens ready.</p></div>
+      <div id="viewport" class="viewport" hidden tabindex="0" aria-label="Current screen. Use left and right arrow keys to navigate."><div class="image-space"><img id="screen" alt="" draggable="false"></div></div>
+      <footer id="navigation" class="navigation" hidden>
+        <div class="screen-caption"><span id="current-name"></span><span id="current-size"></span></div>
+        <div class="stepper"><button id="previous" class="icon-button" aria-label="Previous screen" title="Previous screen (←)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><output id="position" aria-live="polite" aria-atomic="true"></output><button id="next" class="icon-button" aria-label="Next screen" title="Next screen (→)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button></div>
+        <span class="key-hint"><kbd>←</kbd><kbd>→</kbd> to explore</span>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

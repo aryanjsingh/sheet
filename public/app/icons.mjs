@@ -12,6 +12,7 @@ export const icons = {
   text: svg('<path d="M3 4.5V3h10v1.5M8 3v10M6 13h4" />'),
   image: svg('<rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="6" cy="6.5" r="1.2" /><path d="m2.5 12 3.5-3.5 2.5 2.5 2-2 3 3" />'),
   code: svg('<path d="m5.5 4.5-3 3.5 3 3.5M10.5 4.5l3 3.5-3 3.5" />'),
+  play: svg('<path d="m5 2.5 8 5.5-8 5.5z" />'),
   comment: svg('<path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" />'),
   svg: svg('<path d="M3 13c2-6 4-9 10-10M3 13l2-5M13 3 8 5" /><circle cx="3" cy="13" r="1" /><circle cx="13" cy="3" r="1" />'),
   plus: svg('<path d="M8 3v10M3 8h10" />'),

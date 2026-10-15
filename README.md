@@ -71,6 +71,8 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 - Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
 - **Layers panel:** collapsible tree with drag-to-nest, inline rename, and hide and lock toggles.
 - **Copy link:** right-click a selected board or layer (or several selections) to copy an exact reference. Open it while Sheet is running to select and zoom to those layers, or give it to an agent: `open_file` accepts the entire URL and returns the referenced nodes. Links use existing IDs, survive renames and moves within a file, and require the file locally or through team sync; they are not public sharing links.
+- **Present boards:** use the play button beside Code, **View → Present Boards**, or `⌘Enter` / `Ctrl+Enter` to review one screen at a time. Start from the selected artboard or frame, choose the current page, all pages, frames inside a board, or selected screens, and navigate with `←` / `→` or the screen list. Screens follow page and layer order; hidden screens are skipped. Selecting a frame inside an overview board starts with that board's direct frames; select a subset to leave out headers or alternate versions. Fit the whole screen, inspect at actual size with scrolling, or enter fullscreen. `Esc` leaves fullscreen first; outside fullscreen it returns to the editor with its selection and canvas position preserved.
+- **Share presentation:** expand the option beneath **Connect your agent** in the MCP section. Choose screens, a title, and an expiry, then create a view-only link anyone can open. Links contain a fixed image snapshot; later edits, hidden layers, source files, and team credentials are not included. Copy or open a link, or stop sharing it from the same section. Requires an updated Sheet Cloud server. See [sharing and security details](docs/presentation-sharing.md).
 - **Design panel sections:**
   - Layout (Fixed / Fit / Fill sizing, rotation, flip);
   - Flex (a 3×3 alignment grid, gap, padding);
@@ -196,6 +198,8 @@ Guides for agents (`get_guide`): `sheet-mcp-instructions`, `mobile-status-bar`, 
 | `⇧1` / `⇧2` | Zoom to fit / to selection | `⌥C` | Clip content |
 | `⌘Z` / `⇧⌘Z` | Undo / redo | `⌘⌥C` | Code view |
 | `⌘\` | Hide panels | `⇧⌘K` | Add image |
+| `⌘Enter` / `Ctrl+Enter` | Present boards | `←` / `→` | Previous / next screen in presentation |
+| `Home` / `End` | First / last presented screen | `Esc` | Exit presentation |
 
 ## Development
 

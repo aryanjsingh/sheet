@@ -7,6 +7,7 @@ import { elementFor, drawOverlay } from './canvas.mjs';
 import { kebab, camel, parseDeclarations, splitTopLevel, displayFamily } from '/core/css.mjs';
 import { svgColors } from '/core/svg.mjs';
 import { sizeMode, shownMode, modeLabel } from './sizing.mjs';
+import { presentationShareMarkup, bindPresentationShare } from './presentation-share.mjs';
 
 const panel = $('#inspector');
 let mode = 'design';
@@ -308,16 +309,21 @@ function commentsSection(nodes) {
   return section('Comments', `${threads.map(t => `<div class="thread ${t.status}">${t.messages.map(m => `<div><span class="msg-author">${esc(m.author)}</span><span class="msg-time">${new Date(m.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span><p class="msg-text">${esc(m.text)}</p></div>`).join('')}<div class="thread-actions"><button class="button" data-resolve="${t.id}">${t.status === 'open' ? 'Resolve' : 'Reopen'}</button><button class="button" data-reply="${t.id}">Reply</button></div></div>`).join('')}<textarea class="comment-input" id="comment-input" placeholder="Leave a comment for the team or your agent…" aria-label="New comment"></textarea><div class="p-row one" style="margin-top:8px"><button class="button" id="comment-post">Comment</button></div>`, '', { name: 'comments' });
 }
 
-// ---------- empty selection: Page + MCP ----------
-function pagePanel() {
-  const pg = page();
+// ---------- Page + MCP footer ----------
+function mcpSection() {
   const calls = [];
   for (const a of store.activity.filter(a => a.source === 'agent')) {
     const last = calls.at(-1);
     if (last && last.name === a.name && !a.error && !last.error) last.count++; else calls.push({ ...a, count: 1 });
   }
-  return section('Page', colorRow('pageBackground', pg.background || '#1E1E1E'), '', { name: 'page' })
-    + section('MCP', `<button class="p-wide" id="connect-agent">Connect your agent</button>${calls.length ? `<div class="activity">${calls.slice(0, 8).map(a => `<div class="activity-row ${a.error ? 'err' : ''}" title="${esc(a.error || '')}"><span>${esc(a.name)}${a.count > 1 ? ` <span class="when">×${a.count}</span>` : ''}</span><span class="when">${timeAgo(a.time)}</span></div>`).join('')}</div>` : ''}`, '', { name: 'mcp' });
+  return section('MCP', `<div class="mcp-actions">
+      <button class="mcp-action" id="connect-agent"><span class="mcp-action-icon">${icons.agent}</span><span class="mcp-action-copy"><strong>Connect your agent</strong><small>Use Sheet from Claude, Codex, Cursor, or another MCP client.</small></span><span class="mcp-action-arrow">${icons.arrowRight}</span></button>
+      ${presentationShareMarkup()}
+    </div>${calls.length ? `<div class="activity mcp-activity">${calls.slice(0, 8).map(a => `<div class="activity-row ${a.error ? 'err' : ''}" title="${esc(a.error || '')}"><span>${esc(a.name)}${a.count > 1 ? ` <span class="when">×${a.count}</span>` : ''}</span><span class="when">${timeAgo(a.time)}</span></div>`).join('')}</div>` : ''}`, '', { name: 'mcp' });
+}
+function pagePanel() {
+  const pg = page();
+  return section('Page', colorRow('pageBackground', pg.background || '#1E1E1E'), '', { name: 'page' }) + mcpSection();
 }
 function timeAgo(t) { const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; }
 
@@ -340,13 +346,13 @@ export function connectDialog() {
 // ---------- render ----------
 export function render() {
   const active = document.activeElement;
-  if (panel.contains(active) && active.matches('input:not([type=checkbox]):not([type=color]):not([type=range]), textarea')) return;
+  if (panel.contains(active) && active.matches('input:not([type=checkbox]):not([type=color]):not([type=range]), textarea, select')) return;
   const found = selectedNodes();
   const nodes = found.map(f => f.node);
   const scroll = panel.scrollTop;
   if (!nodes.length) { panel.innerHTML = pagePanel(); bind([]); panel.scrollTop = scroll; return; }
   if (mode === 'code') {
-    panel.innerHTML = section('Code', `<div class="p-seg wide" style="margin-bottom:10px">${[['inline-styles', 'JSX'], ['tailwind', 'Tailwind'], ['html', 'HTML']].map(([f, l]) => `<button class="p-text-btn ${codeFormat === f ? 'on' : ''}" data-code-format="${f}">${l}</button>`).join('')}</div><pre class="code-block" id="code-out">Generating…</pre><div class="p-row one" style="margin-top:8px"><button class="button" id="code-copy">Copy</button></div>`, iconBtn(icons.close, 'data-close-code', 'Back to design'), { name: 'code' });
+    panel.innerHTML = section('Code', `<div class="p-seg wide" style="margin-bottom:10px">${[['inline-styles', 'JSX'], ['tailwind', 'Tailwind'], ['html', 'HTML']].map(([f, l]) => `<button class="p-text-btn ${codeFormat === f ? 'on' : ''}" data-code-format="${f}">${l}</button>`).join('')}</div><pre class="code-block" id="code-out">Generating…</pre><div class="p-row one" style="margin-top:8px"><button class="button" id="code-copy">Copy</button></div>`, iconBtn(icons.close, 'data-close-code', 'Back to design'), { name: 'code' }) + mcpSection();
     bind(nodes); loadCode(nodes[0]); return;
   }
   const n = nodes[0];
@@ -354,7 +360,7 @@ export function render() {
   const container = nodes.length === 1 && ['artboard', 'frame'].includes(n.type);
   if (nodes.every(x => x.type === 'svg-element')) {
     // An SVG element: its blending and its paint (fill and stroke attributes).
-    panel.innerHTML = blendingSection(nodes) + svgPaintSection(nodes) + (nodes.length === 1 ? exportSection(nodes) + cssSection(nodes) : '');
+    panel.innerHTML = blendingSection(nodes) + svgPaintSection(nodes) + (nodes.length === 1 ? exportSection(nodes) + cssSection(nodes) : '') + mcpSection();
     bind(nodes); panel.scrollTop = scroll; return;
   }
   panel.innerHTML = layoutSection(nodes, found[0])
@@ -368,7 +374,8 @@ export function render() {
     + (!text ? shadowSection(nodes, true) : '')
     + filtersSection(nodes)
     + (!text ? selectionColorsSection(nodes) : '')
-    + (nodes.length === 1 ? exportSection(nodes) + cssSection(nodes) + commentsSection(nodes) : '');
+    + (nodes.length === 1 ? exportSection(nodes) + cssSection(nodes) + commentsSection(nodes) : '')
+    + mcpSection();
   bind(nodes);
   panel.scrollTop = scroll;
 }
@@ -389,6 +396,7 @@ function bind(nodes) {
   const q = s => panel.querySelector(s), qa = s => panel.querySelectorAll(s);
   const n = nodes[0];
   q('#connect-agent')?.addEventListener('click', connectDialog);
+  bindPresentationShare(panel, render);
   q('[data-close-code]')?.addEventListener('click', () => { mode = 'design'; render(); });
   qa('[data-code-format]').forEach(b => b.addEventListener('click', () => { codeFormat = b.dataset.codeFormat; render(); }));
   q('#code-copy')?.addEventListener('click', () => copy($('#code-out').textContent));
@@ -551,11 +559,21 @@ function bind(nodes) {
   // CSS + comments
   const details = q('#css-details');
   details?.addEventListener('toggle', () => details.open ? sessionStorage.setItem('sheet-css-open', '1') : sessionStorage.removeItem('sheet-css-open'));
+  let cssApplyVersion = 0, cssSavedVersion = 0;
   q('#css-editor')?.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) q('#css-apply').click(); });
   q('#css-apply')?.addEventListener('click', () => {
-    const next = Object.fromEntries(parseDeclarations(q('#css-editor').value).map(([k, v]) => [camel(k), v]));
+    const editor = q('#css-editor'), submitted = editor.value, version = ++cssApplyVersion;
+    const next = Object.fromEntries(parseDeclarations(submitted).map(([k, v]) => [camel(k), v]));
     const removed = Object.keys(n.styles).filter(k => !(k in next));
-    ui('update_styles', { updates: [{ nodeIds: [n.id], styles: { ...Object.fromEntries(removed.map(k => [k, 'unset'])), ...next } }] }).catch(fail);
+    ui('update_styles', { updates: [{ nodeIds: [n.id], styles: { ...Object.fromEntries(removed.map(k => [k, 'unset'])), ...next } }] }).then(() => {
+      if (!editor.isConnected || version < cssSavedVersion) return;
+      cssSavedVersion = version;
+      // Keyboard Apply keeps the textarea focused, so render may leave this DOM in place.
+      // Advance its saved baseline without replacing edits typed while the save was pending.
+      const draft = editor.value;
+      editor.defaultValue = submitted;
+      editor.value = draft;
+    }).catch(fail);
   });
   q('#css-copy')?.addEventListener('click', () => copy(q('#css-editor').value));
   q('#comment-post')?.addEventListener('click', () => { const t = q('#comment-input').value; if (t.trim()) ui('add_comment', { nodeId: n.id, text: t }).catch(fail); });

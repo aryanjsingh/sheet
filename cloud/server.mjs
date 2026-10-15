@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { walk } from '../src/core/document.mjs';
 import { applyPatch, diff } from '../src/core/patch.mjs';
 import { validId, validAsset, validMessage, validFile } from './protocol.mjs';
+import { createPresentationRoutes } from './presentations.mjs';
 
 const compress = promisify(gzip);
 const acceptsGzip = header => {
@@ -97,8 +98,10 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
   const identity = socket => ({ deviceId: socket.peer.deviceId, name: socket.peer.name, color: socket.peer.color });
   const peers = () => [...sockets].filter(s => s.peer).map(identity);
   const mime = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+  const presentations = await createPresentationRoutes({ dataDir, authorized, logger: log });
   const server = http.createServer(async (req, res) => {
     try {
+      if (await presentations(req, res)) return;
       const url = new URL(req.url, 'http://cloud');
       if (req.method === 'GET' && url.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, files: catalog.size, online: peers().length })); return;

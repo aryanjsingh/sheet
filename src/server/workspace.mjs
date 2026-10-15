@@ -24,6 +24,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   const files = new Map();
   const history = new Map();
   const activity = [];
+  const persistenceErrors = new Map();
   const assets = createAssets(paths.assets, origin);
   let activeFileId = null, openTabs = [], pinnedFileIds = [];
   let queue = Promise.resolve();
@@ -88,18 +89,35 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   }
 
   async function persist(file) {
-    const name = diskName(file), previous = fileNames.get(file.id);
-    const tmp = path.join(filesDir, `.${file.id}.json.tmp`);
-    await fs.writeFile(tmp, JSON.stringify(file));
-    await fs.rename(tmp, path.join(filesDir, name));
-    if (previous && previous !== name) {
-      const old = await fs.stat(path.join(filesDir, previous)).catch(() => null), saved = await fs.stat(path.join(filesDir, name));
-      // Case-only renames can refer to the same file on Windows and Mac; don't delete the new save.
-      if (old && (old.dev !== saved.dev || old.ino !== saved.ino)) await fs.rm(path.join(filesDir, previous), { force: true });
+    const key = `file:${file.id}`;
+    try {
+      const name = diskName(file), previous = fileNames.get(file.id);
+      const tmp = path.join(filesDir, `.${file.id}.json.tmp`);
+      await fs.writeFile(tmp, JSON.stringify(file));
+      await fs.rename(tmp, path.join(filesDir, name));
+      if (previous && previous !== name) {
+        const old = await fs.stat(path.join(filesDir, previous)).catch(() => null), saved = await fs.stat(path.join(filesDir, name));
+        // Case-only renames can refer to the same file on Windows and Mac; don't delete the new save.
+        if (old && (old.dev !== saved.dev || old.ino !== saved.ino)) await fs.rm(path.join(filesDir, previous), { force: true });
+      }
+      fileNames.set(file.id, name);
+      persistenceErrors.delete(key);
+    } catch (error) {
+      persistenceErrors.set(key, error);
+      throw error;
     }
-    fileNames.set(file.id, name);
   }
-  const saveIndex = () => fs.writeFile(path.join(paths.system, 'workspace.json'), JSON.stringify({ activeFileId, openTabs, pinnedFileIds }));
+  async function saveIndex() {
+    try {
+      const target = path.join(paths.system, 'workspace.json');
+      await fs.writeFile(`${target}.tmp`, JSON.stringify({ activeFileId, openTabs, pinnedFileIds }));
+      await fs.rename(`${target}.tmp`, target);
+      persistenceErrors.delete('index');
+    } catch (error) {
+      persistenceErrors.set('index', error);
+      throw error;
+    }
+  }
 
   await saveIndex();
 
@@ -265,6 +283,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
         await fs.rename(path.join(filesDir, name), path.join(dir, `${Date.now()}-${name}`));
       } else await fs.rm(path.join(filesDir, name), { force: true });
       files.delete(file.id); history.delete(file.id); fileNames.delete(file.id);
+      persistenceErrors.delete(`file:${file.id}`);
       removeTab(file.id);
       pinnedFileIds = pinnedFileIds.filter(id => id !== file.id);
       // There is always a file to show: deleting the last one leaves a fresh, empty starter.
@@ -345,6 +364,12 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
 
   return {
     events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, openReference, closeTab, reorderTabs, showFiles, setPinned, log, getFile,
+    // The serial queue recovers from individual errors so editing can continue.
+    // A shutdown barrier must also remember failures: memory may hold changes
+    // that a failed save never wrote. Only a successful normal save clears it.
+    flush: () => serial(() => {
+      if (persistenceErrors.size) throw Error('Some changes could not be saved. Check available disk space and folder access, then save the affected design again before reloading.');
+    }),
     get openTabs() { return [...openTabs]; },
     get pinnedFileIds() { return [...pinnedFileIds]; },
     get activeFileId() { return activeFileId; },

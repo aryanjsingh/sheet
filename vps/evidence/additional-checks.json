@@ -1,0 +1,133 @@
+{
+  "checked_at_utc": "2026-10-15T10:41:42.402220+00:00",
+  "memory.stat": "anon 575377408\nfile 151744512\nkernel 289767424\nkernel_stack 163840\npagetables 8216576\nsec_pagetables 0\npercpu 64\nsock 0\nvmalloc 0\nshmem 0\nzswap 0\nzswapped 0\nfile_mapped 102400\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 471461888\nactive_anon 103915520\ninactive_file 151068672\nactive_file 675840\nunevictable 0\nslab_reclaimable 280584472\nslab_unreclaimable 783872\nslab 281368344\nworkingset_refault_anon 0\nworkingset_refault_file 3006\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgdemote_proactive 0\npgpromote_success 0\npgscan 41597945\npgsteal 41597944\npswpin 0\npswpout 0\npgscan_kswapd 4412\npgscan_direct 41593533\npgscan_khugepaged 0\npgscan_proactive 0\npgsteal_kswapd 4412\npgsteal_direct 41593532\npgsteal_khugepaged 0\npgsteal_proactive 0\npgfault 16024769\npgmajfault 2\npgrefill 80038\npgactivate 1\npgdeactivate 1\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 0\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0\n",
+  "memory.events": "low 0\nhigh 0\nmax 387277\noom 0\noom_kill 0\noom_group_kill 0\n",
+  "memory.current": "1016889344\n",
+  "memory.max": "1073741824\n",
+  "sheet_environment": {
+    "SHEET_CLOUD_PORT": "7101",
+    "SHEET_CLOUD_HOST": "127.0.0.1",
+    "SHEET_CLOUD_DATA": "/srv/sheet/data",
+    "SHEET_TEAM_KEY": "[REDACTED]"
+  },
+  "latest_backup": {
+    "path": "/srv/sheet/data-backups/2026-10-15-001350.tar.gz",
+    "gzip_integrity": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "backup_journal_summary": [
+    {
+      "utc": "2026-10-12T00:03:35.786526+00:00",
+      "message": "Starting sheet-cloud-backup.service - Sheet Cloud daily backup..."
+    },
+    {
+      "utc": "2026-10-12T00:03:37.458096+00:00",
+      "message": "tar: [data path omitted]: file changed as we read it"
+    },
+    {
+      "utc": "2026-10-12T00:03:40.175875+00:00",
+      "message": "sheet-cloud-backup.service: Main process exited, code=exited, status=1/FAILURE"
+    },
+    {
+      "utc": "2026-10-12T00:03:40.181103+00:00",
+      "message": "sheet-cloud-backup.service: Failed with result 'exit-code'."
+    },
+    {
+      "utc": "2026-10-13T00:01:44.656391+00:00",
+      "message": "Starting sheet-cloud-backup.service - Sheet Cloud daily backup..."
+    },
+    {
+      "utc": "2026-10-13T00:01:46.310738+00:00",
+      "message": "tar: [data path omitted]: file changed as we read it"
+    },
+    {
+      "utc": "2026-10-13T00:01:50.757307+00:00",
+      "message": "sheet-cloud-backup.service: Main process exited, code=exited, status=1/FAILURE"
+    },
+    {
+      "utc": "2026-10-13T00:01:50.757880+00:00",
+      "message": "sheet-cloud-backup.service: Failed with result 'exit-code'."
+    },
+    {
+      "utc": "2026-10-14T00:01:37.219094+00:00",
+      "message": "Starting sheet-cloud-backup.service - Sheet Cloud daily backup..."
+    },
+    {
+      "utc": "2026-10-14T00:01:38.804631+00:00",
+      "message": "tar: [data path omitted]: file changed as we read it"
+    },
+    {
+      "utc": "2026-10-14T00:01:43.277388+00:00",
+      "message": "sheet-cloud-backup.service: Main process exited, code=exited, status=1/FAILURE"
+    },
+    {
+      "utc": "2026-10-14T00:01:43.277743+00:00",
+      "message": "sheet-cloud-backup.service: Failed with result 'exit-code'."
+    },
+    {
+      "utc": "2026-10-15T00:13:50.782236+00:00",
+      "message": "Starting sheet-cloud-backup.service - Sheet Cloud daily backup..."
+    },
+    {
+      "utc": "2026-10-15T00:13:56.631192+00:00",
+      "message": "Finished sheet-cloud-backup.service - Sheet Cloud daily backup."
+    }
+  ],
+  "deployed_source_sha256": {
+    "cloud/package.json": "ecf7e8cec607cd35e51ea00f6692a835dfaa30a2162ded9c90c0678c83ce20e9",
+    "cloud/package-lock.json": "cf21871efe150ea8080f41d6f01f8800c417fc70f76aaa14c5bc55fa1cef3d9f",
+    "cloud/server.mjs": "1f47454cf708fcd60956bfa00f69a63ddf29ee0af33e5861c45878e5d2d05915",
+    "cloud/protocol.mjs": "280c10792f9a76ea351ea9e3920555c5a87ab53a6c7c01de742e8987c6e8effe",
+    "cloud/live-check.mjs": "332682551cb85f811c3f70c9a9998e96bf38695dbe2a2b38d7dba5bb0d1d08bb",
+    "src/core/svg.mjs": "89ee37e5233e8f140ca80d29126d3b2e209f411fe265c1f9cad8aa8344ee919b",
+    "src/core/css.mjs": "4529e000737a0d8b68e429b5604beb4df75c94050539f1179960465cf96490f9",
+    "src/core/html-import.mjs": "e911fbdcaf9a2c24054535a8c37c239df6cd5f57b677c0b27038a9bbc324079f",
+    "src/core/tailwind.mjs": "108b2fa9bdf6d71567f8218fc34ea8738ef9e825a17bf10c1e27c85930c01afa",
+    "src/core/render.mjs": "13e2dc282b08f1e9ba0d1bf51962e536259e65c3b0c9c8a69979a678cba7104d",
+    "src/core/patch.mjs": "1ed491c52f7066235d3325ec183dc823bb2ab80ea5fbaea68d1c1afe1c0f995c",
+    "src/core/document.mjs": "81beb47b5ce9974eca6a086c438fb3ebc17797c3602f88c9942390e387e1e274",
+    "src/core/gradient.mjs": "7d0bed46a77b7a3f7a02bcf09e6e24d51cdeeafa846e0f6a5650ca29293fe4f4",
+    "src/core/style-order.mjs": "0f320cb450fa429a0e6cda0d0a71ef9cc8c25d2debefc9963cc169aa169cb4b4",
+    "src/core/jsx.mjs": "6e2a700d9338b1a0c17660f79204f225defb1a94f74c0f10e01a47b79f91e23f"
+  },
+  "instawaive_live_release": "/srv/instawaive/releases/b2b2c64",
+  "instawaive_node": {
+    "exit_code": 0,
+    "stdout": "v24.11.0",
+    "stderr": ""
+  },
+  "sheet_account": {
+    "exit_code": 0,
+    "stdout": "uid=995(sheet) gid=987(sheet) groups=987(sheet)",
+    "stderr": ""
+  },
+  "ubuntu_account": {
+    "exit_code": 0,
+    "stdout": "uid=1001(ubuntu) gid=1001(ubuntu) groups=1001(ubuntu),4(adm),24(cdrom),27(sudo),30(dip),101(lxd)",
+    "stderr": ""
+  },
+  "host_public_key_fingerprints": {
+    "/etc/ssh/ssh_host_ed25519_key.pub": {
+      "exit_code": 0,
+      "stdout": "256 SHA256:/ngakvbYlScADxwSGjSqRTnTqPhZl6soSjFK+uIyWKY root@aryan (ED25519)",
+      "stderr": ""
+    },
+    "/etc/ssh/ssh_host_ecdsa_key.pub": {
+      "exit_code": 0,
+      "stdout": "256 SHA256:GfOWbLHkeFY/uyGOBBO38aB6TIaKACsPojwlrzKpKwM root@aryan (ECDSA)",
+      "stderr": ""
+    },
+    "/etc/ssh/ssh_host_rsa_key.pub": {
+      "exit_code": 0,
+      "stdout": "3072 SHA256:pCUqkqR9jcvHeQOAGsWW4DmctHp1AEVHTDR99R7+X70 root@aryan (RSA)",
+      "stderr": ""
+    }
+  },
+  "backup_size_summary": {
+    "final_archives": 9,
+    "temporary_archives": 3
+  }
+}

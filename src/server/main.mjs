@@ -17,6 +17,7 @@ import { createFonts } from './fonts.mjs';
 import { createBrowser } from './browser.mjs';
 import { createFilePreviews } from './file-previews.mjs';
 import { createUpdates } from './updates.mjs';
+import { createPresentations } from './presentations.mjs';
 import { TOOLS, createToolHandlers } from './tools.mjs';
 import { SERVER_INSTRUCTIONS } from './guide.mjs';
 import { createSync, readCloudConfig } from './sync.mjs';
@@ -26,7 +27,8 @@ import { PROJECT_ROOT, sheetPaths, prepareDataDir } from './paths.mjs';
 const { version, repository } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
 
 // Start Sheet: the editor, its live-update stream and the MCP endpoint, all on one local port.
-// Returns { origin, paths, stop }. Used by `npm start` (below) and by the desktop app.
+// Returns { origin, paths, stop, prepareReload, cancelReload }. Used by `npm start`
+// (below) and by the desktop app. Reload control stays in-process, never on HTTP.
 // The packaged desktop app passes `installUpdate({ archive, version, workDir })`, which
 // replaces the app and restarts it; other copies can check for updates but not install them.
 export async function startSheet({ port = Number(process.env.PORT || 4317), dataDir, installUpdate = null } = {}) {
@@ -44,6 +46,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   const browser = createBrowser(fonts);
   const ws = await createWorkspace(paths, { origin, oklab: keys => browser.oklab(keys), resolveFont: (family, weight, italic) => fonts.resolve(family, weight, italic) });
   const sync = await createSync({ ws, paths, config, origin });
+  const presentations = createPresentations({ ws, browser, paths });
   const previews = createFilePreviews({ ws, fonts, browser, origin, cacheDir: path.join(paths.system, 'cache', 'file-previews') });
   const updates = createUpdates({ version, repository: process.env.SHEET_UPDATE_REPOSITORY || repository });
   let installing = false;
@@ -144,6 +147,8 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
 
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const allowedOrigins = new Set([origin, `http://localhost:${port}`]);
+  const activeRequests = new Map();
+  let acceptingWork = true, reloadPreparation = null;
 
   const server = http.createServer(async (req, res) => {
     // DNS-rebinding and cross-site protection: only this machine's editor may talk to Sheet.
@@ -151,6 +156,19 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     // Hosted assets are public by unguessable URL; fonts load cross-origin, so they skip the origin check.
     const publicAsset = req.method === 'GET' && url.pathname.startsWith('/file-assets/');
     if (!allowedHosts.has(req.headers.host) || (req.headers.origin && !allowedOrigins.has(req.headers.origin) && !publicAsset)) { res.writeHead(403); res.end('Forbidden'); return; }
+    // Track handlers, not sockets: disconnected callers may still have a write
+    // running. SSE and assets remain available while an accepted render finishes.
+    const work = url.pathname === '/mcp' || (url.pathname.startsWith('/api/') && !['/api/bootstrap', '/api/events', '/api/health', '/api/fonts.css'].includes(url.pathname));
+    let complete;
+    if (work) {
+      if (!acceptingWork) {
+        res.setHeader('Retry-After', '1');
+        sendJSON(res, 503, { error: 'Sheet is reloading. Please try again in a moment.' });
+        return;
+      }
+      const pendingRequest = new Promise(resolve => { complete = () => { activeRequests.delete(pendingRequest); resolve(); }; });
+      activeRequests.set(pendingRequest, { pathname: url.pathname, method: req.method });
+    }
     try {
       if (url.pathname === '/mcp') {
         if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
@@ -180,6 +198,11 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     if (url.pathname === '/api/fonts.css') { const css = await fonts.css(url.searchParams.getAll('family')); res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'max-age=3600' }); res.end(css); return; }
       if (url.pathname.startsWith('/api/')) {
         if (req.headers.authorization !== `Bearer ${token}`) { sendJSON(res, 401, { error: 'Unauthorized' }); return; }
+        if (url.pathname === '/api/presentations/progress' && req.method === 'GET') { sendJSON(res, 200, { publishing: presentations.progress(url.searchParams.get('fileId')) }); return; }
+        if (url.pathname === '/api/presentations' && req.method === 'GET') { sendJSON(res, 200, await presentations.list(url.searchParams.get('fileId'))); return; }
+        if (url.pathname === '/api/presentations' && req.method === 'POST') { sendJSON(res, 201, await presentations.create(await body(req, 24_000))); return; }
+        const presentation = /^\/api\/presentations\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
+        if (presentation && req.method === 'DELETE') { sendJSON(res, 200, await presentations.revoke(presentation[1])); return; }
         if (url.pathname === '/api/file-preview') {
           if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
           const { bytes, degraded } = await previews.get(url.searchParams.get('fileId'));
@@ -242,7 +265,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     } catch (e) {
       if (res.headersSent) { res.end(); return; }
       sendJSON(res, e.status || (e.code === 'ENOENT' ? 404 : 400), { error: e.message });
-    }
+    } finally { complete?.(); }
   });
 
   try {
@@ -253,20 +276,65 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   } catch (e) { await sync.stop(); await previews.close(); await browser.close(); throw e; }
   const heartbeat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
   let stopping = null;
+  function cancelReload() {
+    if (!stopping) acceptingWork = true;
+  }
+  function prepareReload({ timeoutMs = 15_000 } = {}) {
+    if (stopping) return Promise.reject(Error('Sheet is already closing.'));
+    if (reloadPreparation) return reloadPreparation;
+    const accepted = [...activeRequests.values()];
+    if (installing || accepted.some(request => request.pathname === '/api/updates/install' && request.method === 'POST')) return Promise.reject(Error('Wait for the update installation to finish before reloading.'));
+    if (presentations.isPublishing || accepted.some(request => request.pathname === '/api/presentations' && request.method === 'POST')) return Promise.reject(Error('Wait for the presentation link to finish preparing before reloading.'));
+    // Set the gate synchronously before awaiting any accepted operation.
+    acceptingWork = false;
+    let timeout;
+    const drain = (async () => {
+      await Promise.all([...activeRequests.keys()]);
+      await ws.flush();
+    })();
+    reloadPreparation = Promise.race([
+      drain,
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('Sheet is still finishing work. Nothing was interrupted. Try reloading again shortly.')), timeoutMs); }),
+    ]).catch(error => { cancelReload(); throw error; }).finally(() => {
+      clearTimeout(timeout);
+      reloadPreparation = null;
+    });
+    return reloadPreparation;
+  }
   async function stop() {
-    stopping ||= (async () => {
+    if (stopping) return stopping;
+    let syncPaused = false, closing = false;
+    stopping = (async () => {
+      acceptingWork = false;
+      await Promise.allSettled([...activeRequests.keys()]);
+      await ws.flush();
+      syncPaused = true;
+      await sync.stop();
+      // An already queued sync message may have saved a remote change while it
+      // was shutting down. Keep the workspace alive until that write is done.
+      await ws.flush();
+      closing = true;
       clearInterval(heartbeat);
       if (pending) clearTimeout(pending);
       for (const c of clients) c.end();
       clients.clear();
-      await sync.stop();
       await previews.close();
       await browser.close();
       await new Promise(r => { server.close(r); server.closeAllConnections?.(); setTimeout(r, 1500).unref(); });
-    })();
+    })().catch(async error => {
+      // Before any resource is closed, a save failure is fully recoverable.
+      // Restore sync if its final queued save failed; only browser/resource
+      // cleanup is irreversible. Never advertise a partially closed server.
+      if (!closing) {
+        if (syncPaused) await sync.resume();
+        stopping = null;
+        acceptingWork = true;
+      }
+      throw error;
+    });
     return stopping;
   }
-  return { origin, paths, stop };
+  return { origin, paths, stop, prepareReload, cancelReload };
 }
 
 // `node src/server/main.mjs` / `npm start`: run until Ctrl-C.

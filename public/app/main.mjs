@@ -3,14 +3,16 @@ import './team.mjs';
 import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, h, esc, menu, dialog, toast, fail, copy, tooltip } from './ui-kit.mjs';
-import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, isTyping, startEditing } from './canvas.mjs';
+import { render as renderCanvas, setTool, setZoom, zoomToFit, view, elementFor, finishEditing, finishPen, isTyping, startEditing } from './canvas.mjs';
 import { render as renderLeft } from './left-panel.mjs';
 import { render as renderInspector, connectDialog, toggleCode } from './inspector.mjs';
 import './tabs.mjs';
 import './updates.mjs';
+import { restoreReloadView } from './reload.mjs';
 import './cursors.mjs';
 import { renderNode } from '/core/render.mjs';
 import { selectionLink } from '/core/links.mjs';
+import { openPresentation, isPresenting } from './presentation.mjs';
 
 // ---------- tool rail ----------
 const TOOLS = [
@@ -53,6 +55,27 @@ $('#zoom-button').addEventListener('click', e => menu(e.currentTarget, [
 $('#export-button').addEventListener('click', exportDialog);
 $('#code-button').innerHTML = icons.code;
 $('#code-button').addEventListener('click', () => { toggleCode(); $('#code-button').classList.toggle('on'); });
+const presentButton = $('#present-button');
+presentButton.innerHTML = icons.play;
+presentButton.title = `Present boards  ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}Enter`;
+// Keep any inline text focused until its save has completed before previewing it.
+presentButton.addEventListener('pointerdown', e => e.preventDefault());
+presentButton.addEventListener('click', present);
+document.addEventListener('sheet:present', present);
+on(() => { presentButton.disabled = !store.activeFileId; });
+let openingPresentation = false;
+async function present() {
+  if (!store.activeFileId || openingPresentation || isPresenting() || $('#dialog').open || document.querySelector('.menu')) return;
+  openingPresentation = true;
+  try {
+    await finishEditing();
+    await finishPen();
+    setTool('select');
+    presentButton.focus({ preventScroll: true });
+    await openPresentation();
+  } catch (error) { fail(error); }
+  finally { openingPresentation = false; }
+}
 document.addEventListener('sheet:wrap-flex', () => cmd.wrapFlex());
 $('#empty-artboard').addEventListener('click', newArtboardDialog);
 $('#empty-connect').addEventListener('click', connectDialog);
@@ -178,7 +201,7 @@ function exportDialog() {
 
 const SHORTCUTS = [['Move / Hand', 'V / H'], ['Frame / Rectangle / Text', 'F / R / T'], ['Comment', 'C'], ['Pan', 'Space + drag, or scroll'], ['Zoom', '⌘ + scroll, pinch, ⌘+ / ⌘−'], ['Zoom to fit / selection / 100%', '⇧1 / ⇧2 / ⌘0'], ['Select inside / parent', 'Double-click or Enter / Esc'], ['Select deepest layer', '⌘ + click'], ['Next / previous sibling', 'Tab / ⇧Tab'], ['Edit text', 'Double-click, Esc to finish'], ['Undo / Redo', '⌘Z / ⇧⌘Z'], ['Copy / Cut / Paste', '⌘C / ⌘X / ⌘V'], ['Duplicate / Delete', '⌘D / ⌫'], ['Group / Ungroup', '⌘G / ⇧⌘G'], ['Bring forward / Send backward', '⌘] / ⌘['], ['Nudge / reorder in auto layout', 'Arrows (⇧ ×10)'], ['Hide / Lock', '⇧⌘H / ⇧⌘L'], ['Select all', '⌘A'], ['Toggle panels', '⌘\\'], ['Paste HTML / Add image', '⌘V / ⇧⌘K']];
 function shortcutsDialog() {
-  dialog({ title: 'Keyboard shortcuts', body: `<div class="shortcut-grid">${SHORTCUTS.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>` });
+  dialog({ title: 'Keyboard shortcuts', body: `<div class="shortcut-grid">${[...SHORTCUTS, ['Present boards', '⌘Enter / Ctrl+Enter'], ['Previous / next presented board', '← / →'], ['Exit presentation', 'Esc']].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>` });
 }
 
 // ---------- editing commands ----------
@@ -311,9 +334,10 @@ document.addEventListener('sheet:context', e => contextMenu(e.detail.x, e.detail
 
 // ---------- keyboard ----------
 addEventListener('keydown', e => {
-  if (!store.activeFileId || e.defaultPrevented || isTyping(e) || $('#dialog').open || document.querySelector('.menu')) return;
+  if (!store.activeFileId || e.defaultPrevented || isPresenting() || isTyping(e) || $('#dialog').open || document.querySelector('.menu')) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   const act = fn => { e.preventDefault(); fn(); };
+  if (mod && k === 'enter') return act(present);
   if (mod && k === 'z') return act(e.shiftKey ? cmd.redo : cmd.undo);
   if (mod && k === 'y') return act(cmd.redo);
   if (mod && k === 'c') return act(() => copySelection());
@@ -372,6 +396,7 @@ addEventListener('keydown', e => {
 // ---------- boot ----------
 try {
   const { target, linkError } = await bootstrap();
+  restoreReloadView({ keepSelection: !target });
   setTool('select');
   emit('state');
   if (target?.nodeIds.length) requestAnimationFrame(() => zoomToFit(target.nodeIds));

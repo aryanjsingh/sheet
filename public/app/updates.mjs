@@ -5,7 +5,8 @@ import { icons } from './icons.mjs';
 import { $, toast, fail } from './ui-kit.mjs';
 
 const button = $('#strip-update');
-let status = null, busy = false, restarting = false, initialized = false;
+let status = null, busy = false, restarting = false, initialized = false, installing = false, reloading = false;
+export const isUpdateInstalling = () => installing || restarting;
 // A manual check shows its answer on the button for a few seconds, next to the toast.
 let checking = false, outcome = null, outcomeTimer = 0;
 const native = () => document.documentElement.classList.contains('in-app');
@@ -25,7 +26,7 @@ function render() {
   button.querySelector('.update-label').textContent = label;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-busy', String(busy || restarting));
-  button.disabled = busy || restarting || !store.token;
+  button.disabled = busy || restarting || reloading || !store.token;
   button.classList.toggle('available', !!available);
   button.title = status?.error?.message || (available
     ? `Install Sheet ${status.latestVersion} and restart`
@@ -57,20 +58,22 @@ async function check(manual = false) {
 }
 
 async function install() {
-  busy = true; render();
+  if (reloading) return;
+  busy = true; installing = true; render();
   try {
     const result = await (await request('/api/updates/install', 'POST')).json();
     restarting = true;
     toast(`Sheet ${result.version} is installed. Restarting…`);
   } catch (error) { fail(error); }
-  finally { busy = false; render(); }
+  finally { busy = false; installing = false; render(); }
 }
 
 button.addEventListener('click', () => {
-  if (busy || restarting || !native()) return;
+  if (busy || restarting || reloading || !native()) return;
   if (isAvailable()) install();
   else check(true);
 });
+document.addEventListener('sheet:reload-state', event => { reloading = event.detail?.busy === true; render(); });
 function initialize() {
   if (initialized || !store.token || !native()) return;
   initialized = true;

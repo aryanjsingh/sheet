@@ -3,6 +3,8 @@ import { locate, walk, pageOf } from '/core/document.mjs';
 
 const listeners = new Set();
 const presenceListeners = new Set();
+const pendingWrites = new Set();
+let writeFailures = 0, lastWriteError = null;
 export const store = {
   token: null, origin: '', root: '', team: { status: 'off', peers: [], pending: 0 },
   file: null, files: [], activeFileId: null, openTabs: [], pinnedFileIds: [], history: { undo: false, redo: false }, activity: [],
@@ -39,7 +41,7 @@ function apply(snapshot) {
   store.pinnedFileIds = snapshot.pinnedFileIds || [];
   store.history = snapshot.history;
   store.activity = snapshot.activity;
-  if (prevFile && prevFile !== store.file.id) { clearTimeout(selectTimer); store.selection = []; }
+  if (prevFile && prevFile !== store.file.id) { clearTimeout(selectTimer); pendingSelection = null; store.selection = []; }
   store.selection = store.selection.filter(id => locate(store.file, id));
 }
 
@@ -61,10 +63,41 @@ export async function post(path, body) {
 }
 
 // Editor operations: mutations, undo, selection, files.
-export async function ui(op, args = {}) {
-  const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
-  if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || op === 'open_reference' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
-  return result;
+export function ui(op, args = {}) {
+  const request = (async () => {
+    const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
+    if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || op === 'open_reference' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
+    return result;
+  })();
+  pendingWrites.add(request);
+  request.then(() => pendingWrites.delete(request), error => {
+    pendingWrites.delete(request);
+    lastWriteError = error;
+    writeFailures++;
+  });
+  return request;
+}
+
+// Capture before finishing inline editors: their error handlers may catch a failed
+// save before the reload flow reaches its final drain.
+export const pendingWriteCheckpoint = () => writeFailures;
+export async function flushPendingWrites({ since = writeFailures, timeoutMs = 30000 } = {}) {
+  let timeout;
+  const drain = async () => {
+    do {
+      flushSelection();
+      await Promise.allSettled([...pendingWrites]);
+      if (writeFailures > since) throw lastWriteError;
+      // Writes triggered by a completed save must join this drain too.
+      await Promise.resolve();
+    } while (pendingWrites.size || pendingSelection);
+    if (writeFailures > since) throw lastWriteError;
+  };
+  try {
+    await Promise.race([drain(), new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(Error('Saving is taking longer than expected. Sheet stayed open; try Reload again once your connection recovers.')), timeoutMs);
+    })]);
+  } finally { clearTimeout(timeout); }
 }
 
 // Agent tools, used by the editor for read-only helpers (JSX, screenshots, fonts).
@@ -76,12 +109,20 @@ export async function tool(name, args = {}) {
   try { return JSON.parse(last); } catch { return last ?? data.content; }
 }
 
-let selectTimer;
+let selectTimer, pendingSelection;
+function flushSelection() {
+  clearTimeout(selectTimer);
+  selectTimer = null;
+  const commit = pendingSelection;
+  pendingSelection = null;
+  commit?.();
+}
 export function select(ids, { silent = false } = {}) {
   store.selection = [...new Set(ids)].filter(id => locate(store.file, id));
   clearTimeout(selectTimer);
   const fileId = store.file.id;
-  selectTimer = setTimeout(() => ui('select', { fileId, nodeIds: store.file.id === fileId ? store.selection : [] }).catch(() => {}), 120);
+  pendingSelection = () => ui('select', { fileId, nodeIds: store.file.id === fileId ? store.selection : [] }).catch(() => {});
+  selectTimer = setTimeout(flushSelection, 120);
   if (!silent) emit('selection');
 }
 

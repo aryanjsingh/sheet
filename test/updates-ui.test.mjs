@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 
-const source = (await fs.readFile(new URL('../public/app/updates.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
+const source = (await fs.readFile(new URL('../public/app/updates.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const markup = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const current = { status: 'current', currentVersion: '1.1.2', latestVersion: '1.1.2', available: false, error: null };
 const available = { status: 'available', currentVersion: '1.1.2', latestVersion: '1.2.0', available: true, asset: { name: 'Sheet-1.2.0-mac-arm64.zip', size: 4 }, error: null };

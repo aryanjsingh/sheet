@@ -24,13 +24,15 @@ test('native strip reserves window controls before styles load; browser mode sta
   }
 });
 
-async function desktop(platform, { packaged = false, version = '1.1.5', files = {} } = {}) {
+async function desktop(platform, { packaged = false, version = '1.1.5', files = {}, hooks = {} } = {}) {
   let ready, menu, window, started = null;
   const scripts = [], listeners = new Map(), createdFolders = [], existingFiles = new Set(), written = new Map(Object.entries(files)), removed = [], dialogs = [], quits = [], timers = [], updates = [];
+  const ipc = new Map(), lifecycle = [];
   class BrowserWindow {
     constructor(options) {
       window = this; this.options = options;
       this.webContents = {
+        mainFrame: { origin: 'http://127.0.0.1:4317' },
         setWindowOpenHandler() {}, on: (event, callback) => listeners.set(event, callback), once: (event, callback) => listeners.set(`once:${event}`, callback),
         executeJavaScript: async script => { scripts.push(script); },
       };
@@ -39,9 +41,12 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
     once() {}
     on(event, callback) { listeners.set(event, callback); }
     isFullScreen() { return !!this.fullscreen; }
+    getNormalBounds() { return { x: 20, y: 30, width: 1280, height: 800 }; }
+    isMaximized() { return false; }
   }
   vm.runInNewContext(source, {
-    process: { platform, pid: 4242 }, path, BrowserWindow, nativeTheme: {}, clipboard: {}, shell: {},
+    process: { platform, pid: 4242 }, path, PROJECT_ROOT: '/project', BrowserWindow, nativeTheme: {}, clipboard: {}, shell: {},
+    ipcMain: { handle: (name, callback) => ipc.set(name, callback) },
     fs: {
       mkdirSync: folder => createdFolders.push(folder), existsSync: file => existingFiles.has(file),
       writeFileSync: (file, data) => written.set(file, data), rmSync: file => { removed.push(file); written.delete(file); },
@@ -49,21 +54,97 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
     },
     dialog: { showMessageBox: async options => { dialogs.push(options); } },
     app: { setName() {}, isPackaged: packaged, getVersion: () => version, getPath: name => name === 'exe' ? '/Applications/Sheet.app/Contents/MacOS/Sheet' : name,
-      quit: () => quits.push(true), requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: callback => { ready = callback; } }) },
+      quit: () => quits.push(true), requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: callback => { ready = callback; } }),
+      relaunch: () => lifecycle.push('relaunch'), exit: code => lifecycle.push(`exit:${code}`) },
     setTimeout: (callback, delay) => timers.push({ callback, delay }),
-    startSheet: async options => { started = options; return { paths: { root: 'data', exports: 'exports', system: 'system' }, stop: async () => {} }; },
+    startSheet: async options => { started = options; return { paths: { root: 'data', exports: 'exports', system: 'system' },
+      prepareReload: async () => { lifecycle.push('prepare'); await hooks.prepare?.(); },
+      cancelReload: () => lifecycle.push('cancel'), stop: async () => { lifecycle.push('stop'); await hooks.stop?.(); } }; },
     prepareUpdate: async options => { updates.push(['prepare', options]); return { plan: true }; },
     launchUpdate: (plan, options) => updates.push(['launch', plan, options]),
     Menu: { buildFromTemplate: t => t, setApplicationMenu: t => { menu = t; } },
-    session: { defaultSession: { on: (event, callback) => listeners.set(event, callback) } },
+    session: { defaultSession: { on: (event, callback) => listeners.set(event, callback),
+      clearCache: async () => { lifecycle.push('http-cache'); await hooks.cache?.(); },
+      clearCodeCaches: async () => { lifecycle.push('code-cache'); }, flushStorageData: () => lifecycle.push('flush-storage') } },
     sheetPaths: () => ({ root: 'data', exports: 'exports', system: 'system' }),
     // A packaged app starts its own server; a development app reuses an existing one.
     safeFileName, AbortSignal, fetch: async () => packaged ? { ok: false } : { ok: true, json: async () => ({ app: 'sheet', data: 'data' }) },
   });
   await ready();
   await listeners.get('did-finish-load')();
-  return { menu, window, scripts, listeners, createdFolders, existingFiles, written, removed, dialogs, quits, timers, updates, started: () => started };
+  return { menu, window, scripts, listeners, createdFolders, existingFiles, written, removed, dialogs, quits, timers, updates, lifecycle,
+    reload: event => ipc.get('sheet:reload')(event || { sender: window.webContents, senderFrame: window.webContents.mainFrame }), started: () => started };
 }
+
+test('Reload uses a sandboxed fixed-action bridge and routes the keyboard menu through editor saving', async () => {
+  const e = await desktop('darwin', { packaged: true });
+  assert.equal(e.window.options.webPreferences.preload, '/project/app/preload.cjs');
+  assert.equal(e.window.options.webPreferences.sandbox, true);
+  const item = e.menu.find(menu => menu.label === 'View').submenu.find(item => item.label === 'Reload Sheet');
+  assert.equal(item.accelerator, 'CmdOrCtrl+R');
+  await item.click();
+  assert.match(e.scripts.at(-1), /sheet:reload/);
+  const preload = await fs.readFile(new URL('../app/preload.cjs', import.meta.url), 'utf8');
+  const calls = []; let bridge;
+  vm.runInNewContext(preload, { require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { assert.equal(name, 'sheetDesktop'); bridge = value; } }, ipcRenderer: { invoke: (...args) => calls.push(args) } }) });
+  bridge.reload('untrusted argument');
+  assert.deepEqual(calls, [['sheet:reload']]);
+});
+
+test('Reload drains work, clears HTTP and code caches, then relaunches exactly once', async () => {
+  let finish; const waiting = new Promise(resolve => { finish = resolve; });
+  const e = await desktop('darwin', { packaged: true, hooks: { prepare: () => waiting } });
+  const reload = e.reload();
+  assert.deepEqual(e.lifecycle, ['prepare']);
+  await e.reload();
+  assert.deepEqual(e.lifecycle, ['prepare'], 'repeat clicks cannot queue another process');
+  finish(); await reload;
+  assert.deepEqual(e.lifecycle, ['prepare', 'http-cache', 'code-cache', 'flush-storage', 'stop', 'relaunch']);
+  assert.equal(JSON.parse(e.written.get(path.join('system', 'reload.json'))).bounds.width, 1280);
+  e.timers.at(-1).callback();
+  assert.equal(e.lifecycle.at(-1), 'exit:0');
+});
+
+test('untrusted frames and windows cannot request a native restart', async () => {
+  const e = await desktop('darwin', { packaged: true });
+  for (const event of [
+    { sender: {}, senderFrame: e.window.webContents.mainFrame },
+    { sender: e.window.webContents, senderFrame: null },
+    { sender: e.window.webContents, senderFrame: { origin: 'http://127.0.0.1:4317' } },
+  ]) await assert.rejects(e.reload(event), /only available from the Sheet editor/);
+  e.window.webContents.mainFrame.origin = 'https://untrusted.example';
+  await assert.rejects(e.reload(), /only available from the Sheet editor/);
+  assert.deepEqual(e.lifecycle, []);
+});
+
+test('Reload reports an external server without stopping it or clearing user storage', async () => {
+  const e = await desktop('darwin');
+  await assert.rejects(e.reload(), /server started separately/);
+  assert.deepEqual(e.lifecycle, []);
+});
+
+test('save or cache failure cancels preparation and leaves the app available for retry', async () => {
+  for (const stage of ['prepare', 'cache']) {
+    let failed = true;
+    const e = await desktop('darwin', { packaged: true, hooks: { [stage]: () => { if (failed) throw Error('retry safely'); } } });
+    await assert.rejects(e.reload(), /retry safely/);
+    assert.equal(e.lifecycle.at(-1), 'cancel');
+    assert.ok(!e.lifecycle.includes('stop'));
+    assert.ok(!e.lifecycle.includes('relaunch'));
+    failed = false;
+    await e.reload();
+    assert.equal(e.lifecycle.at(-1), 'relaunch');
+  }
+});
+
+test('a recent reload restores window geometry while expired markers are ignored', async () => {
+  const marker = path.join('system', 'reload.json');
+  for (const [requestedAt, expected] of [[Date.now(), 1280], [Date.now() - 300_000, 1440]]) {
+    const e = await desktop('darwin', { packaged: true, files: { [marker]: JSON.stringify({ version: 1, requestedAt, bounds: { x: 20, y: 30, width: 1280, height: 800 } }) } });
+    assert.equal(e.window.options.width, expected);
+    assert.ok(e.removed.includes(marker));
+  }
+});
 
 test('Windows uses native right-side controls and exposes team and tab actions in File', async () => {
   const { menu, window, scripts } = await desktop('win32');
@@ -83,6 +164,16 @@ test('Windows uses native right-side controls and exposes team and tab actions i
   assert.ok(file.some(i => i.role === 'quit'));
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.in-app\.win #strip \{ padding-left: 8px; padding-right: 140px; \}/);
+});
+
+test('Present Boards is available from the native View menu on macOS and Windows', async () => {
+  for (const platform of ['darwin', 'win32']) {
+    const { menu, scripts } = await desktop(platform);
+    const present = menu.find(item => item.label === 'View').submenu.find(item => item.label === 'Present Boards');
+    assert.equal(present.accelerator, 'CmdOrCtrl+Enter');
+    await present.click();
+    assert.equal(scripts.at(-1), "document.dispatchEvent(new Event('sheet:present'))");
+  }
 });
 
 test('desktop downloads are design exports saved in Exports without replacing files', async () => {

@@ -1,0 +1,421 @@
+{
+  "checked_at_utc": "2026-10-15T10:40:31.762199+00:00",
+  "scope": "Read-only inventory; no private keys, secret values, application records or access logs exported.",
+  "commands": {
+    "identity": {
+      "command": "hostnamectl",
+      "exit_code": 0,
+      "stdout": " Static hostname: aryan\n       Icon name: computer-vm\n         Chassis: vm \ud83d\uddb4\n      Machine ID: eab3666aa55047d5b43ded8c587782a7\n         Boot ID: b3e247f6b5b14c5381ce66f4ed3ca5c4\n  Virtualization: kvm\nOperating System: Ubuntu 24.04.4 LTS\n          Kernel: Linux 6.17.0-1018-oracle\n    Architecture: arm64\n Hardware Vendor: QEMU\n  Hardware Model: KVM Virtual Machine\nFirmware Version: 20260522",
+      "stderr": ""
+    },
+    "os": {
+      "command": "cat /etc/os-release",
+      "exit_code": 0,
+      "stdout": "PRETTY_NAME=\"Ubuntu 24.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.4 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo",
+      "stderr": ""
+    },
+    "cpu": {
+      "command": "lscpu",
+      "exit_code": 0,
+      "stdout": "Architecture:                            aarch64\nCPU op-mode(s):                          32-bit, 64-bit\nByte Order:                              Little Endian\nCPU(s):                                  2\nOn-line CPU(s) list:                     0,1\nVendor ID:                               ARM\nBIOS Vendor ID:                          QEMU\nModel name:                              Neoverse-N1\nBIOS Model name:                         virt-7.2  CPU @ 2.0GHz\nBIOS CPU family:                         1\nModel:                                   1\nThread(s) per core:                      1\nCore(s) per socket:                      2\nSocket(s):                               1\nStepping:                                r3p1\nBogoMIPS:                                50.00\nFlags:                                   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0,1\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; CSV2, BHB\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected",
+      "stderr": ""
+    },
+    "memory": {
+      "command": "free -b",
+      "exit_code": 0,
+      "stdout": "               total        used        free      shared  buff/cache   available\nMem:     12506689536  2153840640  1229774848     5558272  9361137664 10352848896\nSwap:              0           0           0",
+      "stderr": ""
+    },
+    "uptime": {
+      "command": "uptime",
+      "exit_code": 0,
+      "stdout": " 10:40:31 up 50 days, 16:25,  1 user,  load average: 0.00, 0.00, 0.00",
+      "stderr": ""
+    },
+    "boot": {
+      "command": "uptime -s",
+      "exit_code": 0,
+      "stdout": "2026-08-25 18:14:41",
+      "stderr": ""
+    },
+    "disk_bytes": {
+      "command": "df -B1 -T",
+      "exit_code": 0,
+      "stdout": "Filesystem     Type        1B-blocks        Used    Available Use% Mounted on\ntmpfs          tmpfs      1250672640     1429504   1249243136   1% /run\n/dev/sda1      ext4     206900281344 13497065472 193386438656   7% /\ntmpfs          tmpfs      6253342720           0   6253342720   0% /dev/shm\ntmpfs          tmpfs         5242880           0      5242880   0% /run/lock\nefivarfs       efivarfs       262044        3504       258540   2% /sys/firmware/efi/efivars\n/dev/sda16     ext4        933457920   143118336    725172224  17% /boot\n/dev/sda15     vfat        102185984     6638080     95547904   7% /boot/efi\ntmpfs          tmpfs      1250668544        8192   1250660352   1% /run/user/1001",
+      "stderr": ""
+    },
+    "block_devices": {
+      "command": "lsblk -b -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS",
+      "exit_code": 0,
+      "stdout": "NAME            SIZE TYPE FSTYPE   MOUNTPOINTS\nloop0       51441664 loop squashfs /snap/core18/3002\nloop1       99844096 loop squashfs /snap/oracle-cloud-agent/122\nloop2       51535872 loop squashfs /snap/core18/3085\nloop4       45625344 loop squashfs /snap/snapd/27740\nloop5       40513536 loop squashfs /snap/snapd/28255\nsda     214748364800 disk          \n\u251c\u2500sda1  213673557504 part ext4     /\n\u251c\u2500sda15    103809536 part vfat     /boot/efi\n\u2514\u2500sda16    967836160 part ext4     /boot",
+      "stderr": ""
+    },
+    "network": {
+      "command": "ip -j address",
+      "exit_code": 0,
+      "stdout": "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"::1\",\"prefixlen\":128,\"scope\":\"host\",\"noprefixroute\":true,\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":2,\"ifname\":\"enp0s6\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":9000,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:17:00:ff:51\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.0.0.223\",\"prefixlen\":24,\"metric\":100,\"broadcast\":\"10.0.0.255\",\"scope\":\"global\",\"dynamic\":true,\"label\":\"enp0s6\",\"valid_life_time\":72479,\"preferred_life_time\":72479},{\"family\":\"inet6\",\"local\":\"fe80::17ff:fe00:ff51\",\"prefixlen\":64,\"scope\":\"link\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]",
+      "stderr": ""
+    },
+    "routes": {
+      "command": "ip -j route",
+      "exit_code": 0,
+      "stdout": "[{\"dst\":\"default\",\"gateway\":\"10.0.0.1\",\"dev\":\"enp0s6\",\"protocol\":\"dhcp\",\"prefsrc\":\"10.0.0.223\",\"metric\":100,\"flags\":[]},{\"dst\":\"10.0.0.0/24\",\"dev\":\"enp0s6\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.0.0.223\",\"metric\":100,\"flags\":[]},{\"dst\":\"10.0.0.1\",\"dev\":\"enp0s6\",\"protocol\":\"dhcp\",\"scope\":\"link\",\"prefsrc\":\"10.0.0.223\",\"metric\":100,\"flags\":[]},{\"dst\":\"169.254.0.0/16\",\"dev\":\"enp0s6\",\"protocol\":\"dhcp\",\"scope\":\"link\",\"prefsrc\":\"10.0.0.223\",\"metric\":100,\"flags\":[]},{\"dst\":\"169.254.169.254\",\"dev\":\"enp0s6\",\"protocol\":\"dhcp\",\"scope\":\"link\",\"prefsrc\":\"10.0.0.223\",\"metric\":100,\"flags\":[]}]",
+      "stderr": ""
+    },
+    "listeners": {
+      "command": "ss -lntup",
+      "exit_code": 0,
+      "stdout": "Netid State  Recv-Q Send-Q     Local Address:Port Peer Address:PortProcess                                                   \nudp   UNCONN 0      0             127.0.0.54:53        0.0.0.0:*    users:((\"systemd-resolve\",pid=785067,fd=16))             \nudp   UNCONN 0      0          127.0.0.53%lo:53        0.0.0.0:*    users:((\"systemd-resolve\",pid=785067,fd=14))             \nudp   UNCONN 0      0      10.0.0.223%enp0s6:68        0.0.0.0:*    users:((\"systemd-network\",pid=784869,fd=22))             \nudp   UNCONN 0      0                      *:443             *:*    users:((\"caddy\",pid=667282,fd=10))                       \ntcp   LISTEN 0      4096             0.0.0.0:22        0.0.0.0:*    users:((\"sshd\",pid=790107,fd=3),(\"systemd\",pid=1,fd=177))\ntcp   LISTEN 0      511            127.0.0.1:7102      0.0.0.0:*    users:((\"MainThread\",pid=708127,fd=21))                  \ntcp   LISTEN 0      511            127.0.0.1:7101      0.0.0.0:*    users:((\"MainThread\",pid=669307,fd=21))                  \ntcp   LISTEN 0      4096       127.0.0.53%lo:53        0.0.0.0:*    users:((\"systemd-resolve\",pid=785067,fd=15))             \ntcp   LISTEN 0      4096          127.0.0.54:53        0.0.0.0:*    users:((\"systemd-resolve\",pid=785067,fd=17))             \ntcp   LISTEN 0      4096           127.0.0.1:2019      0.0.0.0:*    users:((\"caddy\",pid=667282,fd=11))                       \ntcp   LISTEN 0      4096                   *:443             *:*    users:((\"caddy\",pid=667282,fd=13))                       \ntcp   LISTEN 0      4096                   *:80              *:*    users:((\"caddy\",pid=667282,fd=17))                       \ntcp   LISTEN 0      4096                [::]:22           [::]:*    users:((\"sshd\",pid=790107,fd=4),(\"systemd\",pid=1,fd=180))",
+      "stderr": ""
+    },
+    "active_services": {
+      "command": "systemctl list-units --type=service --state=running --no-pager",
+      "exit_code": 0,
+      "stdout": "  UNIT                                                       LOAD   ACTIVE SUB     DESCRIPTION\n  caddy.service                                              loaded active running Caddy\n  dbus.service                                               loaded active running D-Bus System Message Bus\n  fwupd.service                                              loaded active running Firmware update daemon\n  getty@tty1.service                                         loaded active running Getty on tty1\n  instawaive-go.service                                      loaded active running Instawaive Expo Go dev server (Metro)\n  iscsid.service                                             loaded active running iSCSI initiator daemon (iscsid)\n  ModemManager.service                                       loaded active running Modem Manager\n[REDACTED sensitive line]\n  serial-getty@ttyAMA0.service                               loaded active running Serial Getty on ttyAMA0\n  sheet-cloud.service                                        loaded active running Sheet Cloud\n  snap.oracle-cloud-agent.oracle-cloud-agent-updater.service loaded active running Service for snap application oracle-cloud-agent.oracle-cloud-agent-updater\n  snap.oracle-cloud-agent.oracle-cloud-agent.service         loaded active running Service for snap application oracle-cloud-agent.oracle-cloud-agent\n  snapd.service                                              loaded active running Snap Daemon\n  ssh.service                                                loaded active running OpenBSD Secure Shell server\n  systemd-hostnamed.service                                  loaded active running Hostname Service\n  systemd-journald.service                                   loaded active running Journal Service\n  systemd-logind.service                                     loaded active running User Login Management\n  systemd-networkd.service                                   loaded active running Network Configuration\n  systemd-resolved.service                                   loaded active running Network Name Resolution\n  systemd-timesyncd.service                                  loaded active running Network Time Synchronization\n  systemd-udevd.service                                      loaded active running Rule-based Manager for Device Events and Files\n  udisks2.service                                            loaded active running Disk Manager\n  unattended-upgrades.service                                loaded active running Unattended Upgrades Shutdown\n  unified-monitoring-agent.service                           loaded active running unified-monitoring-agent: Fluentd based data collector for Oracle Cloud Infrastructure\n  user@1001.service                                          loaded active running User Manager for UID 1001\n\nLegend: LOAD   \u2192 Reflects whether the unit definition was properly loaded.\n        ACTIVE \u2192 The high-level unit activation state, i.e. generalization of SUB.\n        SUB    \u2192 The low-level unit activation state, values depend on unit type.\n\n25 loaded units listed.",
+      "stderr": ""
+    },
+    "failed_services": {
+      "command": "systemctl --failed --no-pager",
+      "exit_code": 0,
+      "stdout": "  UNIT LOAD ACTIVE SUB DESCRIPTION\n\n0 loaded units listed.",
+      "stderr": ""
+    },
+    "timers": {
+      "command": "systemctl list-timers --all --no-pager",
+      "exit_code": 0,
+      "stdout": "NEXT                            LEFT LAST                                   PASSED UNIT                                             ACTIVATES\nThu 2026-10-15 10:42:47 UTC 2min 16s Thu 2026-10-15 10:22:15 UTC         18min ago unified-monitoring-agent_config_downloader.timer unified-monitoring-agent_config_downloader.service\nThu 2026-10-15 11:42:41 UTC  1h 2min Thu 2026-10-15 10:16:54 UTC         23min ago fwupd-refresh.timer                              fwupd-refresh.service\nThu 2026-10-15 17:57:02 UTC       7h Thu 2026-10-15 04:25:54 UTC            6h ago motd-news.timer                                  motd-news.service\nThu 2026-10-15 18:12:43 UTC       7h Thu 2026-10-15 06:45:14 UTC      3h 55min ago apt-daily.timer                                  apt-daily.service\nThu 2026-10-15 18:38:14 UTC       7h Wed 2026-10-14 18:38:14 UTC           16h ago systemd-tmpfiles-clean.timer                     systemd-tmpfiles-clean.service\nFri 2026-10-16 00:00:00 UTC      13h Thu 2026-10-15 00:00:13 UTC           10h ago dpkg-db-backup.timer                             dpkg-db-backup.service\nFri 2026-10-16 00:03:24 UTC      13h Thu 2026-10-15 00:13:50 UTC           10h ago sheet-cloud-backup.timer                         sheet-cloud-backup.service\nFri 2026-10-16 06:56:16 UTC      20h Thu 2026-10-15 06:48:13 UTC      3h 52min ago apt-daily-upgrade.timer                          apt-daily-upgrade.service\nSun 2026-10-18 03:10:50 UTC   2 days Sun 2026-10-11 03:10:44 UTC        4 days ago e2scrub_all.timer                                e2scrub_all.service\nMon 2026-10-19 00:30:05 UTC   3 days Mon 2026-10-12 00:52:14 UTC        3 days ago fstrim.timer                                     fstrim.service\n-                                  - -                                           - apport-autoreport.timer                          apport-autoreport.service\n-                                  - Sat 2026-10-03 00:00:13 UTC 1 week 5 days ago logrotate.timer                                  -\n-                                  - -                                           - snapd.snap-repair.timer                          snapd.snap-repair.service\n-                                  - -                                           - ua-timer.timer                                   ua-timer.service\n\n14 timers listed.",
+      "stderr": ""
+    },
+    "ufw": {
+      "command": "ufw status verbose",
+      "error": "[Errno 2] No such file or directory: 'ufw'"
+    },
+    "iptables": {
+      "command": "iptables -S",
+      "exit_code": 0,
+      "stdout": "-P INPUT ACCEPT\n-P FORWARD ACCEPT\n-P OUTPUT ACCEPT\n-N InstanceServices\n-A INPUT -p tcp -m tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -p udp -m udp --dport 25555 -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 25555 -j ACCEPT\n-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -p icmp -j ACCEPT\n-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m state --state NEW -m tcp --dport 22 -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 443 -m state --state NEW -j ACCEPT\n-A INPUT -j REJECT --reject-with icmp-host-prohibited\n-A FORWARD -j REJECT --reject-with icmp-host-prohibited\n-A OUTPUT -d 169.254.0.0/16 -j InstanceServices\n-A InstanceServices -d 169.254.0.2/32 -p tcp -m owner --uid-owner 0 -m tcp --dport 3260 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.2.0/24 -p tcp -m owner --uid-owner 0 -m tcp --dport 3260 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.4.0/24 -p tcp -m owner --uid-owner 0 -m tcp --dport 3260 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.5.0/24 -p tcp -m owner --uid-owner 0 -m tcp --dport 3260 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.0.2/32 -p tcp -m tcp --dport 80 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p udp -m udp --dport 53 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p tcp -m tcp --dport 53 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.0.3/32 -p tcp -m owner --uid-owner 0 -m tcp --dport 80 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.0.4/32 -p tcp -m tcp --dport 80 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p tcp -m tcp --dport 80 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p udp -m udp --dport 67 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p udp -m udp --dport 69 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.169.254/32 -p udp -m udp --dport 123 -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j ACCEPT\n-A InstanceServices -d 169.254.0.0/16 -p tcp -m tcp -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j REJECT --reject-with tcp-reset\n-A InstanceServices -d 169.254.0.0/16 -p udp -m udp -m comment --comment \"See the Oracle-Provided Images section in the Oracle Cloud Infrastructure documentation for security impact of modifying or removing this rule\" -j REJECT --reject-with icmp-port-unreachable",
+      "stderr": ""
+    },
+    "ip6tables": {
+      "command": "ip6tables -S",
+      "exit_code": 0,
+      "stdout": "-P INPUT DROP\n-P FORWARD DROP\n-P OUTPUT ACCEPT\n-A INPUT -i lo -j ACCEPT\n-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -p ipv6-icmp -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 443 -m state --state NEW -j ACCEPT",
+      "stderr": ""
+    },
+    "nftables": {
+      "command": "nft list ruleset",
+      "exit_code": 0,
+      "stdout": "table ip filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy accept;\n\t\ttcp dport 80 ct state new counter packets 3 bytes 180 accept\n\t\tudp dport 25555 counter packets 0 bytes 0 accept\n\t\ttcp dport 25555 counter packets 162496 bytes 9055199 accept\n\t\tct state related,established counter packets 364036427 bytes 1640217372431 accept\n\t\tip protocol icmp counter packets 9 bytes 2342 accept\n\t\tiifname \"lo\" counter packets 342844 bytes 30498843 accept\n\t\tip protocol tcp ct state new tcp dport 22 counter packets 220995 bytes 12303819 accept\n\t\ttcp dport 443 ct state new counter packets 2065202 bytes 122141186 accept\n\t\tcounter packets 13139 bytes 4738018 reject with icmp type host-prohibited\n\t}\n\n\tchain FORWARD {\n\t\ttype filter hook forward priority filter; policy accept;\n\t\tcounter packets 0 bytes 0 reject with icmp type host-prohibited\n\t}\n\n\tchain OUTPUT {\n\t\ttype filter hook output priority filter; policy accept;\n\t\tip daddr 169.254.0.0/16 counter packets 1358401 bytes 110107022 jump InstanceServices\n\t}\n\n\tchain InstanceServices {\n\t\tip daddr 169.254.0.2 ip protocol tcp skuid 0 tcp dport 3260  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.2.0/24 ip protocol tcp skuid 0 tcp dport 3260  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.4.0/24 ip protocol tcp skuid 0 tcp dport 3260  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.5.0/24 ip protocol tcp skuid 0 tcp dport 3260  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.0.2 tcp dport 80  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.169.254 udp dport 53  counter packets 197832 bytes 20178337 accept\n\t\tip daddr 169.254.169.254 tcp dport 53  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.0.3 ip protocol tcp skuid 0 tcp dport 80  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.0.4 tcp dport 80  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.169.254 tcp dport 80  counter packets 1158316 bytes 89733116 accept\n\t\tip daddr 169.254.169.254 udp dport 67  counter packets 101 bytes 32017 accept\n\t\tip daddr 169.254.169.254 udp dport 69  counter packets 0 bytes 0 accept\n\t\tip daddr 169.254.169.254 udp dport 123  counter packets 2152 bytes 163552 accept\n\t\tip daddr 169.254.0.0/16 ip protocol tcp   counter packets 0 bytes 0 reject with tcp reset\n\t\tip daddr 169.254.0.0/16 ip protocol udp   counter packets 0 bytes 0 reject\n\t}\n}\ntable ip6 filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiifname \"lo\" counter packets 76 bytes 5320 accept\n\t\tct state related,established counter packets 0 bytes 0 accept\n\t\tmeta l4proto ipv6-icmp counter packets 0 bytes 0 accept\n\t\ttcp dport 22 ct state new counter packets 0 bytes 0 accept\n\t\ttcp dport 443 ct state new counter packets 0 bytes 0 accept\n\t}\n\n\tchain FORWARD {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n\n\tchain OUTPUT {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}",
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!"
+    },
+    "ssh_effective": {
+      "command": "sshd -T",
+      "exit_code": 0,
+      "stdout": "port 22\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\npermitrootlogin without-password\npubkeyauthentication yes\npasswordauthentication no\nkbdinteractiveauthentication no",
+      "stderr": ""
+    },
+    "caddy_version": {
+      "command": "caddy version",
+      "exit_code": 0,
+      "stdout": "v2.11.7 h1:yj0Y4fYZGPkSvibBJ1sTWE33xC0fxztVyXEW5iIdUT4=",
+      "stderr": ""
+    },
+    "node_version": {
+      "command": "/srv/sheet/node/bin/node --version",
+      "exit_code": 0,
+      "stdout": "v24.11.0",
+      "stderr": ""
+    },
+    "python_version": {
+      "command": "python3 --version",
+      "exit_code": 0,
+      "stdout": "Python 3.12.3",
+      "stderr": ""
+    },
+    "git_version": {
+      "command": "git --version",
+      "error": "[Errno 2] No such file or directory: 'git'"
+    },
+    "docker_version": {
+      "command": "docker --version",
+      "error": "[Errno 2] No such file or directory: 'docker'"
+    },
+    "oci_version": {
+      "command": "oci --version",
+      "error": "[Errno 2] No such file or directory: 'oci'"
+    },
+    "package_versions": {
+      "command": "dpkg-query -W openssh-server caddy python3 rsync curl nodejs npm git docker.io",
+      "exit_code": 1,
+      "stdout": "caddy\t2.11.7\ncurl\t8.5.0-2ubuntu10.16\ngit\t\nopenssh-server\t1:9.6p1-3ubuntu13.20\npython3\t3.12.3-0ubuntu2.1\nrsync\t3.2.7-1ubuntu1.5",
+      "stderr": "dpkg-query: no packages found matching nodejs\ndpkg-query: no packages found matching npm\ndpkg-query: no packages found matching docker.io"
+    },
+    "srv_paths": {
+      "command": "find /srv -maxdepth 2 -type d",
+      "exit_code": 0,
+      "stdout": "/srv\n/srv/instawaive\n/srv/instawaive/releases\n/srv/lighty\n/srv/lighty/source\n/srv/sheet\n/srv/sheet/data\n/srv/sheet/node\n/srv/sheet/data-backups\n/srv/sheet/app\n/srv/instawaive-go\n/srv/instawaive-go/node\n/srv/instawaive-go/app",
+      "stderr": ""
+    },
+    "root_crontab": {
+      "command": "crontab -l",
+      "error": "[Errno 2] No such file or directory: 'crontab'"
+    },
+    "ubuntu_crontab": {
+      "command": "crontab -u ubuntu -l",
+      "error": "[Errno 2] No such file or directory: 'crontab'"
+    }
+  },
+  "services": {
+    "sheet-cloud.service": {
+      "command": "systemctl show sheet-cloud.service -p ActiveState -p SubState -p UnitFileState -p User -p Group -p WorkingDirectory -p MainPID -p FragmentPath -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryMax -p CPUUsageNSec -p NRestarts -p Result -p ExecMainCode -p ExecMainStatus -p Restart -p RestartUSec",
+      "exit_code": 0,
+      "stdout": "Restart=always\nRestartUSec=3s\nMainPID=669307\nResult=success\nNRestarts=0\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=1016889344\nCPUUsageNSec=46590057764000\nMemoryMax=1073741824\nWorkingDirectory=/srv/sheet/app/cloud\nUser=sheet\nGroup=sheet\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/sheet-cloud.service\nUnitFileState=enabled\nActiveEnterTimestamp=Sat 2026-10-03 17:34:45 UTC",
+      "stderr": ""
+    },
+    "caddy.service": {
+      "command": "systemctl show caddy.service -p ActiveState -p SubState -p UnitFileState -p User -p Group -p WorkingDirectory -p MainPID -p FragmentPath -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryMax -p CPUUsageNSec -p NRestarts -p Result -p ExecMainCode -p ExecMainStatus -p Restart -p RestartUSec",
+      "exit_code": 0,
+      "stdout": "Restart=no\nRestartUSec=100ms\nMainPID=667282\nResult=success\nNRestarts=0\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=45879296\nCPUUsageNSec=18471566482000\nMemoryMax=infinity\nWorkingDirectory=\nUser=caddy\nGroup=caddy\nActiveState=active\nSubState=running\nFragmentPath=/usr/lib/systemd/system/caddy.service\nUnitFileState=enabled\nActiveEnterTimestamp=Sat 2026-10-03 14:40:32 UTC",
+      "stderr": ""
+    },
+    "instawaive-go.service": {
+      "command": "systemctl show instawaive-go.service -p ActiveState -p SubState -p UnitFileState -p User -p Group -p WorkingDirectory -p MainPID -p FragmentPath -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryMax -p CPUUsageNSec -p NRestarts -p Result -p ExecMainCode -p ExecMainStatus -p Restart -p RestartUSec",
+      "exit_code": 0,
+      "stdout": "Restart=always\nRestartUSec=5s\nMainPID=708117\nResult=success\nNRestarts=0\nExecMainCode=0\nExecMainStatus=0\nMemoryCurrent=1026752512\nCPUUsageNSec=1495696354000\nMemoryMax=infinity\nWorkingDirectory=/srv/instawaive-go/app/apps/mobile\nUser=ubuntu\nGroup=\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/instawaive-go.service\nUnitFileState=enabled\nActiveEnterTimestamp=Wed 2026-10-07 16:00:07 UTC",
+      "stderr": ""
+    },
+    "sheet-cloud-backup.service": {
+      "command": "systemctl show sheet-cloud-backup.service -p ActiveState -p SubState -p UnitFileState -p User -p Group -p WorkingDirectory -p MainPID -p FragmentPath -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryMax -p CPUUsageNSec -p NRestarts -p Result -p ExecMainCode -p ExecMainStatus -p Restart -p RestartUSec",
+      "exit_code": 0,
+      "stdout": "Restart=no\nRestartUSec=100ms\nMainPID=0\nResult=success\nNRestarts=0\nExecMainCode=1\nExecMainStatus=0\nMemoryCurrent=[not set]\nCPUUsageNSec=5990734000\nMemoryMax=infinity\nWorkingDirectory=\nUser=sheet\nGroup=sheet\nActiveState=inactive\nSubState=dead\nFragmentPath=/etc/systemd/system/sheet-cloud-backup.service\nUnitFileState=static\nActiveEnterTimestamp=",
+      "stderr": ""
+    },
+    "sheet-cloud-backup.timer": {
+      "command": "systemctl show sheet-cloud-backup.timer -p ActiveState -p SubState -p UnitFileState -p User -p Group -p WorkingDirectory -p MainPID -p FragmentPath -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryMax -p CPUUsageNSec -p NRestarts -p Result -p ExecMainCode -p ExecMainStatus -p Restart -p RestartUSec",
+      "exit_code": 0,
+      "stdout": "Result=success\nActiveState=active\nSubState=waiting\nFragmentPath=/etc/systemd/system/sheet-cloud-backup.timer\nUnitFileState=enabled\nActiveEnterTimestamp=Sat 2026-10-03 15:42:47 UTC",
+      "stderr": ""
+    }
+  },
+  "configurations": {
+    "/etc/caddy/Caddyfile": {
+      "mode": "0o644",
+      "uid": 0,
+      "gid": 0,
+      "content": "import /etc/caddy/sites/*.caddy"
+    },
+    "/etc/systemd/system/sheet-cloud.service": {
+      "mode": "0o600",
+      "uid": 0,
+      "gid": 0,
+      "content": "[Unit]\nDescription=Sheet Cloud\nAfter=network.target\n[Service]\nUser=sheet\nGroup=sheet\nWorkingDirectory=/srv/sheet/app/cloud\nEnvironmentFile=/srv/sheet/sheet.env\nExecStart=/srv/sheet/node/bin/node /srv/sheet/app/cloud/server.mjs\nProtectSystem=strict\nReadWritePaths=/srv/sheet/data\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nMemoryMax=1G\nRestart=always\nRestartSec=3\n[Install]\nWantedBy=multi-user.target"
+    },
+    "/etc/systemd/system/instawaive-go.service": {
+      "mode": "0o644",
+      "uid": 0,
+      "gid": 0,
+      "content": "[Unit]\nDescription=Instawaive Expo Go dev server (Metro)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nUser=ubuntu\nWorkingDirectory=/srv/instawaive-go/app/apps/mobile\nEnvironment=PATH=/srv/instawaive-go/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin\nEnvironment=EXPO_NO_TELEMETRY=1\nEnvironment=EXPO_PACKAGER_PROXY_URL=https://instawaive-go.152-67-10-79.sslip.io\nExecStart=/srv/instawaive-go/node/bin/pnpm expo start --port 7102 --host localhost\nRestart=always\nRestartSec=5\nLimitNOFILE=65536\n\n[Install]\nWantedBy=multi-user.target"
+    },
+    "/etc/systemd/system/sheet-cloud-backup.service": {
+      "mode": "0o600",
+      "uid": 0,
+      "gid": 0,
+      "content": "[Unit]\nDescription=Sheet Cloud daily backup\n[Service]\nType=oneshot\nUser=sheet\nGroup=sheet\nExecStart=/bin/bash -c 'set -euo pipefail; umask 077; target=\"/srv/sheet/data-backups/$(date -u +%%Y-%%m-%%d-%%H%%M%%S).tar.gz\"; tar -czf \"$target.tmp\" -C /srv/sheet data; mv \"$target.tmp\" \"$target\"; find /srv/sheet/data-backups -maxdepth 1 -type f -name \"*.tar.gz\" -printf \"%%f\\\\n\" | sort -r | tail -n +15 | while IFS= read -r name; do rm -- \"/srv/sheet/data-backups/$name\"; done'\nProtectSystem=strict\nReadWritePaths=/srv/sheet/data-backups\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true"
+    },
+    "/etc/systemd/system/sheet-cloud-backup.timer": {
+      "mode": "0o600",
+      "uid": 0,
+      "gid": 0,
+      "content": "[Unit]\nDescription=Back up Sheet Cloud daily\n[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=15m\n[Install]\nWantedBy=timers.target"
+    },
+    "/srv/sheet/app/cloud/package.json": {
+      "mode": "0o444",
+      "uid": 1001,
+      "gid": 1001,
+      "content": "{\n  \"name\": \"sheet-cloud\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": { \"node\": \">=22\" },\n  \"scripts\": { \"start\": \"node server.mjs\" },\n  \"dependencies\": { \"ws\": \"^8.18.3\" }\n}"
+    },
+    "/etc/caddy/sites/sheet.caddy": {
+      "mode": "0o644",
+      "uid": 0,
+      "gid": 0,
+      "content": "sheet.152-67-10-79.sslip.io {\n    encode gzip zstd\n    reverse_proxy 127.0.0.1:7101\n    log {\n        output file /var/log/caddy/sheet-access.log {\n            roll_size 10MiB\n            roll_keep 10\n            roll_keep_for 720h\n        }\n    }\n}"
+    },
+    "/etc/caddy/sites/instawaive.caddy": {
+      "mode": "0o644",
+      "uid": 0,
+      "gid": 0,
+      "content": "# Instawaive \u2014 Expo web static export (no app server, no port).\n# Deploys land in /srv/instawaive/releases/<git sha>; /srv/instawaive/web points at the live one.\ninstawaive.152-67-10-79.sslip.io {\n    root * /srv/instawaive/web\n    encode zstd gzip\n\n    # Hashed bundles and fonts never change; HTML always revalidates.\n    @immutable path /_expo/* /assets/* /fonts/*\n    header @immutable Cache-Control \"public, max-age=31536000, immutable\"\n    @html not path /_expo/* /assets/* /fonts/*\n    header @html Cache-Control \"no-cache\"\n\n    route {\n        # Real files first (/home -> home.html, /event/new/type -> type.html).\n        @exists file {path} {path}.html {path}/index.html\n        try_files @exists {path} {path}.html {path}/index.html\n\n        # Dynamic segments map onto the exported [param] pages.\n        @tpl path_regexp ^/event/new/templates/[^/]+/?$\n        rewrite @tpl /event/new/templates/[id].html\n        @guest path_regexp ^/event/[^/]+/guest/[^/]+/?$\n        rewrite @guest /event/[id]/guest/[inviteeId].html\n        @evsub path_regexp evsub ^/event/[^/]+/(invite|qr)/?$\n        rewrite @evsub /event/[id]/{re.evsub.1}.html\n        @ev path_regexp ^/event/[^/]+/?$\n        rewrite @ev /event/[id].html\n        @recsub path_regexp recsub ^/record/[^/]+/(certificate|history|packet)/?$\n        rewrite @recsub /record/[packetId]/{re.recsub.1}.html\n        @rec path_regexp ^/record/[^/]+/?$\n        rewrite @rec /record/[packetId].html\n        @ssub path_regexp ssub ^/s/[^/]+/(consent|decline|details|done|face|id|read|review|sign)/?$\n        rewrite @ssub /s/[token]/{re.ssub.1}.html\n        @s path_regexp ^/s/[^/]+/?$\n        rewrite @s /s/[token].html\n\n        file_server\n    }\n\n    handle_errors 404 {\n        rewrite * /+not-found.html\n        file_server\n    }\n\n    log {\n        output file /var/log/caddy/instawaive-access.log {\n            roll_size 10MiB\n            roll_keep 10\n            roll_keep_for 720h\n        }\n    }\n}"
+    },
+    "/etc/caddy/sites/instawaive-go.caddy": {
+      "mode": "0o644",
+      "uid": 0,
+      "gid": 0,
+      "content": "# Instawaive Expo Go dev server (Metro) \u2014 reverse proxy to 127.0.0.1:7102.\n# HTTPS only: the OCI security list blocks port 80, so exp:// plain HTTP is unreachable.\n# Expo Go connects to https://instawaive-go.152-67-10-79.sslip.io\ninstawaive-go.152-67-10-79.sslip.io {\n    reverse_proxy 127.0.0.1:7102\n\n    log {\n        output file /var/log/caddy/instawaive-go-access.log {\n            roll_size 10MiB\n            roll_keep 10\n            roll_keep_for 720h\n        }\n    }\n}"
+    }
+  },
+  "sheet_environment": {
+    "path": "/srv/sheet/sheet.env",
+    "mode": "0o600",
+    "uid": 995,
+    "gid": 987,
+    "values": {
+      "SHEET_CLOUD_PORT": "7101",
+      "SHEET_CLOUD_HOST": "127.0.0.1",
+      "SHEET_CLOUD_DATA": "/srv/sheet/data",
+      "SHEET_TEAM_KEY": "[REDACTED]"
+    }
+  },
+  "storage": {
+    "/srv/sheet": {
+      "command": "du -sb /srv/sheet",
+      "exit_code": 0,
+      "stdout": "1429937659\t/srv/sheet",
+      "stderr": ""
+    },
+    "/srv/sheet/data": {
+      "command": "du -sb /srv/sheet/data",
+      "exit_code": 0,
+      "stdout": "268095329\t/srv/sheet/data",
+      "stderr": ""
+    },
+    "/srv/sheet/app": {
+      "command": "du -sb /srv/sheet/app",
+      "exit_code": 0,
+      "stdout": "332139\t/srv/sheet/app",
+      "stderr": ""
+    },
+    "/srv/sheet/node": {
+      "command": "du -sb /srv/sheet/node",
+      "exit_code": 0,
+      "stdout": "200607077\t/srv/sheet/node",
+      "stderr": ""
+    },
+    "/srv/sheet/data-backups": {
+      "command": "du -sb /srv/sheet/data-backups",
+      "exit_code": 0,
+      "stdout": "960902920\t/srv/sheet/data-backups",
+      "stderr": ""
+    },
+    "/home/ubuntu/Agni-RSI": {
+      "command": "du -sb /home/ubuntu/Agni-RSI",
+      "exit_code": 0,
+      "stdout": "39258046\t/home/ubuntu/Agni-RSI",
+      "stderr": ""
+    }
+  },
+  "backups": [
+    {
+      "name": "2026-10-04-001254.tar.gz",
+      "bytes": 19957630,
+      "modified_utc": "2026-10-04T00:12:55.484211+00:00"
+    },
+    {
+      "name": "2026-10-05-000544.tar.gz",
+      "bytes": 57683420,
+      "modified_utc": "2026-10-05T00:05:47.688065+00:00"
+    },
+    {
+      "name": "2026-10-06-001121.tar.gz",
+      "bytes": 57683420,
+      "modified_utc": "2026-10-06T00:11:24.461036+00:00"
+    },
+    {
+      "name": "2026-10-07-000054.tar.gz",
+      "bytes": 57684919,
+      "modified_utc": "2026-10-07T00:00:57.692418+00:00"
+    },
+    {
+      "name": "2026-10-08-000113.tar.gz",
+      "bytes": 57811861,
+      "modified_utc": "2026-10-08T00:01:16.241238+00:00"
+    },
+    {
+      "name": "2026-10-09-000213.tar.gz",
+      "bytes": 74073192,
+      "modified_utc": "2026-10-09T00:02:16.657169+00:00"
+    },
+    {
+      "name": "2026-10-10-001434.tar.gz",
+      "bytes": 81777405,
+      "modified_utc": "2026-10-10T00:14:38.642527+00:00"
+    },
+    {
+      "name": "2026-10-11-000713.tar.gz",
+      "bytes": 81794246,
+      "modified_utc": "2026-10-11T00:07:17.059223+00:00"
+    },
+    {
+      "name": "2026-10-12-000335.tar.gz.tmp",
+      "bytes": 83508751,
+      "modified_utc": "2026-10-12T00:03:40.168858+00:00"
+    },
+    {
+      "name": "2026-10-13-000144.tar.gz.tmp",
+      "bytes": 129642623,
+      "modified_utc": "2026-10-13T00:01:50.753874+00:00"
+    },
+    {
+      "name": "2026-10-14-000137.tar.gz.tmp",
+      "bytes": 129642618,
+      "modified_utc": "2026-10-14T00:01:43.274326+00:00"
+    },
+    {
+      "name": "2026-10-15-001350.tar.gz",
+      "bytes": 129642835,
+      "modified_utc": "2026-10-15T00:13:56.623068+00:00"
+    }
+  ],
+  "data_counts": {
+    "files": 49,
+    "assets": 606,
+    "log": 49,
+    "trash": 8
+  },
+  "code_hashes": {
+    "/srv/sheet/app/cloud/server.mjs": "1f47454cf708fcd60956bfa00f69a63ddf29ee0af33e5861c45878e5d2d05915",
+    "/srv/sheet/app/cloud/package.json": "ecf7e8cec607cd35e51ea00f6692a835dfaa30a2162ded9c90c0678c83ce20e9",
+    "/srv/sheet/app/cloud/package-lock.json": "cf21871efe150ea8080f41d6f01f8800c417fc70f76aaa14c5bc55fa1cef3d9f"
+  },
+  "oracle_metadata": {
+    "instance/": {
+      "availabilityDomain": "PVRz:AP-MUMBAI-1-AD-1",
+      "canonicalRegionName": "ap-mumbai-1",
+      "compartmentId": "ocid1.tenancy.oc1..aaaaaaaajtooa3aqwt674krdag2bdcgmaq4xevpsmiaa57gwan43ehcsuyfq",
+      "displayName": "instance-20260825-2340",
+      "faultDomain": "FAULT-DOMAIN-2",
+      "id": "ocid1.instance.oc1.ap-mumbai-1.anrg6ljr4nfpcwyccbmhigdyjj5vgynfa5dpzxrnkeg4sgvs5asll7q2at6q",
+      "image": "ocid1.image.oc1.ap-mumbai-1.aaaaaaaa4fenm3xymugnh3xgdrey3h2gr6aluzh4efk3auya4ml6yg6shcqq",
+      "region": "ap-mumbai-1",
+      "regionInfo": {
+        "realmDomainComponent": "oraclecloud.com",
+        "realmKey": "oc1",
+        "regionIdentifier": "ap-mumbai-1",
+        "regionKey": "BOM"
+      },
+      "shape": "VM.Standard.A1.Flex",
+      "shapeConfig": {
+        "maxVnicAttachments": 2,
+        "memoryInGBs": 12.0,
+        "networkingBandwidthInGbps": 2.0,
+        "ocpus": 2.0
+      },
+      "timeCreated": 1787681635325
+    },
+    "vnics/": [
+      {
+        "macAddr": "02:00:17:00:FF:51",
+        "privateIp": "10.0.0.223",
+        "subnetCidrBlock": "10.0.0.0/24",
+        "virtualRouterIp": "10.0.0.1",
+        "vlanTag": 2121,
+        "vnicId": "ocid1.vnic.oc1.ap-mumbai-1.abrg6ljrbpfrcmujmvoimf5374zfoipfudo7sueredfl7hsxx3qqo5fmycra"
+      }
+    ]
+  },
+  "local_sheet_health": {
+    "command": "curl --max-time 10 --fail --silent --show-error http://127.0.0.1:7101/health",
+    "exit_code": 0,
+    "stdout": "{\"ok\":true,\"files\":49,\"online\":1}",
+    "stderr": ""
+  }
+}

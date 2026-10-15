@@ -1,0 +1,24 @@
+{
+  "checked_at_utc": "2026-10-15T10:41:42.402220+00:00",
+  "comparison": "Deployed JavaScript and JSON under cloud and src/core, excluding node_modules, against this local checkout",
+  "matches": [
+    "cloud/package.json",
+    "cloud/package-lock.json",
+    "cloud/server.mjs",
+    "cloud/protocol.mjs",
+    "cloud/live-check.mjs",
+    "src/core/svg.mjs",
+    "src/core/css.mjs",
+    "src/core/html-import.mjs",
+    "src/core/tailwind.mjs",
+    "src/core/render.mjs",
+    "src/core/patch.mjs",
+    "src/core/document.mjs",
+    "src/core/gradient.mjs",
+    "src/core/style-order.mjs",
+    "src/core/jsx.mjs"
+  ],
+  "mismatches": [],
+  "absent_from_local_checkout": [],
+  "deployed_git_commit": "not established; no Git release marker available in collected deployment"
+}

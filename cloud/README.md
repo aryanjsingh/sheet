@@ -17,6 +17,11 @@ Environment variables:
 
 `GET /health` is public. WebSocket `/sync` and asset GET/PUT require
 `Authorization: Bearer <team key>`. See [the protocol and server layout](../docs/team-sync.md).
+Presentation management (`GET/POST /presentations`, `GET /presentations/capabilities`,
+and `DELETE /presentations/:id`) requires the same team key. Recipients use an
+unguessable `/p/:id` link to view only the published raster snapshots. Public routes
+never return the design tree or team credentials. See [presentation sharing](../docs/presentation-sharing.md)
+for limits, expiry, revocation, and verification.
 Stored patches carry the cloud's resolved child order. After an acknowledgment,
 the sender catches up that order through `subscribe`, so simultaneous inserts
 retain both children in the same order on every laptop.

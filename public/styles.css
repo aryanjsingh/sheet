@@ -69,13 +69,15 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 #strip { min-width: 0; padding-right: 6px; }
 .in-app.win #strip { padding-left: 8px; padding-right: 140px; }
 #strip-files, #strip-new, #strip .strip-sep { flex-shrink: 0; }
-#strip #strip-update { flex-shrink: 0; margin-left: auto; white-space: nowrap; border: 1px solid var(--line); color: var(--text-2); }
-#strip-update .update-icon { display: flex; }
+#strip #strip-update, #strip #strip-reload { flex-shrink: 0; white-space: nowrap; border: 1px solid var(--line); color: var(--text-2); }
+#strip #strip-reload { margin-left: auto; }
+#strip-update .update-icon, #strip-reload .reload-icon { display: flex; }
 #strip #strip-update.available { color: var(--text); background: var(--field); }
-#strip #strip-update:disabled { cursor: progress; opacity: .7; }
-#strip-update[aria-busy="true"] .update-icon svg { animation: update-spin 1s linear infinite; }
+#strip #strip-update:disabled, #strip #strip-reload:disabled { cursor: progress; opacity: .7; }
+#strip-update[aria-busy="true"] .update-icon svg, #strip-reload[aria-busy="true"] .reload-icon svg { animation: update-spin 1s linear infinite; }
+.sheet-reloading #app { pointer-events: none; }
 @keyframes update-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #strip-update[aria-busy="true"] .update-icon svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #strip-update[aria-busy="true"] .update-icon svg, #strip-reload[aria-busy="true"] .reload-icon svg { animation: none; } }
 #strip-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 #strip-tabs::-webkit-scrollbar { display: none; }
 /* Tabs fit their names (up to 240px) and shrink evenly when the strip runs out of room. */

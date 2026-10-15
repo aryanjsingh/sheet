@@ -1,10 +1,10 @@
 // Sheet desktop app (Electron). Opening the app starts Sheet — editor and MCP server on
 // http://127.0.0.1:4317 — and quitting it stops both. Nothing runs when the app is closed.
-import { app, BrowserWindow, Menu, shell, dialog, session, nativeTheme, clipboard } from 'electron';
+import { app, BrowserWindow, Menu, shell, dialog, session, nativeTheme, clipboard, ipcMain } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { startSheet } from '../src/server/main.mjs';
-import { sheetPaths, safeFileName } from '../src/server/paths.mjs';
+import { sheetPaths, safeFileName, PROJECT_ROOT } from '../src/server/paths.mjs';
 import { prepareUpdate, launchUpdate } from './updater.mjs';
 
 const PORT = 4317;
@@ -14,7 +14,16 @@ nativeTheme.themeSource = 'dark';
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win = null, sheet = null, paths = sheetPaths();
+let win = null, sheet = null, paths = sheetPaths(), reloading = false;
+
+function readReloadState() {
+  const marker = path.join(paths.system, 'reload.json');
+  try {
+    const state = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    fs.rmSync(marker, { force: true });
+    return state?.version === 1 && Date.now() - state.requestedAt < 120_000 ? state : null;
+  } catch { return null; }
+}
 
 // Another Sheet (e.g. `npm start` in a terminal) may already be serving this port; then just show it.
 async function runningSheet() {
@@ -40,14 +49,19 @@ async function start() {
 }
 
 function createWindow() {
+  const restored = readReloadState();
+  const bounds = restored?.bounds;
+  const safeBounds = bounds && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(bounds[key]))
+    ? { x: bounds.x, y: bounds.y, width: Math.max(960, bounds.width), height: Math.max(600, bounds.height) } : {};
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600,
+    ...safeBounds,
     title: 'Sheet', backgroundColor: '#2C2C2C', show: false,
     ...(process.platform === 'win32'
       ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#2C2C2C', symbolColor: '#FFFFFF', height: 40 } }
       : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } }),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false, preload: path.join(PROJECT_ROOT, 'app', 'preload.cjs') },
   });
   const syncWindowControls = () => {
     if (!win) return;
@@ -60,11 +74,48 @@ function createWindow() {
   win.on('enter-full-screen', syncWindowControls);
   win.on('leave-full-screen', syncWindowControls);
   win.loadURL(ORIGIN);
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (restored?.maximized) win.maximize();
+    if (restored?.fullscreen) win.setFullScreen(true);
+    win.show();
+    if (restored) toast('Sheet reloaded. Latest local changes are ready.');
+  });
   // Links to other sites open in the browser, never inside Sheet.
   win.webContents.setWindowOpenHandler(({ url }) => { if (!url.startsWith(ORIGIN)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) { e.preventDefault(); shell.openExternal(url); } });
   win.on('closed', () => { win = null; });
+}
+
+// A full process restart reloads native and server modules as well as editor assets.
+// No arbitrary commands or renderer-supplied arguments cross this IPC boundary.
+async function reloadApp(event) {
+  if (!win || event.sender !== win.webContents || !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame || event.senderFrame.origin !== ORIGIN) {
+    throw Error('Reload is only available from the Sheet editor.');
+  }
+  if (reloading) return { status: 'restarting' };
+  if (!sheet) throw Error('Sheet is connected to a server started separately. Stop that server, then reopen Sheet so Reload can restart the whole app.');
+  reloading = true;
+  const marker = path.join(paths.system, 'reload.json');
+  try {
+    await sheet.prepareReload();
+    await Promise.all([session.defaultSession.clearCache(), session.defaultSession.clearCodeCaches({})]);
+    session.defaultSession.flushStorageData();
+    fs.writeFileSync(marker, JSON.stringify({ version: 1, requestedAt: Date.now(), bounds: win.getNormalBounds(),
+      maximized: win.isMaximized(), fullscreen: win.isFullScreen() }));
+    await sheet.stop();
+    sheet = null;
+    app.relaunch();
+    // Let the caller receive its result before the old process exits.
+    setTimeout(() => app.exit(0), 100);
+    return { status: 'restarting' };
+  } catch (error) {
+    fs.rmSync(marker, { force: true });
+    if (sheet) sheet.cancelReload();
+    else await start();
+    reloading = false;
+    throw error;
+  }
 }
 
 function toast(message, error = false) {
@@ -140,7 +191,10 @@ function buildMenu() {
     { role: 'editMenu' },
     {
       label: 'View', submenu: [
-        { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' },
+        { label: 'Present Boards', accelerator: 'CmdOrCtrl+Enter', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:present'))") },
+        { type: 'separator' },
+        { label: 'Reload Sheet', accelerator: 'CmdOrCtrl+R', click: () => win?.webContents.executeJavaScript("document.dispatchEvent(new Event('sheet:reload'))") },
+        { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' },
       ],
     },
     ...(process.platform === 'darwin' ? [{ role: 'windowMenu' }] : []),
@@ -154,15 +208,20 @@ app.on('window-all-closed', () => app.quit());
 
 let quitting = false;
 app.on('before-quit', e => {
+  if (reloading) { e.preventDefault(); return; }
   if (!sheet || quitting) return;
   e.preventDefault();
   quitting = true;
-  sheet.stop().finally(() => app.exit(0));
+  sheet.stop().then(() => app.exit(0), error => {
+    quitting = false;
+    dialog.showErrorBox('Sheet could not finish saving', `${error.message}\n\nSheet stayed open to protect your work.`);
+  });
 });
 
 // Not a top-level await: Electron holds the "ready" event until the entry module has finished loading.
 app.whenReady().then(async () => {
   await start();
+  ipcMain.handle('sheet:reload', reloadApp);
   buildMenu();
   saveDownloadsToExports();
   createWindow();

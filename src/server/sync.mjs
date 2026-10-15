@@ -47,14 +47,21 @@ export async function createSync({ ws, paths, config, origin }) {
     if (patches) { unacked.set(id, patches); tainted.add(id); }
   }
   let socket, reconnectTimer, presenceTimer, latestPresence, status = config ? 'connecting' : 'off', error = null, backoff = 1000, generation = 0, stopped = false, ready = false;
-  let queue = Promise.resolve();
+  let queue = Promise.resolve(), stopPending = null, stateDirty = false;
+  const dirtyOutboxes = new Set();
   const enqueue = fn => { const p = queue.then(fn); queue = p.catch(fail); return p; };
   const atomic = async (target, data, mode = 0o600) => { const tmp = `${target}.tmp`; await fs.writeFile(tmp, data, { mode }); await fs.rename(tmp, target); await fs.chmod(target, mode); };
-  const save = () => atomic(statePath, JSON.stringify(state));
+  const save = async () => {
+    stateDirty = true;
+    await atomic(statePath, JSON.stringify(state));
+    stateDirty = false;
+  };
   const saveOutbox = async id => {
+    dirtyOutboxes.add(id);
     const entries = outbox.get(id) || [];
     if (entries.length) await atomic(path.join(outDir, `${id}.jsonl`), entries.map(e => JSON.stringify(e) + '\n').join(''));
     else { outbox.delete(id); await fs.rm(path.join(outDir, `${id}.jsonl`), { force: true }); }
+    dirtyOutboxes.delete(id);
   };
   const team = () => ({ config: config ? (({ teamKey, ...publicConfig }) => publicConfig)(config) : null, status, peers: [...peers.values()], downloading: downloads.size ? { done: downloadTotal - downloads.size, total: downloadTotal } : null, pending: [...outbox.values()].reduce((n, entries) => n + entries.length, 0), error });
   const publish = () => events.emit('team', team());
@@ -66,6 +73,7 @@ export async function createSync({ ws, paths, config, origin }) {
     const refs = new Map();
     for (const m of JSON.stringify(value).matchAll(/\/file-assets\/([\w-]+)\/([a-f0-9]{24}\.[a-z0-9]+)/g)) if (validAsset(m[2])) refs.set(`${m[1]}/${m[2]}`, [m[1], m[2]]);
     for (const [id, name] of refs.values()) {
+      if (stopped) return; // Shutdown drains the durable outbox, not remote uploads.
       if (state.uploaded[id]?.includes(name)) continue;
       const found = await ws.assets.read(id, name);
       if (!found) throw Error(`Missing local asset ${name}`);
@@ -80,12 +88,25 @@ export async function createSync({ ws, paths, config, origin }) {
     if (entry.t === 'patch') await upload(entry.patch);
     if (ready) send(entry);
   }
-  async function resend(id) { for (const entry of outbox.get(id) || []) await transmit(entry); }
+  async function resend(id) {
+    const retry = dirtyOutboxes.has(id);
+    if (retry) await saveOutbox(id);
+    if (retry || stateDirty) await save();
+    for (const entry of outbox.get(id) || []) await transmit(entry);
+  }
   async function append(id, entry) {
-    // Append before attempting any network I/O.
-    await fs.appendFile(path.join(outDir, `${id}.jsonl`), JSON.stringify(entry) + '\n', { mode: 0o600 });
+    // Retain the entry even if disk writing fails. A failed append may have
+    // written a partial line, so retry the whole outbox atomically before send.
+    const rewrite = dirtyOutboxes.has(id);
     if (!outbox.has(id)) outbox.set(id, []);
-    outbox.get(id).push(entry); await save(); publish();
+    outbox.get(id).push(entry);
+    dirtyOutboxes.add(id);
+    if (rewrite) await saveOutbox(id);
+    else {
+      await fs.appendFile(path.join(outDir, `${id}.jsonl`), JSON.stringify(entry) + '\n', { mode: 0o600 });
+      dirtyOutboxes.delete(id);
+    }
+    await save(); publish();
   }
   function change({ fileId, op, source, patch }) {
     // Change events arrive in the order edits were applied, so this is exact: a teammate's patch landed
@@ -268,7 +289,30 @@ export async function createSync({ ws, paths, config, origin }) {
       await fs.writeFile(tmp, Buffer.concat(chunks)); await fs.rename(tmp, path.join(folder, name));
       return ws.assets.read(id, name);
     },
-    async stop() { stopped = true; ++generation; clearTimeout(reconnectTimer); clearTimeout(presenceTimer); socket?.terminate(); ws.events.off('change', change); await queue; }
+    async resume() {
+      if (!stopped) return;
+      stopped = false; stopPending = null;
+      ws.events.on('change', change);
+      await connect();
+    },
+    stop() {
+      if (stopPending) return stopPending;
+      stopped = true; ready = false; ++generation; clearTimeout(reconnectTimer); clearTimeout(presenceTimer); socket?.terminate(); ws.events.off('change', change);
+      stopPending = (async () => {
+        await queue;
+        // The live queue recovers from failures so editing can continue. A
+        // restart must not forget entries that are still only in memory.
+        const retry = dirtyOutboxes.size > 0;
+        for (const id of dirtyOutboxes) await saveOutbox(id);
+        if (retry || stateDirty) await save();
+      })().catch(cause => {
+        stopPending = null;
+        const error = new Error('Some changes could not be saved for team sync. Check disk space and folder access, then try again. Sheet kept the pending changes in memory.', { cause });
+        fail(error);
+        throw error;
+      });
+      return stopPending;
+    }
   };
   await connect(); return api;
 }
