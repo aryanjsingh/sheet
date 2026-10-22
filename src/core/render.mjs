@@ -52,32 +52,39 @@ export function isHugText(node, parent) {
 // 2. Baselines: text belongs at the exact fractional baseline (unrounded ascent/descent). Chromium
 //    rounds ascent/descent before splitting the leading and snaps to whole pixels, which can put text
 //    1px off (e.g. Geist 16/20). We move each line to the whole pixel nearest the exact baseline.
+// Takes one root or a list (all the artboards on a canvas): every write happens in two batches, so
+// a page of boards costs two layouts instead of two per board.
 // Self-contained so it can be passed to page.evaluate() as well as called in the editor.
 export function settleText(root = document) {
-  const els = [...root.querySelectorAll('[data-hug]')];
+  const roots = Array.isArray(root) ? root : [root];
+  if (!roots.length) return;
+  const doc = roots[0].ownerDocument || roots[0];
+  const boards = roots.map(r => (r.matches?.('.sheet-root') ? r : r.querySelector('.sheet-root') || r).firstElementChild).filter(Boolean);
+  const hugs = roots.flatMap(r => [...r.querySelectorAll('[data-hug]')]);
+  const texts = boards.map(b => [...b.querySelectorAll('[data-text]')]);
   // Measure each at its own width (data-hug: max-content, or empty for auto), not a width rounded earlier.
-  for (const el of els) el.style.width = el.dataset.hug;
-  const widths = els.map(el => parseFloat(getComputedStyle(el).width));
-  els.forEach((el, i) => { if (widths[i] > 0) el.style.width = `${Math.ceil(widths[i] - 0.01)}px`; });
+  for (const el of hugs) el.style.width = el.dataset.hug;
+  for (const list of texts) for (const el of list) el.style.translate = '';
+  const widths = hugs.map(el => parseFloat(getComputedStyle(el).width));
+  hugs.forEach((el, i) => { if (widths[i] > 0) el.style.width = `${Math.ceil(widths[i] - 0.01)}px`; });
+  if (!boards.length) return;
 
-  const doc = root.ownerDocument || root;
-  const container = root.matches?.('.sheet-root') ? root : root.querySelector('.sheet-root') || root;
-  const board = container.firstElementChild;
-  if (!board) return;
+  const probeTop = font => {
+    const probe = doc.createElement('div');
+    probe.style.cssText = `position:absolute;left:-99999px;top:0;white-space:pre;${font}`;
+    const mark = doc.createElement('span');
+    mark.style.cssText = 'display:inline-block;width:0;height:0';
+    probe.append(mark, 'H');
+    doc.body.append(probe);
+    const top = mark.getBoundingClientRect().top - probe.getBoundingClientRect().top;
+    probe.remove();
+    return top;
+  };
   const cache = (doc.defaultView.__sheetFontSkew ||= new Map());
   // (ascent − descent) / 2 in em, measured at 1000px so rounding error is negligible.
   const skew = cs => {
     const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontFamily}`;
-    if (!cache.has(key)) {
-      const probe = doc.createElement('div');
-      probe.style.cssText = `position:absolute;left:-99999px;top:0;white-space:pre;font:${cs.fontStyle} ${cs.fontWeight} 1000px/1000px ${cs.fontFamily};font-stretch:${cs.fontStretch}`;
-      const mark = doc.createElement('span');
-      mark.style.cssText = 'display:inline-block;width:0;height:0';
-      probe.append(mark, 'H');
-      doc.body.append(probe);
-      cache.set(key, (mark.getBoundingClientRect().top - probe.getBoundingClientRect().top - 500) / 1000);
-      probe.remove();
-    }
+    if (!cache.has(key)) cache.set(key, (probeTop(`font:${cs.fontStyle} ${cs.fontWeight} 1000px/1000px ${cs.fontFamily};font-stretch:${cs.fontStretch}`) - 500) / 1000);
     return cache.get(key);
   };
   // Chromium's own in-line baseline offset, measured at a whole-pixel position (inline boxes at
@@ -85,35 +92,40 @@ export function settleText(root = document) {
   const offsets = (doc.defaultView.__sheetBaselineOffset ||= new Map());
   const chromeOffset = cs => {
     const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily}`;
-    if (!offsets.has(key)) {
-      const probe = doc.createElement('div');
-      probe.style.cssText = `position:absolute;left:-99999px;top:0;white-space:pre;font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily};font-stretch:${cs.fontStretch}`;
-      const mark = doc.createElement('span');
-      mark.style.cssText = 'display:inline-block;width:0;height:0';
-      probe.append(mark, 'H');
-      doc.body.append(probe);
-      offsets.set(key, mark.getBoundingClientRect().top - probe.getBoundingClientRect().top);
-      probe.remove();
-    }
+    if (!offsets.has(key)) offsets.set(key, probeTop(`font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily};font-stretch:${cs.fontStretch}`));
     return offsets.get(key);
   };
-  const boardRect = board.getBoundingClientRect();
-  const scale = boardRect.width / (board.offsetWidth || boardRect.width) || 1;
-  const rotated = el => { for (let n = el; n && n !== board.parentElement; n = n.parentElement) { const c = getComputedStyle(n); if (c.rotate !== 'none' || c.transform !== 'none') return true; } return false; };
-  for (const el of board.querySelectorAll('[data-text]')) {
-    el.style.translate = '';
-    const cs = getComputedStyle(el);
-    const lh = parseFloat(cs.lineHeight), size = parseFloat(cs.fontSize);
-    if (!(lh > 0) || !(size > 0) || rotated(el)) continue;
-    const r = el.getBoundingClientRect();
-    const top = (r.top - boardRect.top) / scale + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
-    // Chromium paints at round(top) + its (rounded-metric) offset. The exact baseline is fractional
-    // baseline top + lh/2 + (ascent − descent)/2; the nearest whole pixel is the closest DOM text can get.
-    const chromeBaseline = Math.round(top) + chromeOffset(cs);
-    const exactBaseline = Math.round(top + lh / 2 + skew(cs) * size + 0.1); // +0.1: bias fitted to reference renders
-    const d = exactBaseline - chromeBaseline;
-    if (d !== 0 && Math.abs(d) <= 2) el.style.translate = `0px ${d}px`;
-  }
+  // Probes are measured first so the rect reads below stay on one layout.
+  const styles = texts.map(list => list.map(el => getComputedStyle(el)));
+  for (const list of styles) for (const cs of list) if (parseFloat(cs.lineHeight) > 0 && parseFloat(cs.fontSize) > 0) { skew(cs); chromeOffset(cs); }
+  const turned = new Map(); // element → it or an ancestor inside the board is rotated or transformed
+  const rotated = (el, stop) => {
+    if (!el || el === stop) return false;
+    if (turned.has(el)) return turned.get(el);
+    const c = getComputedStyle(el);
+    const value = c.rotate !== 'none' || c.transform !== 'none' || rotated(el.parentElement, stop);
+    turned.set(el, value);
+    return value;
+  };
+  const moves = [];
+  boards.forEach((board, b) => {
+    const boardRect = board.getBoundingClientRect();
+    const scale = boardRect.width / (board.offsetWidth || boardRect.width) || 1;
+    texts[b].forEach((el, i) => {
+      const cs = styles[b][i];
+      const lh = parseFloat(cs.lineHeight), size = parseFloat(cs.fontSize);
+      if (!(lh > 0) || !(size > 0) || rotated(el, board.parentElement)) return;
+      const r = el.getBoundingClientRect();
+      const top = (r.top - boardRect.top) / scale + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+      // Chromium paints at round(top) + its (rounded-metric) offset. The exact baseline is fractional
+      // baseline top + lh/2 + (ascent − descent)/2; the nearest whole pixel is the closest DOM text can get.
+      const chromeBaseline = Math.round(top) + chromeOffset(cs);
+      const exactBaseline = Math.round(top + lh / 2 + skew(cs) * size + 0.1); // +0.1: bias fitted to reference renders
+      const d = exactBaseline - chromeBaseline;
+      if (d !== 0 && Math.abs(d) <= 2) moves.push([el, d]);
+    });
+  });
+  for (const [el, d] of moves) el.style.translate = `0px ${d}px`;
 }
 export const snapTextWidths = settleText;
 

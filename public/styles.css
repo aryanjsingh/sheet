@@ -221,6 +221,10 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 #canvas.panning { cursor: grabbing; }
 #canvas.tool-frame, #canvas.tool-rectangle, #canvas.tool-text, #canvas.tool-comment { cursor: crosshair; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* content-visibility keeps a hidden page's layout, so showing it again needs no relayout. */
+.world-layer { position: absolute; left: 0; top: 0; contain: layout style; }
+.world-layer.away { content-visibility: hidden; pointer-events: none; }
+@supports not (content-visibility: hidden) { .world-layer.away { display: none; } }
 .board { position: absolute; }
 .board-label { position: absolute; left: 0; bottom: 100%; padding-bottom: 6px; transform-origin: 0 100%; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 14px; display: flex; align-items: center; gap: 6px; user-select: none; }
 .board-label .label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

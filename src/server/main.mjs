@@ -122,7 +122,9 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   // ---- HTTP ----
   // Editors that opt in receive the edits since the revision they hold instead of the whole file;
   // on a large file, serializing and parsing it costs far more than the edit itself.
-  const clients = new Map(); // SSE response → { deltas, known: { fileId, revision } }
+  // known: the copy this stream last delivered; cached: other files that editor keeps, so switching
+  // tabs back to one costs only the edits made since.
+  const clients = new Map(); // SSE response → { id, deltas, known: { fileId, revision }, cached: [{ fileId, revision }] }
   const journal = new Map(); // fileId → recent [{ revision, patches }], consecutive revisions, oldest first
   const JOURNAL_LIMIT = 200;
   const LOCAL_FIELDS = ['selection', 'activePageId', 'updatedAt', 'nextId', 'working', 'createdAt', 'source'];
@@ -139,10 +141,11 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     journal.set(e.fileId, entries);
   }
   let idleFile;
-  function snapshot(known = null) {
+  function snapshot(held = null) {
     // Keep a document for the idle renderer while the Files view covers it.
     const id = ws.activeFileId || ws.list()[0]?.id;
     const file = id ? ws.getFile(id) : (idleFile ||= newFile('Untitled'));
+    const known = [].concat(held || []).find(k => k?.fileId === file.id);
     const rest = { activeFileId: ws.activeFileId, openTabs: ws.openTabs, pinnedFileIds: ws.pinnedFileIds, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
     if (id && known?.fileId === file.id && Number.isInteger(known.revision)) {
       const meta = Object.fromEntries(LOCAL_FIELDS.filter(k => k in file).map(k => [k, file[k]]));
@@ -161,7 +164,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       pending = null;
       let full = null;
       for (const [res, client] of clients) {
-        const state = client.deltas ? snapshot(client.known) : null;
+        const state = client.deltas ? snapshot([client.known, ...client.cached]) : null;
         if (state) { client.known = holds(state); res.write(`data: ${JSON.stringify(state)}\n\n`); continue; }
         full ||= `data: ${JSON.stringify(snapshot())}\n\n`;
         res.write(full);
@@ -227,7 +230,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
         const state = snapshot();
         res.write(`data: ${JSON.stringify(state)}\n\n`);
         res.write(`event: team\ndata: ${JSON.stringify(sync.team())}\n\n`);
-        clients.set(res, { deltas: url.searchParams.has('deltas'), known: holds(state) }); req.on('close', () => clients.delete(res));
+        clients.set(res, { id: url.searchParams.get('client'), deltas: url.searchParams.has('deltas'), known: holds(state), cached: [] }); req.on('close', () => clients.delete(res));
         return;
       }
       const asset = url.pathname.match(/^\/file-assets\/([^/]+)\/([^/]+)$/);
@@ -285,7 +288,15 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
         if (url.pathname === '/api/team/leave' && req.method === 'POST') { sendJSON(res, 200, await sync.leave()); return; }
         if (url.pathname === '/api/presence' && req.method === 'POST') { sync.sendPresence(await body(req)); sendJSON(res, 200, { ok: true }); return; }
         // Mutations answer with the new snapshot so the editor can select what it just created.
-        if (url.pathname === '/api/ui' && req.method === 'POST') { const { op, args, known } = await body(req); const result = await callUI(op, args || {}) ?? null; sendJSON(res, 200, { result, snapshot: op === 'select' ? null : snapshot(known) }); return; }
+        if (url.pathname === '/api/ui' && req.method === 'POST') {
+          const { op, args, known, client: clientId } = await body(req);
+          const held = [].concat(known || []).filter(k => typeof k?.fileId === 'string' && Number.isInteger(k.revision)).slice(0, 16);
+          const stream = clientId && [...clients.values()].find(c => c.id === clientId);
+          if (stream) stream.cached = held;
+          const result = await callUI(op, args || {}) ?? null;
+          sendJSON(res, 200, { result, snapshot: op === 'select' ? null : snapshot(held) });
+          return;
+        }
         if (url.pathname === '/api/tool' && req.method === 'POST') { const { name, args } = await body(req); sendJSON(res, 200, await callTool(name, args || {}, 'ui')); return; }
         if (url.pathname === '/api/export') {
           const file = ws.getFile(url.searchParams.get('fileId'));

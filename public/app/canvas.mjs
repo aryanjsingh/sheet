@@ -9,13 +9,18 @@ import { fitView, recenterView, MIN_ZOOM } from './viewport.mjs';
 
 const canvas = $('#canvas'), world = $('#world');
 const hoverBox = $('#hover-box'), selectionLayer = $('#selection'), dropLine = $('#drop-line'), marquee = $('#marquee');
-const boards = new Map(); // artboardId → { el, content, key }
+// Each design page keeps its rendered boards while its tab stays open, so switching tabs or pages
+// shows them again instead of rebuilding and re-measuring every artboard.
+const layers = new Map(); // view key → { el, boards, file, revision, stale }
+const LAYER_LIMIT = 6;
+let layer = null, boards = new Map(); // the shown layer's artboardId → { el, content, key }
 let editing = null, gesture = null, spaceDown = false, hoverId = null;
 export const isGestureActive = () => !!gesture;
 
 document.head.append(h(`<style>${BASE_CSS}</style>`));
 const tokenStyle = document.head.appendChild(document.createElement('style'));
-const fileFontStyle = document.head.appendChild(document.createElement('style'));
+// One per open design: replacing a design's @font-face rules reloads its fonts and re-measures every board.
+const fileFontStyles = new Map(); // fileId → <style>
 
 // ---------- view ----------
 export function view() {
@@ -25,14 +30,15 @@ export function view() {
 function applyView() {
   const v = view();
   world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
-  for (const b of boards.values()) fitLabel(b, v.zoom);
+  const widths = [...boards.values()].map(b => parseFloat(b.width) || b.content.offsetWidth || 0);
+  [...boards.values()].forEach((b, i) => fitLabel(b, v.zoom, widths[i]));
   $('#zoom-button').textContent = `${Number((v.zoom * 100).toFixed(v.zoom < 0.1 ? 1 : 0))}%`;
   drawOverlay();
   renderPins();
 }
 // Board names stay at screen size and never run past their board: truncated with "…", hidden when there's no room.
-function fitLabel(b, zoom) {
-  const width = (parseFloat(b.width) || b.content.offsetWidth || 0) * zoom;
+function fitLabel(b, zoom, boardWidth) {
+  const width = boardWidth * zoom;
   b.label.style.transform = `scale(${1 / zoom})`;
   b.label.style.maxWidth = `${Math.max(0, width)}px`;
   b.label.style.visibility = b.unlabeled || width < 16 ? 'hidden' : '';
@@ -112,17 +118,50 @@ function ensureFonts() {
     document.head.append(h(`<link rel="stylesheet" href="/api/fonts.css?family=${encodeURIComponent(f)}">`));
   }
 }
-document.fonts.addEventListener('loadingdone', () => { for (const b of boards.values()) snapTextWidths(b.content); drawOverlay(); });
+document.fonts.addEventListener('loadingdone', () => {
+  for (const l of layers.values()) l.stale = l !== layer;
+  snapTextWidths([...boards.values()].map(b => b.content));
+  drawOverlay();
+});
 
 // ---------- rendering ----------
+function showLayer(file) {
+  const key = JSON.stringify([file.id, file.activePageId]);
+  let next = layers.get(key);
+  if (!next) {
+    next = { el: h('<div class="world-layer"></div>'), boards: new Map(), file: null, revision: null, stale: false };
+    world.prepend(next.el);
+  }
+  layers.delete(key);
+  layers.set(key, next);
+  const switched = next !== layer;
+  if (switched) {
+    layer?.el.classList.add('away');
+    next.el.classList.remove('away');
+    layer = next; boards = next.boards;
+  }
+  for (const [k, l] of layers) {
+    if (l === layer) continue;
+    if (layers.size > LAYER_LIMIT || !store.openTabs.includes(JSON.parse(k)[0])) { l.el.remove(); layers.delete(k); }
+  }
+  return switched;
+}
+
 export function render() {
   const file = store.file, pg = page();
   canvas.style.setProperty('--page-bg', pg.background || '#1E1E1E');
-  tokenStyle.textContent = tokenCSS(file.tokens);
+  const tokens = tokenCSS(file.tokens);
+  if (tokenStyle.textContent !== tokens) tokenStyle.textContent = tokens;
   const faces = fontFaceCSS(file.fonts);
-  if (fileFontStyle.textContent !== faces) fileFontStyle.textContent = faces;
+  for (const [id, style] of fileFontStyles) if (id !== file.id && !store.openTabs.includes(id)) { style.remove(); fileFontStyles.delete(id); }
+  if (!fileFontStyles.has(file.id)) fileFontStyles.set(file.id, document.head.appendChild(document.createElement('style')));
+  const fontStyle = fileFontStyles.get(file.id);
+  if (fontStyle.textContent !== faces) fontStyle.textContent = faces;
   ensureFonts();
-  const seen = new Set();
+  // A page shown again unchanged needs no content diff (serializing a big page costs real time).
+  const unchanged = showLayer(file) && layer.file === file && layer.revision === file.revision;
+  const host = layer.el, seen = new Set(), settle = [], before = new Map();
+  let deferred = false;
   pg.children.forEach((a, index) => {
     seen.add(a.id);
     let b = boards.get(a.id);
@@ -130,7 +169,7 @@ export function render() {
       const el = h(`<div class="board"><div class="board-label"><span class="label-text"></span></div><div class="board-content sheet-root"></div></div>`);
       b = { el, label: el.firstElementChild, content: el.lastElementChild, key: '' };
       boards.set(a.id, b);
-      world.append(el);
+      host.append(el);
     }
     b.el.dataset.board = a.id;
     b.el.style.left = px(a.styles.left) || '0px';
@@ -140,26 +179,32 @@ export function render() {
     b.label.dataset.boardLabel = a.id;
     b.label.querySelector('.label-text').textContent = a.name;
     b.width = a.styles.width;
-    fitLabel(b, view().zoom);
     const working = file.working.includes(a.id);
     b.el.classList.toggle('working', working);
     const chip = b.label.querySelector('.agent-chip');
     if (working && !chip) b.label.append(h('<span class="agent-chip">Agent working</span>'));
     if (!working && chip) chip.remove();
-    const key = JSON.stringify(a);
-    if (key !== b.key && !(editing && b.content.contains(editing.el))) {
-      const before = b.key ? new Set([...b.content.querySelectorAll('[data-id]')].map(e => e.dataset.id)) : null;
-      b.key = key;
-      b.content.innerHTML = renderNode(a, { ids: true, artboard: true });
-      snapTextWidths(b.content);
-      // The outline and the working glow follow the artboard's own corners (a rounded phone stays round).
-      const root = b.content.firstElementChild;
-      b.content.style.borderRadius = root ? getComputedStyle(root).borderRadius : '';
-      if (before && working) revealNew(b.content, before);
+    const key = unchanged ? b.key : JSON.stringify(a);
+    if (key !== b.key) {
+      if (editing && b.content.contains(editing.el)) deferred = true;
+      else {
+        if (b.key && working) before.set(b, new Set([...b.content.querySelectorAll('[data-id]')].map(e => e.dataset.id)));
+        b.key = key;
+        b.content.innerHTML = renderNode(a, { ids: true, artboard: true });
+        settle.push(b);
+      }
     }
-    if (world.children[index] !== b.el) world.insertBefore(b.el, world.children[index] || null); // DOM order = page order
+    if (host.children[index] !== b.el) host.insertBefore(b.el, host.children[index] || null); // DOM order = page order
   });
   for (const [id, b] of boards) if (!seen.has(id)) { b.el.remove(); boards.delete(id); }
+  if (layer.stale) { layer.stale = false; settle.splice(0, settle.length, ...boards.values()); }
+  if (settle.length) {
+    snapTextWidths(settle.map(b => b.content));
+    // The outline and the working glow follow the artboard's own corners (a rounded phone stays round).
+    const radii = settle.map(b => b.content.firstElementChild ? getComputedStyle(b.content.firstElementChild).borderRadius : '');
+    settle.forEach((b, i) => { b.content.style.borderRadius = radii[i]; if (before.has(b)) revealNew(b.content, before.get(b)); });
+  }
+  layer.file = file; layer.revision = deferred ? null : file.revision;
   $('#empty').hidden = pg.children.length > 0;
   if (!view().fitted && pg.children.length) { view().fitted = true; requestAnimationFrame(() => zoomToFit()); }
   applyView(); // Measurements must use this page's transform, including when returning to a resized page.
@@ -190,7 +235,7 @@ function renderPins() {
   });
 }
 
-export const elementFor = id => world.querySelector(`[data-id="${CSS.escape(id)}"]`);
+export const elementFor = id => layer?.el.querySelector(`[data-id="${CSS.escape(id)}"]`) ?? null;
 // A layer's corner radii at the current zoom, for outlines drawn over it.
 function screenRadius(el) {
   const cs = getComputedStyle(el), z = view().zoom;

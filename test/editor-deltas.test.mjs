@@ -61,3 +61,35 @@ test('the live stream sends patches to editors that ask for them', async t => {
   assert.equal(message.delta.from, first.file.revision);
   assert.equal(message.delta.entries[0].patches[0].file.name, 'Streamed');
 });
+
+test('switching back to a tab the editor still holds sends only the edits since, on the reply and the stream', async t => {
+  const { sheet, initial, ui } = await server(t);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const client = 'tab-test';
+  const response = await fetch(`${sheet.origin}/api/events?deltas=1&client=${client}`, { signal: controller.signal });
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '';
+  const messages = [];
+  (async () => {
+    for (;;) {
+      const { value, done } = await reader.read().catch(() => ({ done: true }));
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      for (let end; (end = buffer.indexOf('\n\n')) >= 0; buffer = buffer.slice(end + 2)) if (buffer.startsWith('data: ')) messages.push(JSON.parse(buffer.slice(6, end)));
+    }
+  })();
+  const created = await ui('create_file', { name: 'Second design' });
+  const second = created.snapshot.file;
+  assert.notEqual(second.id, initial.file.id);
+  await new Promise(r => setTimeout(r, 100));
+  messages.length = 0;
+  const held = [{ fileId: second.id, revision: second.revision }, { fileId: initial.file.id, revision: initial.file.revision }];
+  const body = JSON.stringify({ op: 'open_file', args: { fileId: initial.file.id }, known: held, client });
+  const back = await fetch(`${sheet.origin}/api/ui`, { method: 'POST', headers: { Authorization: `Bearer ${initial.token}`, 'Content-Type': 'application/json' }, body }).then(r => r.json());
+  assert.equal(back.snapshot.file, undefined);
+  assert.equal(back.snapshot.delta.fileId, initial.file.id);
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(messages.length, 'the stream reported the switch');
+  assert.ok(messages.every(m => !m.file && m.delta?.fileId === initial.file.id), 'the stream sent no whole file');
+});

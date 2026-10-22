@@ -7,6 +7,7 @@
 - **Crashes no longer take the window down.** The server runs in its own process. If it ever stops, Sheet restarts it and reloads the editor with your saved work.
 - **Native Rust app.** The Mac and Windows apps are now a small Rust ([Tauri](https://tauri.app)) shell using the system web view (WebKit on macOS, WebView2 on Windows) instead of a bundled copy of Chrome for the window. Each app carries its own Node 24 for the server. On Windows the window has no separate title bar: the tabs, Reload and update buttons sit in the top strip with the window buttons beside them. Menu commands are available by shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+W`, `Ctrl+R`, `Ctrl+Shift+O`, `F11`); **Team…** opens from the team status pill.
 - **Smoother editing on big files.** The editor sends only what changed instead of whole documents, and saves only the designs that were edited.
+- **Instant tab switching.** Switching between open designs (⌃⇧Tab / ⌃Tab or a click) no longer reloads and redraws the whole design. Open tabs keep their canvas, so switching back to a large design dropped from about a second to under 0.2 seconds.
 
 **Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over. Versions 1.1.4 and earlier need a manual install once.
 
