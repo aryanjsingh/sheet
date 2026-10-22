@@ -1,0 +1,440 @@
+use crate::{
+    api, commands,
+    dom::*,
+    state::{self, array, string},
+};
+use serde_json::{json, Value};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{HtmlElement, HtmlInputElement, PointerEvent};
+thread_local! {static PEERS:RefCell<HashMap<String,(Value,f64)>>=RefCell::new(HashMap::new());static LAST_SEND:Cell<f64>=const{Cell::new(0.)};static UPDATE:RefCell<Value>=const{RefCell::new(Value::Null)};static BUSY:Cell<bool>=const{Cell::new(false)};}
+const COLORS: [&str; 8] = [
+    "#F24822", "#0D99FF", "#FFC700", "#14AE5C", "#9747FF", "#FF24BD", "#FF8A00", "#00C2C7",
+];
+fn color(s: &str) -> &str {
+    if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
+        s
+    } else {
+        "#0D99FF"
+    }
+}
+fn native() -> bool {
+    js_sys::Reflect::get(&window(), &"__TAURI_INTERNALS__".into())
+        .map(|v| !v.is_undefined())
+        .unwrap_or(false)
+        || js_sys::Reflect::get(&window(), &"sheetDesktop".into())
+            .map(|v| !v.is_undefined())
+            .unwrap_or(false)
+}
+async fn invoke(command: &str, args: Value) -> Result<JsValue, String> {
+    let internals =
+        js_sys::Reflect::get(&window(), &"__TAURI_INTERNALS__".into()).map_err(error)?;
+    let f = js_sys::Reflect::get(&internals, &"invoke".into())
+        .map_err(error)?
+        .dyn_into::<js_sys::Function>()
+        .map_err(error)?;
+    let args = js_sys::JSON::parse(&args.to_string()).map_err(error)?;
+    let promise = f
+        .call2(&internals, &command.into(), &args)
+        .map_err(error)?
+        .dyn_into::<js_sys::Promise>()
+        .map_err(error)?;
+    JsFuture::from(promise).await.map_err(error)
+}
+pub fn init() {
+    let ua = window().navigator().user_agent().unwrap_or_default();
+    if let Some(root) = document().document_element() {
+        let _ = root.set_attribute("data-theme", "dark");
+        if native() {
+            let _ = root.class_list().add_1("in-app");
+            if ua.contains("Mac") {
+                let _ = root.class_list().add_1("mac-window-controls");
+            }
+            if ua.contains("Windows") {
+                let _ = root.class_list().add_2("win", "native-win-controls");
+            }
+        }
+    }
+    if native() {
+        crate::run(async {
+            let _ = invoke("sheet_window", json!({"action":"theme-dark"})).await;
+            Ok(())
+        });
+    }
+    listen(document().as_ref(), "click", |e| {
+        if let Some(b) = closest(&e, "[data-service]") {
+            let action = b.get_attribute("data-service").unwrap_or_default();
+            match action.as_str() {
+                "team-show" => {
+                    if let Some(i) =
+                        el("team-key").and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+                    {
+                        let show = i.type_() == "password";
+                        i.set_type(if show { "text" } else { "password" });
+                        b.set_text_content(Some(if show { "Hide" } else { "Show" }));
+                    }
+                }
+                "team-color" => {
+                    let c = b.get_attribute("data-color").unwrap_or_default();
+                    if let Some(e) =
+                        el("team-color").and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+                    {
+                        e.set_value(&c);
+                    }
+                    for x in all("[data-service=team-color]") {
+                        let _ = x.set_attribute("aria-pressed", &(x == b).to_string());
+                    }
+                }
+                "team-save" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let result=api::post("/api/team",json!({"server":input("team-server").trim(),"teamKey":input("team-key"),"name":input("team-name"),"color":input("team-color")})).await;
+                        let _ = b.remove_attribute("disabled");
+                        let team = result?;
+                        state::update(|s| s.team = team);
+                        close_dialog();
+                        render();
+                        Ok(())
+                    });
+                }
+                "team-leave" => crate::run(async {
+                    let team = api::post("/api/team/leave", json!({})).await?;
+                    state::update(|s| s.team = team);
+                    close_dialog();
+                    render();
+                    Ok(())
+                }),
+                "follow" => {
+                    let id = b.get_attribute("data-peer").unwrap_or_default();
+                    let peer = state::read(|s| {
+                        array(&s.team["peers"])
+                            .into_iter()
+                            .find(|p| p["deviceId"].as_str() == Some(&id))
+                    });
+                    if let Some(p) = peer {
+                        crate::run(async move {
+                            if p["pageId"] != state::read(|s| s.file["activePageId"].clone()) {
+                                api::ui("set_active_page", json!({"pageId":p["pageId"]})).await?;
+                            }
+                            crate::canvas::zoom_to_fit(None);
+                            Ok(())
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+    if let Some(c) = el("canvas") {
+        listen(c.as_ref(), "pointermove", |e| {
+            if state::read(|s| s.team["status"] == "off" || s.active_file_id.is_none()) {
+                return;
+            }
+            let now = js_sys::Date::now();
+            if LAST_SEND.with(|s| now - s.get() < 50.) {
+                return;
+            }
+            LAST_SEND.with(|s| s.set(now));
+            let Some(e) = e.dyn_ref::<PointerEvent>() else {
+                return;
+            };
+            let Some(world) = el("world") else { return };
+            let r = world.get_bounding_client_rect();
+            let z = crate::canvas::zoom();
+            let body = state::read(
+                |s| json!({"fileId":s.file["id"],"pageId":s.file["activePageId"],"x":(e.client_x()as f64-r.left())/z,"y":(e.client_y()as f64-r.top())/z}),
+            );
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = api::post("/api/presence", body).await;
+            });
+        });
+        listen(c.as_ref(), "pointerleave", |_| hide_presence());
+    }
+    listen(window().as_ref(), "blur", |_| hide_presence());
+    listen(window().as_ref(), "beforeunload", |e| {
+        if api::pending() > 0 || crate::canvas::is_editing() {
+            e.prevent_default();
+            if let Some(e) = e.dyn_ref::<web_sys::BeforeUnloadEvent>() {
+                e.set_return_value("Changes are still saving");
+            }
+        }
+    });
+}
+fn hide_presence() {
+    if state::read(|s| s.team["status"] == "off") {
+        return;
+    }
+    let body = state::read(
+        |s| json!({"fileId":s.file["id"],"pageId":s.file["activePageId"],"x":null,"y":null}),
+    );
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = api::post("/api/presence", body).await;
+    });
+}
+pub fn render() {
+    let s = state::read(Clone::clone);
+    let status = s.team["status"].as_str().unwrap_or("off");
+    let label = if !s.connected {
+        "Reconnecting to Sheet…".into()
+    } else {
+        match status {
+            "connecting" => "Connecting…".into(),
+            "offline" => "Offline · saved locally".into(),
+            "online" => {
+                let pending = s.team["pending"].as_u64().unwrap_or(0);
+                if pending > 0 {
+                    format!("Syncing {pending} changes…")
+                } else {
+                    format!("Synced · {} online", array(&s.team["peers"]).len() + 1)
+                }
+            }
+            _ => "Local only".into(),
+        }
+    };
+    text("connection", &label);
+    if let Some(e) = el("connection") {
+        e.set_class_name(&format!("team-status {}", esc(status)));
+        let _ = e.set_attribute("title", s.team["error"].as_str().unwrap_or("Team settings"));
+    }
+    text("files-team-status-label", &label);
+    text(
+        "files-workspace-label",
+        if status == "off" {
+            "Personal workspace"
+        } else {
+            "Team workspace"
+        },
+    );
+    if let Some(e) = el("files-team-status") {
+        let _ = e.set_attribute("data-state", status);
+        let _ = e.set_attribute("aria-label", &format!("Team settings: {label}"));
+    }
+    let working = !array(&s.file["working"]).is_empty();
+    html(
+        "local-presence",
+        &format!(
+            "<span class=\"avatar you\" title=You>Y</span>{}",
+            if working || s.activity.iter().any(|a| a["source"] == "agent") {
+                format!(
+                    "<span class=\"avatar agent {}\" title=\"Agent {}\">{}</span>",
+                    if working { "active" } else { "" },
+                    if working { "working" } else { "connected" },
+                    icon("agent")
+                )
+            } else {
+                String::new()
+            }
+        ),
+    );
+    html("team-presence",&array(&s.team["peers"]).iter().filter(|p|p["online"]==true&&p["fileId"]==s.file["id"]).map(|p|{let name=string(&p["name"]);let initials=name.split_whitespace().take(2).filter_map(|s|s.chars().next()).collect::<String>();format!("<button class=\"avatar peer-avatar\" data-service=follow data-peer=\"{}\" title=\"Follow {}\" aria-label=\"Follow {}\" style=\"background:{}\">{}</button>",esc(&string(&p["deviceId"])),esc(&name),esc(&name),color(p["color"].as_str().unwrap_or("")),esc(&initials))}).collect::<String>());
+    render_cursors();
+}
+pub async fn open_team() -> Result<(), String> {
+    let data = api::get("/api/team").await?;
+    let c = &data["config"];
+    let current = c["color"].as_str().unwrap_or(COLORS[0]);
+    let body=format!("<div class=team-form><label>Server address<input id=team-server type=url placeholder=https://sheet.example value=\"{}\" autocomplete=url></label><label>Team key<div class=team-key><input id=team-key type=password autocomplete=off placeholder=\"{}\"><button class=button data-service=team-show>Show</button></div></label><label>Your name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label><input id=team-color type=hidden value=\"{}\"><div class=team-colors role=group aria-label=\"Your colour\">{}</div><p class=team-error>{}</p></div>",esc(&string(&c["server"])),if c.is_null(){"Shared team key"}else{"Leave blank to keep current key"},esc(&string(&c["name"])),esc(current),COLORS.iter().map(|c|format!("<button type=button data-service=team-color data-color=\"{c}\" aria-label=\"{c}\" aria-pressed={} style=\"--swatch:{c}\"></button>",*c==current)).collect::<String>(),esc(&string(&data["error"])));
+    let actions=format!("<button class=button data-close-dialog>Cancel</button>{}<button class=\"button primary\" data-service=team-save>{}</button>",if c.is_null(){""}else{"<button class=\"button danger\" data-service=team-leave>Leave team</button>"},if c.is_null(){"Join"}else{"Save"});
+    open_dialog("Team settings", &body, &actions);
+    Ok(())
+}
+pub fn presence(v: Value) {
+    let id = string(&v["deviceId"]);
+    if id.is_empty() {
+        return;
+    }
+    PEERS.with(|p| {
+        p.borrow_mut().insert(id, (v, js_sys::Date::now()));
+    });
+    render_cursors();
+    later(20500, render_cursors);
+}
+fn render_cursors() {
+    // Runs for every teammate cursor move: read only what it needs.
+    let (file_id, page_id, off) = state::read(|s| {
+        (s.file["id"].clone(), s.file["activePageId"].clone(), s.team["status"] == "off")
+    });
+    let now = js_sys::Date::now();
+    let mut markup = String::new();
+    PEERS.with(|p|{let mut p=p.borrow_mut();p.retain(|_,(_,time)|now-*time<20000.);for(v,_)in p.values(){if v["fileId"]!=file_id||v["pageId"]!=page_id||v["x"].as_f64().is_none()||off{continue;}let x=v["x"].as_f64().unwrap_or(0.);let y=v["y"].as_f64().unwrap_or(0.);let z=crate::canvas::zoom();markup+=&format!("<div class=peer-cursor style=\"left:{x}px;top:{y}px;transform:scale({});transform-origin:0 0\"><svg width=16 height=20 viewBox=\"0 0 16 20\"><path d=\"M1 1 L1 16 L5 12 L8 19 L11 17.5 L8 11 L14 11 Z\" fill=\"{}\" stroke=white /></svg><span class=cursor-name style=\"background:{}\">{}</span></div>",1./z,color(v["color"].as_str().unwrap_or("")),color(v["color"].as_str().unwrap_or("")),esc(&string(&v["name"])));}});
+    if el("cursors").is_none() {
+        if let (Some(world), Ok(c)) = (el("world"), document().create_element("div")) {
+            c.set_id("cursors");
+            let _ = c.set_attribute("aria-hidden", "true");
+            let _ = world.append_child(&c);
+        }
+    }
+    html("cursors", &markup);
+}
+pub async fn reload() -> Result<(), String> {
+    if BUSY.with(|b| b.replace(true)) {
+        return Ok(());
+    }
+    let result = async {
+        commands::flush_editors().await?;
+        if native() {
+            invoke("sheet_reload", json!({})).await?;
+        } else {
+            window().location().reload().map_err(error)?;
+        }
+        Ok(())
+    }
+    .await;
+    BUSY.with(|b| b.set(false));
+    result
+}
+pub async fn updates() -> Result<(), String> {
+    // Downloads can take time. Keep the flushed editor unchanged until the
+    // native command has drained the service and committed to restarting.
+    struct InstallInputGuard {
+        window: web_sys::Window,
+        body: Option<HtmlElement>,
+        had_inert: bool,
+        events: Vec<&'static str>,
+        listener: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+    }
+    impl Drop for InstallInputGuard {
+        fn drop(&mut self) {
+            for event in &self.events {
+                let _ = self.window.remove_event_listener_with_callback_and_bool(
+                    event,
+                    self.listener.as_ref().unchecked_ref(),
+                    true,
+                );
+            }
+            if !self.had_inert {
+                if let Some(body) = &self.body {
+                    let _ = body.remove_attribute("inert");
+                }
+            }
+        }
+    }
+    if BUSY.with(|b| b.replace(true)) {
+        return Ok(());
+    }
+    let available = UPDATE.with(|u| u.borrow()["available"] == true);
+    if let Some(b) = el("strip-update") {
+        let _ = b.set_attribute("disabled", "");
+        if let Ok(Some(l)) = b.query_selector(".update-label") {
+            l.set_text_content(Some(if available {
+                "Installing update…"
+            } else {
+                "Checking…"
+            }));
+        }
+    }
+    let result = async {
+        if available && native() {
+            let body = document().body();
+            let mut input_guard = InstallInputGuard {
+                window: window(),
+                had_inert: body.as_ref().is_some_and(|b| b.has_attribute("inert")),
+                body,
+                events: Vec::new(),
+                listener: wasm_bindgen::closure::Closure::new(|event: web_sys::Event| {
+                    event.prevent_default();
+                    event.stop_immediate_propagation();
+                }),
+            };
+            for event in [
+                "keydown",
+                "keyup",
+                "keypress",
+                "beforeinput",
+                "input",
+                "paste",
+                "cut",
+                "drop",
+                "click",
+                "dblclick",
+                "pointerdown",
+                "pointermove",
+                "pointerup",
+                "mousedown",
+                "mouseup",
+                "touchstart",
+                "touchmove",
+                "touchend",
+                "sheet:new-file",
+                "sheet:close-tab",
+                "sheet:present",
+                "sheet:team",
+                "sheet:show-files",
+                "sheet:reload",
+                "sheet:wrap-flex",
+            ] {
+                input_guard
+                    .window
+                    .add_event_listener_with_callback_and_bool(
+                        event,
+                        input_guard.listener.as_ref().unchecked_ref(),
+                        true,
+                    )
+                    .map_err(error)?;
+                input_guard.events.push(event);
+            }
+            if let Some(body) = &input_guard.body {
+                body.set_attribute("inert", "").map_err(error)?;
+            }
+            commands::flush_editors().await?;
+            toast("Downloading and installing update…", false);
+            invoke("sheet_install_update", json!({})).await?;
+            toast("Update ready. Restarting…", false);
+            // The native process exits after this IPC response. Keep the page
+            // inert until unload; an error above drops the guard and restores it.
+            std::mem::forget(input_guard);
+            return Ok(());
+        }
+        commands::flush_editors().await?;
+        let data = api::post(
+            if available {
+                "/api/updates/install"
+            } else {
+                "/api/updates/check"
+            },
+            json!({}),
+        )
+        .await?;
+        if !data["error"].is_null() {
+            return Err(data["error"]["message"]
+                .as_str()
+                .or_else(|| data["error"].as_str())
+                .unwrap_or("The update check failed")
+                .to_string());
+        }
+        if available {
+            toast("Update installed. Restarting…", false);
+        } else {
+            toast(
+                &if data["available"] == true {
+                    format!(
+                        "Sheet {} is ready to install",
+                        string(&data["latestVersion"])
+                    )
+                } else {
+                    format!("Sheet {} is up to date", string(&data["currentVersion"]))
+                },
+                false,
+            );
+            UPDATE.with(|u| *u.borrow_mut() = data);
+        }
+        Ok(())
+    }
+    .await;
+    BUSY.with(|b| b.set(false));
+    if let Some(b) = el("strip-update") {
+        let _ = b.remove_attribute("disabled");
+        if let Ok(Some(l)) = b.query_selector(".update-label") {
+            l.set_text_content(Some(if UPDATE.with(|u| u.borrow()["available"] == true) {
+                "Install update"
+            } else {
+                "Check for updates"
+            }));
+        }
+    }
+    result
+}

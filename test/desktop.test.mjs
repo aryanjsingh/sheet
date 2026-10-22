@@ -7,7 +7,7 @@ import { safeFileName } from '../src/server/paths.mjs';
 
 const source = (await fs.readFile(new URL('../app/main.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
 
-test('native strip reserves window controls before styles load; browser mode stays hidden', async () => {
+test('native strip reserves window controls before styles load; browser mode does not claim native controls', async () => {
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const initialChrome = html.match(/<script id="window-chrome">([\s\S]*?)<\/script>/);
   assert.ok(initialChrome);
@@ -29,7 +29,7 @@ test('native strip reserves window controls before styles load; browser mode sta
 async function desktop(platform, { packaged = false, version = '1.1.5', files = {}, hooks = {} } = {}) {
   let ready, menu, window, started = null;
   const scripts = [], listeners = new Map(), createdFolders = [], existingFiles = new Set(), written = new Map(Object.entries(files)), removed = [], dialogs = [], quits = [], timers = [], updates = [];
-  const ipc = new Map(), lifecycle = [];
+  const ipc = new Map(), lifecycle = [], nativeTheme = {};
   class BrowserWindow {
     constructor(options) {
       window = this; this.options = options;
@@ -45,9 +45,11 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
     isFullScreen() { return !!this.fullscreen; }
     getNormalBounds() { return { x: 20, y: 30, width: 1280, height: 800 }; }
     isMaximized() { return false; }
+    setBackgroundColor(color) { this.backgroundColor = color; }
+    setTitleBarOverlay(overlay) { this.titleBarOverlay = overlay; }
   }
   vm.runInNewContext(source, {
-    process: { platform, pid: 4242 }, path, PROJECT_ROOT: '/project', BrowserWindow, nativeTheme: {}, clipboard: {}, shell: {},
+    process: { platform, pid: 4242 }, path, PROJECT_ROOT: '/project', BrowserWindow, nativeTheme, clipboard: {}, shell: {},
     ipcMain: { handle: (name, callback) => ipc.set(name, callback) },
     fs: {
       mkdirSync: folder => createdFolders.push(folder), existsSync: file => existingFiles.has(file),
@@ -74,7 +76,8 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
   });
   await ready();
   await listeners.get('did-finish-load')();
-  return { menu, window, scripts, listeners, createdFolders, existingFiles, written, removed, dialogs, quits, timers, updates, lifecycle,
+  return { menu, window, scripts, listeners, createdFolders, existingFiles, written, removed, dialogs, quits, timers, updates, lifecycle, nativeTheme,
+    setTheme: async (theme, event) => ipc.get('sheet:set-theme')(event || { sender: window.webContents, senderFrame: window.webContents.mainFrame }, theme),
     reload: event => ipc.get('sheet:reload')(event || { sender: window.webContents, senderFrame: window.webContents.mainFrame }), started: () => started };
 }
 
@@ -119,6 +122,58 @@ test('untrusted frames and windows cannot request a native restart', async () =>
   assert.deepEqual(e.lifecycle, []);
 });
 
+test('native windows start dark and retain dark platform-specific chrome', async () => {
+  for (const platform of ['darwin', 'win32']) {
+    const e = await desktop(platform);
+    assert.equal(e.nativeTheme.themeSource, 'dark');
+    assert.equal(e.window.options.backgroundColor, '#171717');
+    for (let i = 0; i < 2; i++) {
+      await e.setTheme('dark');
+      assert.equal(e.nativeTheme.themeSource, 'dark');
+      assert.equal(e.window.backgroundColor, '#171717');
+      if (platform === 'win32') assert.deepEqual({ ...e.window.titleBarOverlay }, { color: '#171717', symbolColor: '#FAFAFA', height: 52 });
+      else assert.equal(e.window.titleBarOverlay, undefined, 'macOS retains its native traffic lights');
+    }
+  }
+});
+
+test('native theme bridge accepts only dark from the editor main frame', async () => {
+  const e = await desktop('win32');
+  for (const theme of ['light', null, undefined, 'system', '#FFFFFF', { color: '#FFFFFF' }]) {
+    await assert.rejects(e.setTheme(theme), /Unknown Sheet theme/);
+  }
+  for (const event of [
+    { sender: {}, senderFrame: e.window.webContents.mainFrame },
+    { sender: e.window.webContents, senderFrame: null },
+    { sender: e.window.webContents, senderFrame: { origin: 'http://127.0.0.1:4317' } },
+  ]) await assert.rejects(e.setTheme('dark', event), /only available from the Sheet editor/);
+  e.window.webContents.mainFrame.origin = 'https://untrusted.example';
+  await assert.rejects(e.setTheme('dark'), /only available from the Sheet editor/);
+  assert.equal(e.nativeTheme.themeSource, 'dark');
+  assert.equal(e.window.titleBarOverlay, undefined, 'rejected requests do not mutate native controls');
+
+  const preload = await fs.readFile(new URL('../app/preload.cjs', import.meta.url), 'utf8');
+  const calls = []; let bridge;
+  vm.runInNewContext(preload, { require: () => ({ contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value; } }, ipcRenderer: { invoke: (...args) => calls.push(args) } }) });
+  await assert.rejects(bridge.setTheme('light'), /Only dark is supported/);
+  bridge.setTheme('dark');
+  await assert.rejects(bridge.setTheme({ color: '#FFFFFF' }), /Unknown Sheet theme/);
+  assert.deepEqual(calls, [['sheet:set-theme', 'dark']]);
+});
+
+test('Tauri starts dark and exposes only the dark theme action', async () => {
+  const rust = await fs.readFile(new URL('../desktop/src/main.rs', import.meta.url), 'utf8');
+  assert.match(rust, /\.background_color\(Color\(0x17, 0x17, 0x17, 0xFF\)\)/);
+  assert.match(rust, /\.theme\(Some\(tauri::Theme::Dark\)\)/);
+  assert.doesNotMatch(rust, /Theme::Light|theme-light/);
+  // The editor is Rust/WASM now: no injected page script, and only the dark action is accepted.
+  assert.doesNotMatch(rust, /EDITOR_SCRIPT/);
+  assert.deepEqual([...rust.matchAll(/"(theme-[a-z]+)" =>/g)].map(m => m[1]), ['theme-dark']);
+  const ui = await fs.readFile(new URL('../rust/ui/src/services.rs', import.meta.url), 'utf8');
+  assert.match(ui, /invoke\("sheet_window", json!\(\{"action":"theme-dark"\}\)\)/);
+  assert.doesNotMatch(ui, /theme-light|theme-system/);
+});
+
 test('Reload reports an external server without stopping it or clearing user storage', async () => {
   const e = await desktop('darwin');
   await assert.rejects(e.reload(), /server started separately/);
@@ -152,7 +207,7 @@ test('Windows uses native right-side controls and exposes team and tab actions i
   const { menu, window, scripts } = await desktop('win32');
   assert.equal(window.options.titleBarStyle, 'hidden');
   assert.equal(window.options.trafficLightPosition, undefined);
-  assert.deepEqual({ ...window.options.titleBarOverlay }, { color: '#2C2C2C', symbolColor: '#FFFFFF', height: 40 });
+  assert.deepEqual({ ...window.options.titleBarOverlay }, { color: '#171717', symbolColor: '#FAFAFA', height: 52 });
   assert.equal(window.options.autoHideMenuBar, true);
   assert.deepEqual(Array.from(menu, item => item.label || item.role), ['File', 'editMenu', 'View', 'help']);
   assert.match(scripts[0], /'in-app', 'win'/);
@@ -229,7 +284,7 @@ test('after an update restart the app confirms the new version or explains the f
 test('Mac keeps traffic lights, the application menu and the window menu', async () => {
   const { menu, window, scripts, listeners } = await desktop('darwin');
   assert.equal(window.options.titleBarStyle, 'hiddenInset');
-  assert.deepEqual({ ...window.options.trafficLightPosition }, { x: 14, y: 13 });
+  assert.deepEqual({ ...window.options.trafficLightPosition }, { x: 14, y: 19 });
   assert.equal(window.options.titleBarOverlay, undefined);
   assert.equal(menu[0].label, 'Sheet');
   assert.ok(menu[0].submenu.some(i => i.label === 'Team…'));

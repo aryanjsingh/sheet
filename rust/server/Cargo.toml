@@ -1,0 +1,39 @@
+[package]
+name = "sheet-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "sheet-server"
+path = "src/main.rs"
+
+[dependencies]
+sheet-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+axum = { version = "0.8", features = ["ws", "multipart"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "limit"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking", "stream"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+tungstenite = "0.29"
+base64 = "0.22"
+sha2 = "0.10"
+url = "2"
+percent-encoding = "2"
+tempfile = "3"
+regex = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+lopdf = "0.38"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+

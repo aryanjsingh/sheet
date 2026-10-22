@@ -11,15 +11,26 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const shots = path.join(root, 'bench/out/e2e');
+const rustRuntime = process.env.SHEET_RUST_SERVER;
+const shots = path.join(root, rustRuntime ? 'bench/out/e2e-rust' : 'bench/out/e2e');
 await mkdir(shots, { recursive: true });
-const port = 4321, url = `http://127.0.0.1:${port}`;
+const port = Number(process.env.SHEET_TEST_PORT || 4321), url = `http://127.0.0.1:${port}`;
 const data = await mkdtemp(path.join(tmpdir(), 'sheet-e2e-'));
 const results = [];
 const pass = name => { results.push(name); console.log(`  ✓ ${name}`); };
 
-const server = spawn('node', ['src/server/main.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), SHEET_DATA_DIR: data }, stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise((ok, fail) => { server.stdout.on('data', d => String(d).includes('running') && ok()); server.on('exit', c => fail(Error(`server exited ${c}`))); });
+const server = spawn(rustRuntime || 'node', rustRuntime
+  ? ['--port', String(port), '--data-dir', data, '--assets-dir', process.env.SHEET_RUST_ASSETS || path.join(root, 'rust/ui/dist')]
+  : ['src/server/main.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), SHEET_DATA_DIR: data }, stdio: ['ignore', 'pipe', 'inherit'] });
+server.stdout.resume();
+const startupDeadline = Date.now() + 30000;
+while (true) {
+  if (server.exitCode !== null) throw Error(`server exited ${server.exitCode}`);
+  const ready = await fetch(`${url}/api/health`).then(r => r.ok, () => false);
+  if (ready) break;
+  if (Date.now() >= startupDeadline) { server.kill(); throw Error('Server startup timed out'); }
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
 
 const agent = new Client({ name: 'e2e-agent', version: '1' });
 await agent.connect(new StreamableHTTPClientTransport(new URL('/mcp', url)));
@@ -48,7 +59,7 @@ try {
   assert.match(guide, /Review Checkpoints — MANDATORY/);
   pass('guide served');
   const stdio = new Client({ name: 'e2e-stdio', version: '1' });
-  await stdio.connect(new StdioClientTransport({ command: 'node', args: [path.join(root, 'mcp.mjs')], env: { ...process.env, SHEET_URL: url } }));
+  await stdio.connect(new StdioClientTransport({ command: rustRuntime ? (process.env.SHEET_RUST_MCP || path.join(path.dirname(rustRuntime), 'sheet-mcp')) : 'node', args: rustRuntime ? ['--url', url] : [path.join(root, 'mcp.mjs')], env: { ...process.env, SHEET_URL: url } }));
   assert.equal((await stdio.listTools()).tools.length, 35);
   const viaStdio = await stdio.callTool({ name: 'list_files', arguments: {} });
   assert.ok(!viaStdio.isError);
@@ -194,7 +205,7 @@ try {
   await page.screenshot({ path: path.join(shots, '2-auto-layout.png') });
 
   // Wrap in flex (⇧A) puts the selection in a new auto-layout frame.
-  await page.evaluate(async id => (await import('/app/store.mjs')).select([id]), aId);
+  await page.locator(`#layers [data-layer="${aId}"]`).click();
   await page.keyboard.press('Shift+A');
   await page.waitForFunction(([a, row]) => { const p = document.querySelector(`[data-id="${a}"]`)?.parentElement; return p && p.dataset.id !== row && getComputedStyle(p).display === 'flex'; }, [aId, rowId]);
   pass('Wrap in flex (⇧A) wraps the layer in an auto-layout frame');
@@ -238,7 +249,7 @@ try {
   // Connect dialog, zoom, shortcuts.
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await page.locator('#connect-agent').click();
-  assert.match(await page.locator('dialog').textContent(), /claude mcp add --transport http sheet/);
+  assert.match(await page.locator('#dialog').textContent(), /claude mcp add --transport http sheet/);
   await page.keyboard.press('Escape');
   pass('Connect your agent shows real setup commands');
   await page.keyboard.press('Shift+Digit1');

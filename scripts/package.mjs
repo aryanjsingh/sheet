@@ -37,7 +37,7 @@ export async function stageApp(project, stage, { platform, arch, commit, shell =
   const pkg = JSON.parse(await fs.readFile(path.join(project, 'package.json'), 'utf8'));
   await fs.rm(stage, { recursive: true, force: true });
   await fs.mkdir(stage, { recursive: true });
-  for (const dir of ['app', 'src', 'public']) await fs.cp(path.join(project, dir), path.join(stage, dir), { recursive: true });
+  for (const dir of ['app', 'src', 'public', 'third-party']) await fs.cp(path.join(project, dir), path.join(stage, dir), { recursive: true });
   await fs.mkdir(path.join(stage, 'cloud'));
   await fs.copyFile(path.join(project, 'cloud/protocol.mjs'), path.join(stage, 'cloud/protocol.mjs'));
   await fs.copyFile(path.join(project, 'package-lock.json'), path.join(stage, 'package-lock.json'));

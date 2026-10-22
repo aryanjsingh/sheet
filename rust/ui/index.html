@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  
+  <title>Sheet</title>
+  
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/api/fonts.css?family=Inter">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/presentation.css">
+  <link rel="stylesheet" href="/presentation-share.css">
+  <link rel="stylesheet" href="/spectrum.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/spectrum-surfaces.css">
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+  <div id="app">
+    <header id="strip">
+      <button id="sidebar-toggle" class="icon-button mobile-panel-toggle" aria-label="Toggle layers panel" aria-expanded="false"></button>
+      <button id="strip-files" title="Dashboard"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Dashboard</button>
+      <span class="strip-sep"></span>
+      <div id="strip-tabs" role="tablist" aria-label="Open files"></div>
+      <button id="strip-new" title="New file  ⌘T" aria-label="New file">+</button>
+      <button id="command-button" title="Search commands  ⌘K" aria-label="Search commands"><span class="command-icon" aria-hidden="true"></span><span class="command-label">Search anything…</span><kbd>⌘ K</kbd></button>
+      <button id="inspector-toggle" class="icon-button mobile-inspector-toggle" aria-label="Toggle properties panel" aria-expanded="false"></button>
+      <button id="strip-reload" title="Save your work and restart Sheet to load local changes. Undo history resets." aria-label="Reload Sheet"><span class="reload-icon" aria-hidden="true"></span><span class="reload-label">Reload</span></button>
+      <button id="strip-update" title="Check for updates" aria-label="Check for updates"><span class="update-icon" aria-hidden="true"></span><span class="update-label">Check for updates</span></button>
+    </header>
+    <section id="files-view" hidden aria-label="Dashboard">
+      <div class="files-shell">
+        <div class="files-breadcrumb"><span class="files-workspace-mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6.5 2.5v11M6.5 6.5h7"/></svg></span><span id="files-workspace-label">Personal workspace</span><button id="files-team-status" class="files-local-badge" type="button" aria-haspopup="dialog" aria-label="Team settings: Local only" title="Team settings"><span class="files-status-dot" aria-hidden="true"></span><span id="files-team-status-label">Local only</span></button></div>
+        <div class="files-header">
+          <div><h1>Your workspace<span class="files-heading-dot">.</span></h1><p>Everything you’re making, all in one place.</p></div>
+          <button id="files-new" class="button"><span aria-hidden="true">+</span>New file</button>
+        </div>
+        <div class="files-toolbar">
+          <div class="files-filter-tabs" role="group" aria-label="Filter files">
+            <button id="files-filter-all" type="button" aria-pressed="true">All files<span id="files-count-all">0</span></button>
+            <button id="files-filter-pinned" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 11v3M3.5 11h9V9.5L10 8V4h1V2H5v2h1v4L3.5 9.5z"/></svg>Pinned<span id="files-count-pinned">0</span></button>
+          </div>
+          <div class="files-actions">
+            <label class="files-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3"/><path d="m10 10 3.5 3.5"/></svg><input id="files-search" type="search" placeholder="Search files…" aria-label="Search files" autocomplete="off" spellcheck="false"></label>
+            <label class="files-sort"><span class="sr-only">Sort files</span><select id="files-sort" aria-label="Sort files"><option value="recent">Last edited</option><option value="name">Name A–Z</option></select><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 6.5 3 3 3-3"/></svg></label>
+            <div class="files-view-toggle" role="group" aria-label="File view">
+              <button id="files-grid" class="icon-button" aria-label="Grid view" aria-pressed="true" title="Grid view"></button>
+              <button id="files-list-toggle" class="icon-button" aria-label="List view" aria-pressed="false" title="List view"></button>
+            </div>
+          </div>
+        </div>
+        <div id="files-results" class="sr-only" role="status" aria-live="polite"></div>
+        <div id="files-list" aria-label="Design files"></div>
+        <div class="files-footer"><span>Good things start with a blank canvas.</span><span class="files-shortcut-hint">New file <kbd>⌘</kbd><kbd>T</kbd></span></div>
+      </div>
+    </section>
+    <aside id="left" class="panel">
+      <header class="file-header">
+        <button id="file-menu-button" class="file-title" aria-haspopup="menu">
+          <span class="logo" aria-hidden="true"></span>
+          <span id="file-name">Untitled</span>
+        </button>
+        <button id="toggle-ui" class="icon-button" title="Hide panels  ⌘\" aria-label="Hide panels"></button>
+      </header>
+      <div class="segmented" role="tablist" aria-label="Editor panel">
+        <button role="tab" data-left-tab="design" aria-selected="true" aria-controls="design-tab" class="active">Design</button>
+        <button role="tab" data-left-tab="theme" aria-selected="false" aria-controls="theme-tab">Tokens</button>
+      </div>
+      <section id="design-tab" class="left-body">
+        <div class="section-head collapsible" id="pages-head">
+          <button class="disclosure" aria-expanded="true" id="pages-toggle"><span class="chev"></span>Pages</button>
+          <button id="add-page" class="icon-button small" title="Add page" aria-label="Add page"></button>
+        </div>
+        <div id="pages" role="listbox" aria-label="Pages"></div>
+        <div class="rule"></div>
+        <div class="layers-heading"><span>Layers</span><span class="layers-caption">Your canvas, in order</span></div>
+        <div id="layers" role="tree" aria-label="Layers"></div>
+      </section>
+      <section id="theme-tab" class="left-body" hidden></section>
+      <footer class="left-footer">
+        <button id="shortcuts-button" class="text-link">Shortcuts</button>
+        <span class="dot-sep">•</span>
+        <button id="connection" class="team-status off">Local only</button>
+      </footer>
+    </aside>
+
+    <nav id="rail" aria-label="Tools"></nav>
+
+    <main id="canvas" tabindex="-1" aria-label="Canvas">
+      <div id="world"></div>
+      <div id="labels"></div>
+      <div id="overlay" aria-hidden="true">
+        <div id="hover-box"></div>
+        <div id="drop-line"></div>
+        <div id="marquee"></div>
+        <div id="selection"></div>
+      </div>
+      <div id="empty" hidden>
+        <div class="empty-illustration" aria-hidden="true"><span></span><span></span><span></span><i>+</i></div>
+        <span class="eyebrow">A little space for your next big idea</span>
+        <p class="empty-title">Make something great.</p>
+        <p class="empty-copy">Start with an artboard, paste a design, or let your AI agent take the first step.</p>
+        <div class="empty-actions">
+          <button class="button primary" id="empty-artboard">New artboard</button>
+          <button class="button" id="empty-connect">Connect your agent</button>
+        </div>
+      </div>
+    </main>
+
+    <aside id="right" class="panel">
+      <header class="right-header">
+        <div id="presence" aria-live="polite"><div id="local-presence"></div><div id="team-presence"></div></div>
+        <div class="right-header-actions">
+          <button id="code-button" class="icon-button" title="Code  ⌘⌥C" aria-label="Show code"></button>
+          <button id="export-button" class="icon-button" title="Export design" aria-label="Export design"></button>
+          <button id="zoom-button" class="zoom-button" aria-haspopup="menu">100%</button>
+          <button id="present-button" class="icon-button" title="Present boards  ⌘Enter" aria-label="Present boards" disabled></button>
+          <button id="share-button" class="button" title="Create or copy a presentation link" aria-label="Share presentation" disabled>Share</button>
+        </div>
+      </header>
+      <div class="inspector-heading"><span>Properties</span><span class="inspector-hint">Design</span></div>
+      <div id="inspector"></div>
+    </aside>
+  </div>
+
+  <div id="win-controls" role="group" aria-label="Window">
+    <button data-window-action="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button data-window-action="zoom" title="Maximize" aria-label="Maximize or restore"><svg class="maximize" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg><svg class="restore" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2"/><rect x=".5" y="2.5" width="7" height="7"/></svg></button>
+    <button data-window-action="close" class="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9m0-9-9 9"/></svg></button>
+  </div>
+  <div id="menu-layer"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="dialog"></dialog>
+  <input id="file-input" type="file" accept="image/*" hidden>
+  
+<script type="module">import init from "/pkg/sheet_ui.js"; await init();</script>
+</body>
+</html>

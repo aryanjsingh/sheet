@@ -1,0 +1,243 @@
+/* Spectrum card and navigation treatments for sharing and agent connections. */
+.presentation-share-dialog {
+  width: min(500px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.presentation-share-dialog-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.presentation-share-dialog-head > div { min-width: 0; }
+.presentation-share-dialog-head h2 { margin: 0; font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.035em; }
+.presentation-share-dialog-head p { overflow: hidden; margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-dialog-head .icon-button { width: 30px; height: 30px; border-radius: 50%; background: var(--field); color: var(--muted); }
+.presentation-share-dialog-body { display: flex; min-height: 0; flex-direction: column; gap: 18px; padding: 22px 24px 24px; overflow: auto; overscroll-behavior: contain; }
+.presentation-share-dialog .presentation-share-fields { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.presentation-share-dialog .presentation-share-field input,
+.presentation-share-dialog .presentation-share-field select { height: 38px; }
+.presentation-share-dialog .presentation-share-create button { min-height: 36px; padding: 0 15px; }
+.presentation-share-dialog .presentation-share-link-actions button { min-height: 32px; }
+
+.mcp-actions {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 2%);
+}
+.mcp-action {
+  display: grid;
+  width: 100%;
+  min-height: 70px;
+  grid-template-columns: 34px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  color: var(--text);
+  text-align: left;
+  transition: background 140ms ease;
+}
+.mcp-action + .mcp-action { border-top: 1px solid var(--line); }
+.mcp-action:hover { background: var(--field-hover); }
+.mcp-action:active { background: var(--active); }
+.mcp-action:focus-visible { position: relative; z-index: 1; outline: 1.5px solid var(--accent); outline-offset: -2px; }
+.mcp-action-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text-2);
+}
+.mcp-action-icon svg { width: 16px; height: 16px; }
+.mcp-action-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.mcp-action-copy strong { overflow: hidden; font-size: 12px; line-height: 16px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-action-copy small { color: var(--muted); font-size: 11px; line-height: 15px; }
+.mcp-action-arrow,
+.mcp-action-chevron { display: grid; place-items: center; color: var(--faint); }
+.mcp-action-arrow svg,
+.mcp-action-chevron svg { width: 14px; height: 14px; }
+.mcp-action-chevron { transition: rotate 140ms var(--ease); }
+.mcp-action[aria-expanded="true"] .mcp-action-chevron { rotate: 180deg; }
+.mcp-activity { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+.presentation-share-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.presentation-share-access {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.presentation-share-access strong { font-size: 12px; line-height: 16px; font-weight: 550; }
+.presentation-share-access > span { align-self: start; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--text-2); font-size: 10px; line-height: 16px; font-weight: 500; }
+.presentation-share-access p { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 16px; }
+.presentation-share-field { display: flex; min-width: 0; flex-direction: column; gap: 7px; }
+.presentation-share-field > span { color: var(--muted); font-size: 11px; line-height: 15px; font-weight: 500; }
+.presentation-share-field input,
+.presentation-share-field select {
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: none;
+  background: var(--field);
+  color: var(--text);
+  font-size: 12px;
+}
+.presentation-share-field select {
+  padding-right: 24px;
+  appearance: none;
+  background-image: var(--select-chev);
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  color-scheme: inherit;
+}
+.presentation-share-field input:hover,
+.presentation-share-field select:hover { background-color: var(--field-hover); }
+.presentation-share-field input:focus,
+.presentation-share-field select:focus { border-color: var(--line-strong); background-color: var(--panel); box-shadow: 0 0 0 3px var(--accent-soft); }
+.presentation-share-field input:disabled,
+.presentation-share-field select:disabled { opacity: .58; cursor: default; }
+.presentation-share-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.presentation-share-create {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.presentation-share-create > span { min-width: 0; color: var(--muted); font-size: 11px; line-height: 15px; }
+.presentation-share-create > span.limit { color: var(--danger); }
+.presentation-share-create button,
+.presentation-share-unavailable button,
+.presentation-share-link-actions button,
+.presentation-share-confirm button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.presentation-share-create button { flex-shrink: 0; border-color: transparent; background: var(--primary); color: var(--primary-ink); }
+.presentation-share-create button:hover:not(:disabled) { background: var(--primary-hover); }
+.presentation-share-create button:disabled,
+.presentation-share-link-actions button:disabled,
+.presentation-share-confirm button:disabled { opacity: .42; }
+.presentation-share-options button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+
+.presentation-share-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid color-mix(in srgb, var(--accent), transparent 62%);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.presentation-share-progress > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.presentation-share-progress strong { font-size: 12px; line-height: 16px; font-weight: 550; }
+.presentation-share-progress div span,
+.presentation-share-progress small { color: var(--muted); font-size: 11px; line-height: 15px; }
+.presentation-share-progress-track { display: block; height: 4px; overflow: hidden; border-radius: 4px; background: var(--line); }
+.presentation-share-progress-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms var(--ease); }
+.presentation-share-error,
+.presentation-share-none,
+.presentation-share-link-error { margin: 0; color: var(--muted); font-size: 11px; line-height: 15px; }
+.presentation-share-error,
+.presentation-share-link-error { color: var(--danger); }
+
+.presentation-share-existing { display: flex; flex-direction: column; gap: 10px; padding-top: 5px; }
+.presentation-share-existing > div:first-child { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 11px; line-height: 15px; }
+.presentation-share-existing > div:first-child strong { color: var(--text-2); font-weight: 550; }
+.presentation-share-link {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.presentation-share-link-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.presentation-share-link-head > div { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.presentation-share-link-head strong { overflow: hidden; color: var(--text-2); font-size: 12px; line-height: 16px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-link-head div span { overflow: hidden; color: var(--muted); font-size: 11px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.presentation-share-url { width: 100%; height: 34px; min-width: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: none; background: var(--panel); color: var(--text-2); font: 11px var(--mono); }
+.presentation-share-url:focus { border-color: var(--line-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
+.presentation-share-live { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--success) 10%, transparent); color: var(--success); font-size: 10px; line-height: 15px; }
+.presentation-share-live::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.presentation-share-link-actions { display: flex; gap: 5px; }
+.presentation-share-link-actions button { flex: 1; padding: 0 5px; }
+.presentation-share-link-actions button:hover:not(:disabled),
+.presentation-share-confirm button:hover:not(:disabled),
+.presentation-share-unavailable button:hover { background: var(--field-hover); }
+.presentation-share-link-actions .danger,
+.presentation-share-confirm .danger { color: var(--danger); }
+.presentation-share-confirm { display: flex; flex-direction: column; gap: 7px; padding-top: 2px; }
+.presentation-share-confirm > span { color: var(--text-2); font-size: 11px; line-height: 15px; }
+.presentation-share-confirm > div { display: flex; justify-content: flex-end; gap: 5px; }
+
+.presentation-share-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.presentation-share-unavailable strong { color: var(--text-2); font-size: 12px; line-height: 16px; font-weight: 550; }
+.presentation-share-unavailable p { margin: 0; color: var(--muted); font-size: 11px; line-height: 16px; }
+.presentation-share-unavailable > div { display: flex; gap: 6px; }
+.presentation-share-checking { display: flex; align-items: center; gap: 9px; min-height: 44px; color: var(--muted); }
+.presentation-share-checking span {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: presentation-share-spin .8s linear infinite;
+}
+.presentation-share-checking p { margin: 0; font-size: 11px; line-height: 15px; }
+@keyframes presentation-share-spin { to { rotate: 360deg; } }
+
+@media (max-width: 520px) {
+  .presentation-share-dialog-head { padding: 18px; }
+  .presentation-share-dialog-body { padding: 18px; }
+  .presentation-share-dialog .presentation-share-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-action,
+  .mcp-action-chevron,
+  .presentation-share-progress-track i { transition: none; }
+  .presentation-share-checking span { animation: none; border-color: var(--accent); }
+}

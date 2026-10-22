@@ -2,12 +2,15 @@
 
 # Sheet
 
+The Rust desktop implementation and build instructions are in [rust/README.md](rust/README.md). It uses a Rust/WASM editor and native Rust service; the legacy JavaScript code below remains as a migration reference.
+
+
 **A design canvas where AI agents design in real HTML and CSS, and you refine what they make.**
 
 Sheet runs on macOS and Windows. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
 
 ![Platform: macOS and Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-2C2C2C.svg)
-![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-2C2C2C.svg)
+![Rust + WASM](https://img.shields.io/badge/Rust%20%2B%20WASM-2C2C2C.svg)
 ![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-0C8CE9.svg)
 
 <img src="docs/images/editor.png" alt="The Sheet editor: pages and layers on the left beside the tool rail, a mobile screen and a landing page on the canvas, and the design panel on the right" width="100%">
@@ -18,7 +21,7 @@ Sheet runs on macOS and Windows. Agents work through an [MCP](https://modelconte
 
 Most AI design output looks generic because the agent never sees what it made and has nothing to push it toward taste. Sheet fixes both:
 
-- **The canvas is the code.** Every layer is real HTML and CSS rendered by Chromium. What the agent writes is what you see, and what you export is what you ship.
+- **The canvas is the code.** Every layer is real HTML and CSS rendered by the system web view, with Chromium used for exports. What the agent writes is what you see, and what you export is what you ship.
 - **The agent sees its work.** Agents take screenshots, read exact computed styles and measure layouts, so they review their own design the way a designer would.
 - **A built-in design playbook.** Before building, the agent reads a guide that teaches good practice:
   - a design brief first, then real fonts and small visible steps;
@@ -66,6 +69,8 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 ## Features
 
 **Editor**
+- **Spectrum UI redesign:** a dark-only workspace, floating tool dock, refreshed layers and properties panels, and consistent menus, dialogs, and presentation controls.
+- **Command search:** press `⌘K` / `Ctrl+K` to find commands, open files, or locate layers on the current page. The Dashboard supports file search, pinned filters, sorting, and grid/list views. See [component sources and attribution](docs/spectrum-ui.md).
 - A canvas between docked panels, with a tool rail: move, hand, frame, rectangle, pen, text, insert and comment.
 - Paste a copied web page (see above) and it becomes an artboard at the page's exact size.
 - Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
@@ -83,7 +88,7 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 - **More:** design tokens in the Theme tab, comment threads, undo and redo across your edits and the agent's, and a live code view.
 
 **For agents (MCP)**
-- **35 tools** over streamable HTTP at `http://127.0.0.1:4317/mcp`, plus a stdio bridge (`mcp.mjs`).
+- **35 tools** over streamable HTTP at `http://127.0.0.1:4317/mcp`, plus the native `sheet-mcp` stdio bridge.
 - A **working indicator** shows which boards an agent is editing, and recent agent calls appear in the panel.
 - Images from local paths, remote URLs or data URLs are copied into your files, so designs never break when links change.
 
@@ -94,22 +99,24 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 
 ## Quick start
 
-Download a standalone app from [GitHub Releases](https://github.com/aryanjsingh/sheet/releases). It is a small native app (Rust, [Tauri](https://tauri.app)) that shows the editor in the system web view and carries its own Node, rendering browser and video encoder, so Node and a project checkout are not required. See [release-notes.md](release-notes.md) for installation and joining a team.
+Build the Rust desktop app with the instructions in [rust/README.md](rust/README.md). The new app uses a Rust/WASM editor and an in-process Rust service. Its standalone bundle includes Chromium and ffmpeg for exports and does not require Node or Electron.
 
-To run from source, use macOS or Windows and [Node.js](https://nodejs.org) 22 or newer. The setup command below installs the local Mac loader; on Windows, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run app`.
-
-```bash
-git clone https://github.com/aryanjsingh/sheet.git
-cd sheet
-npm run setup      # installs dependencies and the rendering engine, then builds Sheet.app
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.128 --locked
+cargo run --manifest-path rust/Cargo.toml -p xtask -- package --install
 ```
 
-Then open **Sheet** from `~/Applications` (or Spotlight).
+Set `SHEET_CHROMIUM` and `SHEET_FFMPEG` to existing rendering executables if the repository's cached engines are absent. Then open **Sheet** in `~/Applications`. Opening the app starts the editor and MCP service; quitting flushes changes and stops both.
 
-- Opening the app starts the editor and the MCP server.
-- Quitting stops both, so nothing runs in the background.
+For browser development, build the editor assets and run the native service:
 
-Prefer the browser? Run `npm start` and open <http://127.0.0.1:4317>.
+```sh
+cargo run --manifest-path rust/Cargo.toml -p xtask -- assets
+cargo run --manifest-path rust/Cargo.toml -p sheet-server -- --assets-dir rust/ui/dist
+```
+
+Open <http://127.0.0.1:4317>. Current verification results and remaining parity checks are recorded in [rust/verify/PARITY.md](rust/verify/PARITY.md). Existing GitHub release downloads predate this rewrite.
 
 ## Connect an agent
 
@@ -131,7 +138,7 @@ url = "http://127.0.0.1:4317/mcp"
 { "mcpServers": { "sheet": { "type": "http", "url": "http://127.0.0.1:4317/mcp" } } }
 ```
 
-Clients that only launch stdio servers can run `node /path/to/sheet/mcp.mjs`.
+Clients that only launch stdio servers can run the bundled `Contents/MacOS/sheet-mcp` executable.
 
 Then ask your agent something like:
 
@@ -159,7 +166,7 @@ flowchart LR
     S -- JSON + images --> D[(~/Sheet)]
 ```
 
-- **One document model, one renderer.** The editor, screenshots and exports all render layers with the same function (`src/core/render.mjs`), so the canvas, the agent's screenshots and your exports always agree.
+- **One document model, one renderer.** The editor, screenshots and exports all render layers with the same function (`rust/core/src/render.rs`), so the canvas, the agent's screenshots and your exports always agree.
 - **HTML goes in, layers come out.** `write_html` parses an agent's HTML into editable layers: frames, text, rectangles and SVGs. Styles are normalized into a clean stored form, for example gradients in `oklab`, hex colors, and padding folded into the smallest set of properties.
 - **Pixel-accurate text.** Text baselines and hug widths are snapped the way a design tool expects, not left to browser rounding.
 
@@ -205,47 +212,30 @@ On Windows, the app's menu commands use shortcuts: `Ctrl+T` new file, `Ctrl+W` c
 
 ## Development
 
-```bash
-npm start          # server + editor in the browser
-npm run app        # the Electron desktop app from source
-npm run desktop    # the Rust (Tauri) desktop app from source (needs Rust)
-npm test           # 32 unit tests: import rules, normalization, JSX/Tailwind export, web fonts
-npm run verify     # 29 end-to-end checks: real server, MCP agent, mouse and keyboard in Chromium
-npm run test:app   # the desktop app: opens with the MCP, shortcuts work, quitting stops the server
-npm run test:desktop  # the Rust app's window: editor, MCP, crash recovery, save on quit (port 4317 free)
-npm run test:bundle   # a packaged Rust app: bundled server, MCP drawing, updater install
-npm run test:extension  # the browser extension: copy a page and an element, paste both into Sheet
-npm run bench      # rendering regression: pixel-diff two benchmark boards against reference renders
-npm run bench:web  # web page copies: pixel-diff pasted pages against the originals
-npm run package    # standalone zip for this host in dist/release (requires downloads)
-npm run build:app  # rebuild ~/Applications/Sheet.app (only needed after moving the folder or updating Electron)
-npm run demo       # build the demo file shown above
-```
+See [Rust build, packaging and verification instructions](rust/README.md). The npm commands `start`, `app`, `build:app`, `package`, `setup`, and `mcp` invoke Cargo for convenience. Rust builds do not require npm.
 
-The benchmark boards (`bench/`) render within **0.105%** and **0.193%** of their reference images. What's left is anti-aliasing on rotated text.
+```sh
+cargo test --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p xtask
+cargo check --manifest-path rust/Cargo.toml -p sheet-ui --target wasm32-unknown-unknown
+python3 rust/verify/run.py
+```
 
 ### Project layout
 
 ```
-desktop/      Rust (Tauri) shell used by releases: window, menu, server process, updates
-app/          Electron shell, the server bridge both shells start (node-server.mjs), updater
-extension/    Copy to Sheet: the browser extension (capture script, popup, element picker)
-public/       the editor (vanilla ES modules, no build step)
-src/core/     shared by server and editor: document model, HTML import, CSS normalization,
-              rendering, JSX + Tailwind export, gradients
-src/server/   HTTP server, MCP tools and guides, workspace (files, undo), assets, fonts,
-              headless Chromium (layout, screenshots, exports), media encoding
-scripts/      build-app, demo, export-jsx, mcp-call (use the MCP from a shell)
-test/         unit, end-to-end and app tests; reference exports and renders in fixtures/
-bench/        rendering benchmark boards and runner; web/ holds the page-copy fixtures
+rust/core/    document model, HTML/CSS/SVG import, rendering and JSX export
+rust/server/  native HTTP/MCP, persistence, undo, assets, sync and rendering
+rust/ui/      Rust/WASM editor, canvas, inspector, dashboard and dialogs
+rust/mcp/     native stdio MCP bridge
+rust/xtask/   Rust build and standalone packaging tool
+rust/verify/ isolated API and browser verification harness
+desktop/     Tauri native window, menu, in-process server and updater
+public/       shared styles, icons and legacy editor reference
+extension/    optional browser extension (retained separately)
+src/, app/    legacy JavaScript implementation retained for parity comparisons
 ```
 
-`npm run package -- --arch arm64` or `--arch x64` stages only the runtime inputs in `dist/stage`, installs production dependencies, builds the Rust shell (`cargo` must be installed), adds an official Node 24 build checked against its published checksum, and creates a zip in `dist/release`. Add `--shell electron` to package the older Electron app instead. Build on a host with the matching Node architecture; Windows releases use x64. The release workflow builds all three downloads, attaches them to a tagged release, or creates a draft named after the package version for a manual run. `npm run build:app` continues to install the local Mac loader that runs this checkout in place.
-
-Everything the project needs stays inside the project folder:
-- Electron and ffmpeg install into `node_modules/`.
-- The Rust shell builds into `desktop/target/`.
-- The headless Chromium goes to `.browsers/`.
+The legacy tests and benchmarks remain available through their existing scripts; the previous application commands are prefixed with `legacy:`. Their earlier benchmark figures above describe the reference implementation and have not yet been re-established for the Rust rewrite. The optional browser extension and separately hosted Sheet Cloud server remain separate projects.
 
 ## Roadmap
 

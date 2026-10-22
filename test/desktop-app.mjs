@@ -61,12 +61,18 @@ try {
   pass('an agent edit over MCP appears in the window');
 
   const server = await health();
-  assert.notEqual(server.pid, shell.pid);
-  process.kill(server.pid, 'SIGKILL');
-  await until(async () => { const h = await health(); return h && h.pid !== server.pid; }, 'the server to restart');
-  const page = latest.loadedAt;
-  await until(() => latest.loadedAt !== page && latest.editor && latest.boards >= initial + 1, 'the editor to reload with the saved design');
-  pass('a crashed server restarts and the editor reloads with the saved design');
+  if (server.runtime === 'rust') {
+    // The Rust service runs inside the app, so there is no separate server process to crash.
+    assert.equal(server.pid, shell.pid);
+    pass('the service runs inside the app process');
+  } else {
+    assert.notEqual(server.pid, shell.pid);
+    process.kill(server.pid, 'SIGKILL');
+    await until(async () => { const h = await health(); return h && h.pid !== server.pid; }, 'the server to restart');
+    const page = latest.loadedAt;
+    await until(() => latest.loadedAt !== page && latest.editor && latest.boards >= initial + 1, 'the editor to reload with the saved design');
+    pass('a crashed server restarts and the editor reloads with the saved design');
+  }
 
   shell.stdin.write('quit\n');
   assert.equal(await Promise.race([exited, new Promise(r => setTimeout(() => r('still running'), 30000))]), 0);

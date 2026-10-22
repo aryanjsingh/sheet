@@ -29,7 +29,7 @@ $('#file-name').addEventListener('dblclick', e => { e.stopPropagation(); renameF
 
 $$('[data-left-tab]').forEach(b => b.addEventListener('click', () => {
   leftTab = b.dataset.leftTab;
-  $$('[data-left-tab]').forEach(x => x.classList.toggle('active', x === b));
+  $$('[data-left-tab]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', String(x === b)); });
   $('#design-tab').hidden = leftTab !== 'design';
   $('#theme-tab').hidden = leftTab !== 'theme';
   render();
@@ -50,6 +50,7 @@ function renderPages() {
   lastPages = shown;
   el.replaceChildren(...store.file.pages.map(p => {
     const row = h(`<div class="page-row ${p.id === store.file.activePageId ? 'active' : ''}" role="option" aria-selected="${p.id === store.file.activePageId}" tabindex="0"><span class="page-icon">${icons.page}</span><span class="page-name">${esc(p.name)}</span></div>`);
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } });
     row.addEventListener('click', () => p.id !== store.file.activePageId && ui('set_active_page', { pageId: p.id }).then(() => { store.selection = []; emit('page'); }).catch(fail));
     row.addEventListener('dblclick', () => inlineRename(row.querySelector('.page-name'), p.name, name => ui('rename_pages', { updates: [{ pageId: p.id, name }] })));
     row.addEventListener('contextmenu', e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [
@@ -61,7 +62,7 @@ function renderPages() {
 }
 
 function inlineRename(el, value, commit) {
-  const input = h(`<input value="${esc(value)}" aria-label="Name" style="width:100%;height:22px;padding:0 5px;border:1px solid var(--accent);border-radius:4px;background:#1f1f1f;outline:none">`);
+  const input = h(`<input value="${esc(value)}" aria-label="Name" style="width:100%;height:22px;padding:0 5px;border:1px solid var(--accent);border-radius:4px;background:var(--panel);outline:none">`);
   el.replaceChildren(input);
   input.focus(); input.select();
   renaming = input;

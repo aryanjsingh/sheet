@@ -23,13 +23,16 @@ jobs:
       - run: npx playwright install --only-shell chromium
       # Match release checks: platform/process integration tests need isolated timing.
       - run: node --test --test-concurrency=1 "test/*.test.mjs"
-  # The Rust (Tauri) desktop app: unit tests, then the real window on a throwaway data folder.
+  # The Rust app on each platform: unit tests, the WASM editor, a packaged standalone build,
+  # then the real window on a throwaway data folder.
   desktop:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-14, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: .browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,11 +40,21 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop
+          workspaces: |
+            rust -> target
+            desktop -> target
       - run: npm ci
       - run: npx playwright install --only-shell chromium
+      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - run: cargo test --locked --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p xtask -p sheet-ui
       - run: cargo test --locked
         working-directory: desktop
+      - run: cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package
+      - name: End-to-end checks (API, MCP, rendering, WASM editor in Chromium)
+        if: runner.os == 'macOS'
+        run: python3 rust/verify/run.py --server rust/target/release/sheet-server --assets rust/ui/dist
       - run: npm run test:desktop

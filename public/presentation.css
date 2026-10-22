@@ -1,12 +1,12 @@
-/* Presentation mode is a quiet viewing surface built from Sheet's editor tokens. */
+/* Spectrum-inspired presentation chrome shares the editor's light/dark tokens. */
 .presentation {
-  --present-bg: #171717;
-  --present-panel: #242424;
-  --present-panel-raised: #2d2d2d;
-  --present-line: rgba(255, 255, 255, 0.11);
-  --present-line-soft: rgba(255, 255, 255, 0.07);
-  --present-muted: rgba(255, 255, 255, 0.62);
-  --present-faint: rgba(255, 255, 255, 0.42);
+  --present-bg: var(--canvas);
+  --present-panel: var(--panel);
+  --present-panel-raised: var(--field);
+  --present-line: var(--line);
+  --present-line-soft: color-mix(in srgb, var(--line) 65%, transparent);
+  --present-muted: var(--muted);
+  --present-faint: var(--faint);
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -25,7 +25,7 @@
 }
 .presentation[open] {
   display: grid;
-  grid-template-rows: 58px minmax(0, 1fr) 52px;
+  grid-template-rows: 66px minmax(0, 1fr) 58px;
   animation: presentation-enter 180ms var(--ease);
 }
 @keyframes presentation-enter { from { opacity: 0; } }
@@ -53,20 +53,20 @@
 .presentation-toolbar-end { justify-content: flex-end; gap: 8px; }
 .presentation-share-button {
   display: inline-flex;
-  height: 30px;
+  height: 34px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 10px;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: #fff;
+  padding: 0 13px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: var(--primary-ink);
   font-size: 12px;
   font-weight: 550;
 }
 .presentation-share-button svg { width: 14px; height: 14px; }
-.presentation-share-button:hover { background: var(--accent-hover); }
+.presentation-share-button:hover { background: var(--primary-hover); }
 .presentation-share-button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .presentation-label { flex-shrink: 0; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .presentation-file {
@@ -104,13 +104,13 @@
   flex: 0 0 32px;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius);
-  color: rgba(255, 255, 255, 0.76);
+  border-radius: 9px;
+  color: var(--text-2);
   transition: background 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease);
 }
 .presentation-icon svg { width: 16px; height: 16px; }
 .presentation-icon:hover:not(:disabled),
-.presentation-modes button:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.presentation-modes button:hover { background: var(--hover); color: var(--text); }
 .presentation-icon:active:not(:disabled),
 .presentation-modes button:active { transform: scale(0.96); }
 .presentation-icon:disabled { opacity: 0.28; cursor: default; }
@@ -124,14 +124,14 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--present-line);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.12);
+  border-radius: 11px;
+  background: var(--field);
 }
 .presentation-modes button {
   min-width: 42px;
   height: 26px;
   padding: 0 10px;
-  border-radius: 5px;
+  border-radius: 7px;
   color: var(--present-muted);
   font-size: 12px;
   line-height: 16px;
@@ -139,9 +139,9 @@
   transition: background 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease);
 }
 .presentation-modes button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--panel);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%), 0 0 0 1px var(--line);
 }
 
 .presentation-body { position: relative; display: flex; min-width: 0; min-height: 0; }
@@ -161,8 +161,8 @@
 .presentation-scope {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 20px 16px 18px;
+  gap: 10px;
+  padding: 22px 20px 20px;
   border-bottom: 1px solid var(--present-line-soft);
 }
 .presentation-scope-heading { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -170,72 +170,74 @@
 .presentation-scope-heading span { flex-shrink: 0; color: var(--present-muted); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
 .presentation-scope select {
   width: 100%;
-  height: 34px;
+  height: 38px;
   padding: 0 30px 0 10px;
   border: 1px solid var(--present-line);
-  border-radius: var(--radius);
+  border-radius: 9px;
   outline: none;
   appearance: none;
   background: var(--present-panel-raised) var(--select-chev) no-repeat right 9px center;
   color: var(--text-2);
-  color-scheme: dark;
+  color-scheme: inherit;
   font-size: 12px;
   line-height: 16px;
 }
-.presentation-scope select:hover { border-color: rgba(255, 255, 255, 0.22); background-color: #323232; }
+.presentation-scope select:hover { border-color: var(--line-strong); background-color: var(--field-hover); }
 .presentation-scope select:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 1px; }
 .presentation-scope p { min-height: 30px; margin: 0; color: var(--present-muted); font-size: 11px; line-height: 15px; }
 .presentation-list-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 15px 17px 9px;
+  padding: 20px 20px 10px;
   color: var(--present-muted);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 15px;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
 }
 .presentation-list-label [data-list-count] { color: var(--present-faint); font-variant-numeric: tabular-nums; }
 .presentation-list {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 8px 18px;
-  scrollbar-color: #4c4c4c transparent;
+  padding: 0 12px 20px;
+  scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
 }
 .presentation-screen {
   position: relative;
   display: flex;
   width: 100%;
-  min-height: 58px;
+  min-height: 64px;
   flex-shrink: 0;
   align-items: center;
   gap: 11px;
-  padding: 9px 10px;
+  padding: 12px;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: var(--radius);
-  color: rgba(255, 255, 255, 0.74);
+  border-radius: 12px;
+  color: var(--text-2);
   text-align: left;
   transition: background 100ms var(--ease), border-color 100ms var(--ease), color 100ms var(--ease);
 }
 .presentation-screen::before {
   content: "";
   position: absolute;
-  inset: 9px auto 9px 0;
-  width: 2px;
-  border-radius: 0 2px 2px 0;
+  inset: 20px auto 20px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
   background: var(--accent);
   opacity: 0;
 }
-.presentation-screen:hover { background: rgba(255, 255, 255, 0.045); color: var(--text-2); }
+.presentation-screen:hover { background: var(--hover); color: var(--text); }
 .presentation-screen[aria-current] {
-  border-color: rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--present-line);
+  background: var(--field);
   color: var(--text);
 }
 .presentation-screen[aria-current]::before { opacity: 1; }
@@ -264,8 +266,9 @@
   overscroll-behavior: contain;
   outline: none;
   background-color: var(--present-bg);
-  background-image: radial-gradient(circle at center, rgba(255, 255, 255, 0.025), transparent 58%);
-  scrollbar-color: #4a4a4a var(--present-bg);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 16%, transparent) .7px, transparent .7px);
+  background-size: 18px 18px;
+  scrollbar-color: var(--line-strong) var(--present-bg);
   scrollbar-width: thin;
 }
 .presentation-surface {
@@ -281,8 +284,8 @@
 .presentation-board {
   position: relative;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 54px rgba(0, 0, 0, 0.42);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line), 0 10px 18px rgb(0 0 0 / 5%), 0 24px 64px rgb(0 0 0 / 14%);
 }
 .presentation-frame {
   position: absolute;
@@ -306,18 +309,18 @@
   width: 176px;
   flex-direction: column;
   gap: 7px;
-  padding: 10px 12px;
+  padding: 13px 15px;
   border: 1px solid var(--present-line);
-  border-radius: 8px;
-  background: rgba(36, 36, 36, 0.94);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  border-radius: 12px;
+  background: var(--present-panel);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 10%);
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 6px);
   transition: opacity 140ms var(--ease), transform 160ms var(--ease);
 }
 .presentation-is-loading .presentation-loading { opacity: 1; transform: translate(-50%, 0); }
-.presentation-loading span { position: relative; display: block; height: 2px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
+.presentation-loading span { position: relative; display: block; height: 3px; overflow: hidden; border-radius: 3px; background: var(--field-hover); }
 .presentation-loading span::after {
   content: "";
   position: absolute;
@@ -337,10 +340,10 @@
   margin: -38px auto 14px;
   padding: 7px 11px;
   border: 1px solid var(--present-line);
-  border-radius: var(--radius);
-  background: rgba(36, 36, 36, 0.94);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  color: rgba(255, 255, 255, 0.76);
+  border-radius: 10px;
+  background: var(--present-panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
+  color: var(--text-2);
   font-size: 11px;
   line-height: 16px;
   text-align: center;
@@ -359,12 +362,12 @@
   color: var(--present-muted);
   text-align: center;
 }
-.presentation-empty > span { display: grid; width: 44px; height: 44px; margin-bottom: 4px; place-items: center; border: 1px solid var(--present-line); border-radius: 10px; background: var(--present-panel); }
-.presentation-empty > span svg { width: 20px; height: 20px; color: rgba(255, 255, 255, 0.58); }
-.presentation-empty strong { color: var(--text-2); font-size: 15px; line-height: 20px; font-weight: 550; letter-spacing: -0.01em; }
+.presentation-empty > span { display: grid; width: 54px; height: 54px; margin-bottom: 8px; place-items: center; border: 1px solid var(--present-line); border-radius: 16px; background: var(--present-panel); box-shadow: 0 4px 8px rgb(0 0 0 / 3%); }
+.presentation-empty > span svg { width: 22px; height: 22px; color: var(--muted); }
+.presentation-empty strong { color: var(--text); font-size: 20px; line-height: 26px; font-weight: 550; letter-spacing: -.035em; }
 .presentation-empty p { max-width: 360px; margin: 0; font-size: 12px; line-height: 17px; }
-.presentation-empty button { height: 30px; margin-top: 5px; padding: 0 12px; border-radius: var(--radius); background: var(--present-panel-raised); color: var(--text-2); font-size: 12px; font-weight: 500; }
-.presentation-empty button:hover { background: #383838; }
+.presentation-empty button { height: 36px; margin-top: 8px; padding: 0 15px; border: 1px solid var(--present-line); border-radius: 9px; background: var(--present-panel); color: var(--text-2); font-size: 12px; font-weight: 500; }
+.presentation-empty button:hover { background: var(--field-hover); }
 
 .presentation-footer {
   display: grid;
@@ -376,7 +379,7 @@
   background: var(--present-panel);
   user-select: none;
 }
-.presentation-navigation { display: flex; align-items: center; gap: 11px; }
+.presentation-navigation { display: flex; align-items: center; gap: 6px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
 .presentation-count { min-width: 82px; color: var(--text-2); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; text-align: center; }
 .presentation-previous svg { transform: rotate(180deg); }
 .presentation-help { overflow: hidden; color: var(--present-muted); font-size: 11px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
@@ -404,7 +407,7 @@
     inset: 0 auto 0 0;
     width: min(310px, calc(100vw - 56px));
     flex-basis: auto;
-    box-shadow: 16px 0 38px rgba(0, 0, 0, 0.4);
+    box-shadow: 16px 0 38px rgb(0 0 0 / 16%);
   }
   .presentation-sidebar-hidden .presentation-sidebar { display: flex; opacity: 0; pointer-events: none; transform: translateX(-100%); }
   .presentation-sidebar-scrim { position: absolute; z-index: 2; inset: 0; display: block; background: rgba(0, 0, 0, 0.34); }
@@ -427,6 +430,10 @@
   .presentation-footer { grid-template-columns: 1fr auto 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .presentation[open] { animation: none; }
+  .presentation-icon,
+  .presentation-screen,
+  .presentation-modes button,
   .presentation-frame,
   .presentation-loading,
   .presentation-sidebar { transition: none; }

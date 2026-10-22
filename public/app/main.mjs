@@ -1,4 +1,5 @@
 import './team.mjs';
+import { setupSpectrum } from './spectrum.mjs';
 // Sheet editor entry: tool rail, keyboard shortcuts, clipboard, context menu, header controls.
 import { store, on, emit, bootstrap, ui, tool, select, page, nodeOf, selectedNodes, pendingWriteCheckpoint, flushPendingWrites } from './store.mjs';
 import { icons } from './icons.mjs';
@@ -35,7 +36,7 @@ for (const t of TOOLS) {
   ]) : setTool(id));
   rail.append(b);
 }
-on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === store.tool)); });
+on(reason => { if (reason === 'tool' || reason === 'state') rail.querySelectorAll('[data-tool]').forEach(b => { b.classList.toggle('active', b.dataset.tool === store.tool); b.setAttribute('aria-pressed', String(b.dataset.tool === store.tool)); }); });
 
 // ---------- window strip (desktop app) ----------
 window.sheetToast = toast;
@@ -278,7 +279,7 @@ async function copySelection(cut = false) {
   if (cut) await cmd.remove(); else toast(`Copied ${store.selection.length} layer${store.selection.length > 1 ? 's' : ''}`);
 }
 addEventListener('paste', async e => {
-  if (!store.activeFileId || e.defaultPrevented || isTyping(e) || $('#dialog').open) return;
+  if (!store.activeFileId || e.defaultPrevented || isTyping(e) || document.querySelector('dialog[open]')) return;
   e.preventDefault();
   const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
   if (file) return insertImageFile(file);
@@ -360,7 +361,7 @@ document.addEventListener('sheet:context', e => contextMenu(e.detail.x, e.detail
 
 // ---------- keyboard ----------
 addEventListener('keydown', e => {
-  if (!store.activeFileId || e.defaultPrevented || isPresenting() || isTyping(e) || $('#dialog').open || document.querySelector('.menu')) return;
+  if (!store.activeFileId || e.defaultPrevented || isPresenting() || isTyping(e) || document.querySelector('dialog[open]') || document.querySelector('.menu')) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   const act = fn => { e.preventDefault(); fn(); };
   if (mod && k === 'enter') return act(present);
@@ -418,6 +419,10 @@ addEventListener('keydown', e => {
   if (tools[k] && !e.shiftKey && !e.altKey) return act(() => setTool(tools[k]));
   if (k === '?' || (e.shiftKey && k === '/')) return act(shortcutsDialog);
 });
+
+// ---------- Spectrum shell ----------
+setupSpectrum({ shortcuts: shortcutsDialog, connect: connectDialog, artboard: newArtboardDialog,
+  image: addImage, html: htmlDialog, present, export: exportDialog, undo: cmd.undo, redo: cmd.redo });
 
 // ---------- boot ----------
 try {

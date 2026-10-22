@@ -10,6 +10,9 @@ export const h = (html) => { const t = document.createElement('template'); t.inn
 let toastTimer;
 export function toast(message, { error = false, duration = 2600 } = {}) {
   const el = $('#toast');
+  el.setAttribute('role', error ? 'alert' : 'status');
+  el.setAttribute('aria-live', error ? 'assertive' : 'polite');
+  el.setAttribute('aria-atomic', 'true');
   el.textContent = message;
   el.classList.toggle('error', error);
   el.classList.add('show');
@@ -41,8 +44,8 @@ export function menu(anchor, items, { className = '', search = false, align = 's
     for (const item of list) {
       if (item === 'sep') { el.append(h('<div class="sep"></div>')); continue; }
       if (item.heading) { el.append(h(`<div class="menu-label">${esc(item.heading)}</div>`)); continue; }
-      const b = h(`<button role="menuitem" ${item.disabled ? 'disabled' : ''}><span style="width:14px;display:grid;place-items:center">${item.checked ? icons.check : ''}</span><span ${item.style ? `style="${esc(item.style)}"` : ''}>${esc(item.label)}</span>${item.shortcut ? `<span class="shortcut">${esc(item.shortcut)}</span>` : ''}</button>`);
-      b.addEventListener('click', () => { closeMenu(); item.run?.(); });
+      const b = h(`<button type="button" role="${typeof item.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem'}" ${typeof item.checked === 'boolean' ? `aria-checked="${item.checked}"` : ''} ${item.disabled ? 'disabled' : ''}><span aria-hidden="true" style="width:14px;display:grid;place-items:center">${item.checked ? icons.check : ''}</span><span ${item.style ? `style="${esc(item.style)}"` : ''}>${esc(item.label)}</span>${item.shortcut ? `<span class="shortcut">${esc(item.shortcut)}</span>` : ''}</button>`);
+      b.addEventListener('click', () => { closeMenu({ restoreFocus: true }); item.run?.(); });
       el.append(b);
     }
     if (openMenu === el) position();
@@ -78,6 +81,8 @@ export function menu(anchor, items, { className = '', search = false, align = 's
     const i = buttons.indexOf(document.activeElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); buttons[(i + 1) % buttons.length]?.focus(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length]?.focus(); }
+    if (e.key === 'Home' && e.target.tagName !== 'INPUT') { e.preventDefault(); buttons[0]?.focus(); }
+    if (e.key === 'End' && e.target.tagName !== 'INPUT') { e.preventDefault(); buttons.at(-1)?.focus(); }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu({ restoreFocus: true }); }
   });
   if (!search) setTimeout(() => el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }));
@@ -89,21 +94,38 @@ addEventListener('resize', () => { repositionMenu?.(); hideTooltip(); });
 addEventListener('scroll', e => { if (openMenu && !openMenu.contains(e.target)) repositionMenu?.(); hideTooltip(); }, true);
 
 // ---- dialog ----
+let dialogTrigger = null, dialogVersion = 0;
 export function dialog({ title, body, actions = [], onOpen, wide = false }) {
   const d = $('#dialog');
+  const version = ++dialogVersion;
+  if (!d.open) dialogTrigger = document.activeElement;
+  closeMenu();
+  hideTooltip();
   d.style.width = wide ? 'min(760px, calc(100vw - 32px))' : '';
-  d.innerHTML = `<div class="dialog-head"><h2>${esc(title)}</h2><button class="icon-button" data-close aria-label="Close">${icons.close}</button></div><div class="dialog-body">${body}</div>${actions.length ? '<div class="dialog-foot"></div>' : ''}`;
+  d.setAttribute('aria-labelledby', 'dialog-title');
+  d.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-close aria-label="Close dialog">${icons.close}</button></div><div class="dialog-body">${body}</div>${actions.length ? '<div class="dialog-foot"></div>' : ''}`;
   const foot = d.querySelector('.dialog-foot');
   for (const a of actions) {
     const b = h(`<button class="button ${a.primary ? 'primary' : ''} ${a.danger ? 'danger' : ''}">${esc(a.label)}</button>`);
     b.addEventListener('click', async () => {
       b.disabled = true;
-      try { if (await a.run?.(d) !== false) d.close(); } catch (e) { fail(e); } finally { b.disabled = false; }
+      try { if (await a.run?.(d) !== false && version === dialogVersion) d.close(); } catch (e) { fail(e); } finally { b.disabled = false; }
     });
     foot.append(b);
   }
   d.querySelector('[data-close]').addEventListener('click', () => d.close());
-  d.onclick = e => { if (e.target === d) d.close(); };
+  const outside = e => {
+    const r = d.getBoundingClientRect();
+    return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  };
+  let backdropPress = false;
+  d.onpointerdown = e => { backdropPress = outside(e); };
+  d.onclick = e => { if (backdropPress && outside(e)) d.close(); backdropPress = false; };
+  d.onclose = () => {
+    if (d.open) return;
+    if (dialogTrigger?.isConnected) dialogTrigger.focus?.({ preventScroll: true });
+    dialogTrigger = null;
+  };
   d.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName === 'INPUT') { e.preventDefault(); foot?.querySelector('.primary')?.click(); } };
   if (!d.open) d.showModal();
   onOpen?.(d);
@@ -132,10 +154,13 @@ export function tooltip(target, label, shortcut) {
       document.body.append(tipEl);
       const r = target.getBoundingClientRect();
       const w = tipEl.offsetWidth, hgt = tipEl.offsetHeight;
-      const x = r.right + 8 + w <= innerWidth - 8 ? r.right + 8 : r.left - w - 8;
+      const dock = target.closest('#rail');
+      const horizontal = dock && getComputedStyle(dock).flexDirection === 'row';
+      const x = horizontal ? r.left + r.width / 2 - w / 2 : r.right + 8 + w <= innerWidth - 8 ? r.right + 8 : r.left - w - 8;
+      const y = horizontal ? r.top - hgt - 14 : r.top + r.height / 2 - hgt / 2;
       Object.assign(tipEl.style, {
         left: `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`,
-        top: `${Math.max(8, Math.min(r.top + r.height / 2 - hgt / 2, innerHeight - hgt - 8))}px`,
+        top: `${Math.max(8, Math.min(y, innerHeight - hgt - 8))}px`,
       });
     };
     Date.now() < warmUntil ? show() : (tipTimer = setTimeout(show, 450));

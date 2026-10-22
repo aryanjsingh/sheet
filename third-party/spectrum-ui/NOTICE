@@ -1,0 +1,20 @@
+Spectrum UI attribution
+
+This project adapts selected design tokens and interface patterns from Spectrum UI,
+maintained by Arihant Jain (@arihantcodes) and contributors.
+
+Project: https://ui.spectrumhq.in/
+Source: https://github.com/arihantcodes/spectrum-ui
+Reference revision: acdc998c64829f8ae037be48e3c273ccc8d71f60
+Retrieved: 2026-10-23
+License: Apache License 2.0 (see the accompanying LICENSE file).
+
+Adaptations: Spectrum UI's React, Tailwind CSS, and Motion implementations were
+translated and modified for Sheet's native HTML, CSS, and JavaScript interface.
+The upstream React components are not bundled as a runtime dependency.
+See docs/spectrum-ui.md for the component source URLs and adaptation details.
+
+No upstream NOTICE file was present at the repository root when checked.
+This file records Sheet's attribution and modifications; it is not an upstream
+NOTICE file or a claim that Spectrum UI endorses this application.
+

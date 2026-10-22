@@ -5,9 +5,12 @@ import { icons } from './icons.mjs';
 
 const view = $('#files-view'), list = $('#files-list');
 const gridButton = $('#files-grid'), listButton = $('#files-list-toggle');
+const search = $('#files-search'), sort = $('#files-sort');
+const allButton = $('#files-filter-all'), pinnedButton = $('#files-filter-pinned');
+const teamButton = $('#files-team-status');
 const cards = new Map(), queue = [];
 let showing = false, loading = 0, clock = null, generation = 0, pageHidden = false;
-let mode = 'grid';
+let mode = 'grid', filter = 'all', query = '', sortBy = 'recent';
 try { if (localStorage.getItem('sheet:files:view') === 'list') mode = 'list'; } catch {}
 
 gridButton.innerHTML = icons.grid;
@@ -22,6 +25,64 @@ function setMode(next) {
 setMode(mode);
 gridButton.addEventListener('click', () => setMode('grid'));
 listButton.addEventListener('click', () => setMode('list'));
+search?.addEventListener('input', () => { query = search.value.trim().toLocaleLowerCase(); renderFiles(); });
+sort?.addEventListener('change', () => { sortBy = sort.value; renderFiles(); });
+function setFilter(next) {
+  filter = next;
+  allButton?.setAttribute('aria-pressed', String(filter === 'all'));
+  pinnedButton?.setAttribute('aria-pressed', String(filter === 'pinned'));
+  renderFiles();
+}
+allButton?.addEventListener('click', () => setFilter('all'));
+pinnedButton?.addEventListener('click', () => setFilter('pinned'));
+teamButton?.addEventListener('click', () => document.dispatchEvent(new Event('sheet:team')));
+setText('.files-shortcut-hint kbd', /Mac/.test(globalThis.navigator?.platform || '') ? '⌘' : 'Ctrl');
+
+function setText(selector, text) {
+  const element = $(selector);
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
+function renderWorkspaceStatus() {
+  const team = store.team || { status: 'off' };
+  const status = ['off', 'connecting', 'offline', 'online'].includes(team.status) ? team.status : 'off';
+  const syncing = status === 'online' && (team.downloading || team.pending > 0);
+  const label = status === 'off' ? 'Local only'
+    : status === 'connecting' ? 'Connecting…'
+    : status === 'offline' ? 'Offline'
+    : team.downloading ? `Downloading ${team.downloading.done} of ${team.downloading.total}`
+    : team.pending > 0 ? `Syncing ${team.pending} ${team.pending === 1 ? 'change' : 'changes'}`
+    : 'Synced';
+  setText('#files-workspace-label', status === 'off' ? 'Personal workspace' : 'Team workspace');
+  setText('#files-team-status-label', label);
+  if (teamButton) {
+    teamButton.dataset.state = syncing ? 'syncing' : status;
+    teamButton.setAttribute('aria-label', `Team settings: ${label}`);
+    teamButton.title = team.error || `${label}${status === 'offline' ? ' · Changes saved on this device' : ''} · Team settings`;
+  }
+}
+
+function emptyState() {
+  const empty = h(`<div class="files-empty"><div class="files-empty-art" aria-hidden="true"><span></span><span></span><span>${icons.artboard}</span></div><h2></h2><p></p><button type="button" class="button"></button></div>`);
+  const title = $('h2', empty), copy = $('p', empty), button = $('button', empty);
+  if (!store.files.length) {
+    title.textContent = 'A blank canvas. Endless possibilities.';
+    copy.textContent = 'Create your first file and give your next idea a place to grow.';
+    button.textContent = 'Create your first file';
+    button.addEventListener('click', () => $('#files-new').click());
+  } else if (query) {
+    title.textContent = 'No files found';
+    copy.textContent = 'Try another name, or clear your search to see your files.';
+    button.textContent = 'Clear search';
+    button.addEventListener('click', () => { query = ''; search.value = ''; renderFiles(); search.focus(); });
+  } else {
+    title.textContent = 'Keep your favorites close';
+    copy.textContent = 'Pin a file to find it right here, whenever inspiration strikes.';
+    button.textContent = 'Browse all files';
+    button.addEventListener('click', () => setFilter('all'));
+  }
+  return empty;
+}
 
 function editedAt(value) {
   const date = new Date(value);
@@ -116,13 +177,13 @@ const observer = new IntersectionObserver(entries => {
   for (const entry of entries) {
     const card = cards.get(entry.target.dataset.fileId);
     if (!card || card.element !== entry.target) continue;
-    card.visible = showing && entry.isIntersecting;
+    card.visible = showing && card.element.parentElement === list && entry.isIntersecting;
     if (card.visible) enqueue(card);
   }
 }, { root: view, rootMargin: '240px 0px' });
 
 function makeCard(file) {
-  const element = h('<div class="files-row"><button type="button" class="files-open"><span class="files-meta"><span class="files-name"></span><span class="files-edited"></span></span><span class="files-preview" aria-hidden="true"></span></button><button type="button" class="files-pin icon-button" aria-label="Pin to Dashboard" aria-pressed="false" title="Pin to Dashboard"></button></div>');
+  const element = h(`<div class="files-row"><button type="button" class="files-open"><span class="files-meta"><span class="files-document-icon" aria-hidden="true">${icons.artboard}</span><span class="files-meta-text"><span class="files-name"></span><span class="files-edited"></span></span></span><span class="files-preview" aria-hidden="true"></span></button><button type="button" class="files-pin icon-button" aria-label="Pin to Dashboard" aria-pressed="false" title="Pin to Dashboard"></button></div>`);
   element.dataset.fileId = file.id;
   const card = { id: file.id, element, file, open: $('.files-open', element), pin: $('.files-pin', element), name: $('.files-name', element), edited: $('.files-edited', element), preview: $('.files-preview', element), key: null, visible: false, status: 'idle', controller: null, url: null, degraded: false };
   card.pin.innerHTML = icons.pin;
@@ -151,12 +212,27 @@ export function renderFiles() {
     return;
   }
   showing = true;
+  renderWorkspaceStatus();
   $('.files-empty', list)?.remove();
   const byId = new Map(store.files.map(file => [file.id, file]));
   const pinned = (store.pinnedFileIds || []).filter(id => byId.has(id));
   const pinnedSet = new Set(pinned);
-  const recent = store.files.filter(file => !pinnedSet.has(file.id));
-  const order = pinned.length ? [pinnedHeading, ...pinned.map(id => byId.get(id)), ...(recent.length ? [recentHeading] : []), ...recent] : recent;
+  const matches = file => !query || file.name.toLocaleLowerCase().includes(query);
+  const compare = sortBy === 'name'
+    ? (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    : (a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
+  const pinnedFiles = pinned.map(id => byId.get(id)).filter(matches);
+  if (sortBy === 'name') pinnedFiles.sort(compare);
+  const recent = filter === 'pinned' ? [] : store.files.filter(file => !pinnedSet.has(file.id) && matches(file)).sort(compare);
+  const visibleIds = new Set([...pinnedFiles, ...recent].map(file => file.id));
+  for (const card of cards.values()) if (!visibleIds.has(card.id)) {
+    observer.unobserve(card.element); card.element.remove(); card.visible = false;
+    if (card.status === 'queued') card.status = 'idle';
+  }
+  const order = pinnedFiles.length ? [pinnedHeading, ...pinnedFiles, ...(recent.length ? [recentHeading] : []), ...recent] : recent;
+  setText('#files-count-all', String(store.files.length));
+  setText('#files-count-pinned', String(pinned.length));
+  setText('#files-results', `${visibleIds.size} ${visibleIds.size === 1 ? 'file' : 'files'}${query ? ' found' : filter === 'pinned' ? ' pinned' : ' in your workspace'}`);
   for (const heading of [pinnedHeading, recentHeading]) if (!order.includes(heading)) heading.remove();
   for (const [index, item] of order.entries()) {
     if (item === pinnedHeading || item === recentHeading) {
@@ -187,7 +263,7 @@ export function renderFiles() {
     if (list.children[index] !== card.element) list.insertBefore(card.element, list.children[index] || null);
     observer.observe(card.element); enqueue(card);
   }
-  if (!store.files.length) list.append(h('<div class="files-empty">No files yet. Create a new file to start designing.</div>'));
+  if (!visibleIds.size) list.append(emptyState());
   if (!clock) clock = setInterval(() => cards.forEach(updateTime), 60000);
 }
 

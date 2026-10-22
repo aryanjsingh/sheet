@@ -15,7 +15,7 @@ test('release staging includes all runtime inputs without development files or d
   const stage = await fs.mkdtemp(path.join(root, '.package-test-'));
   t.after(() => fs.rm(stage, { recursive: true, force: true }));
   const pkg = await stageApp(root, stage, { platform: 'win32', arch: 'x64', commit: 'test-commit' });
-  assert.deepEqual((await fs.readdir(stage)).sort(), ['BUILD-INFO.json', 'app', 'cloud', 'package-lock.json', 'package.json', 'public', 'src']);
+  assert.deepEqual((await fs.readdir(stage)).sort(), ['BUILD-INFO.json', 'app', 'cloud', 'package-lock.json', 'package.json', 'public', 'src', 'third-party']);
   assert.deepEqual(await fs.readdir(path.join(stage, 'cloud')), ['protocol.mjs']);
   const manifest = JSON.parse(await fs.readFile(path.join(stage, 'package.json'), 'utf8'));
   assert.deepEqual(manifest, { name: pkg.name, productName: 'Sheet', version: pkg.version, repository: pkg.repository, type: 'module', main: 'app/main.mjs', dependencies: pkg.dependencies });
@@ -23,6 +23,10 @@ test('release staging includes all runtime inputs without development files or d
     repository: pkg.repository.url, commit: 'test-commit', version: pkg.version, standalone: true, platform: 'win32', arch: 'x64', shell: 'tauri',
   });
   assert.equal(await fs.readFile(path.join(stage, 'package-lock.json'), 'utf8'), await fs.readFile(path.join(root, 'package-lock.json'), 'utf8'));
+  for (const name of ['LICENSE', 'NOTICE']) {
+    const relative = path.join('third-party', 'spectrum-ui', name);
+    assert.equal(await fs.readFile(path.join(stage, relative), 'utf8'), await fs.readFile(path.join(root, relative), 'utf8'), `Spectrum UI ${name} is preserved in the shipped app`);
+  }
   for (const file of [manifest.main, 'src/server/main.mjs', 'src/server/browser.mjs', 'src/server/sync.mjs', 'public/index.html', 'public/app/main.mjs', 'cloud/protocol.mjs']) {
     assert.ok((await fs.stat(path.join(stage, file))).isFile(), file);
   }

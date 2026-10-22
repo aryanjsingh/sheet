@@ -85,7 +85,7 @@ function render() {
 on(render);
 
 addEventListener('keydown', e => {
-  if (e.defaultPrevented || $('#dialog').open) return;
+  if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
   const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
   let action;
   if (mod && !e.shiftKey && !e.altKey && k === 't') action = newFile;

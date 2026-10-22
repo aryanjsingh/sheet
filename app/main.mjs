@@ -65,10 +65,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600,
     ...safeBounds,
-    title: 'Sheet', backgroundColor: '#2C2C2C', show: false,
+    title: 'Sheet', backgroundColor: '#171717', show: false,
     ...(process.platform === 'win32'
-      ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#2C2C2C', symbolColor: '#FFFFFF', height: 40 } }
-      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } }),
+      ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#171717', symbolColor: '#FAFAFA', height: 52 } }
+      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 19 } }),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: false, preload: path.join(PROJECT_ROOT, 'app', 'preload.cjs') },
   });
@@ -95,6 +95,21 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (!isEditor(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!isEditor(url)) { e.preventDefault(); shell.openExternal(url); } });
   win.on('closed', () => { win = null; });
+}
+
+// Only the editor's main frame may reapply the fixed dark native chrome.
+// Colors and dimensions stay fixed here; no renderer-supplied window options cross IPC.
+function setTheme(event, theme) {
+  if (!win || event.sender !== win.webContents || !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame || event.senderFrame.origin !== ORIGIN) {
+    throw Error('Theme changes are only available from the Sheet editor.');
+  }
+  if (theme !== 'dark') throw Error('Unknown Sheet theme. Only dark is supported.');
+  const color = '#171717';
+  nativeTheme.themeSource = 'dark';
+  win.setBackgroundColor(color);
+  if (process.platform === 'win32') win.setTitleBarOverlay({ color, symbolColor: '#FAFAFA', height: 52 });
+  return { theme };
 }
 
 // A full process restart reloads native and server modules as well as editor assets.
@@ -233,6 +248,7 @@ app.on('before-quit', e => {
 app.whenReady().then(async () => {
   await start();
   ipcMain.handle('sheet:reload', reloadApp);
+  ipcMain.handle('sheet:set-theme', setTheme);
   buildMenu();
   saveDownloadsToExports();
   createWindow();

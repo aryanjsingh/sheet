@@ -1,0 +1,33 @@
+Fast read-only API audit, 2026-10-23 (IST). Source snapshot inspected while implementation was in progress. Priorities below concern persisted content and API compatibility.
+
+1. **P1 — Reattaching a subtree after deleting its ancestor silently deletes its descendants.** Location: `rust/server/src/patch.rs:70–86`, persisted by `rust/server/src/workspace.rs:117,120`.
+
+   Start with `P → A → B → C`; remove frame A and move its child frame B into P, leaving C inside B. The ordinary whole-node diff contains `nodes.remove:["A"]`, an upsert for B with `parent:"P"`, and `children.P:["B"]`; C is unchanged and therefore has no upsert. Rust computes `live` against the old ancestry, marks both B and C dead, restores only B during upserts, then filters C from the child orders. The reconstructed file contains B with no C, and remote application/redo saves that loss successfully. This affects nested ungroup operations, not just malformed input.
+
+   The original `src/core/patch.mjs:133–153` reuses the detached node object with its children. An in-memory reference check confirmed it retains C for precisely this diff; `test/patch.test.mjs:263` also covers reattaching a subtree after ancestor removal. **Fix:** resolve liveness from the final accepted parent graph, preserving descendants of reattached nodes except those explicitly removed. Verify remote replay and undo/redo with a nested frame containing text.
+
+2. **P1 — A move to a missing destination deletes an existing node instead of leaving it intact.** Location: `rust/server/src/patch.rs:78–96`, saved by `rust/server/src/workspace.rs:120`.
+
+   With an existing B containing C, apply a node upsert for B with `parent:"missing"`. Rust removes B from its old parent's order before establishing that the destination exists; reconstruction only visits reachable pages, so neither B nor C is emitted. This is a realistic concurrent-edit case when another client has already deleted the destination. The patch satisfies the parent-ID shape checks in `rust/server/src/sync.rs:38–49`; final file shape validation would not detect the missing content.
+
+   The original `src/core/patch.mjs:138–143` resolves the destination first and mutates only inside `if (parent)`. The in-memory reference check retained both B and C. **Fix:** resolve all destination chains before changing membership; ignore an unresolved upsert as the original does, or reject the transaction without persisting. Cover missing parents and cycles involving existing nodes.
+
+3. **P1 — Legacy SVG files are stamped schema 7 without migrating their drawings.** Location: `rust/server/src/workspace.rs:140`; rendering consequence: `rust/core/src/render.rs:236`.
+
+   Open a schema-6 file whose SVG is stored in `node.svg.inner` with no drawing-layer children. Rust migration updates backgrounds/styles and unconditionally sets `schema:7`, but never imports `svg.inner`. The Rust renderer emits only `svg.defs` and children, so the drawing disappears. Any subsequent save, including metadata changes, writes the incorrectly upgraded schema; reopening in the original server will then skip its schema-6 SVG conversion too. The old markup can remain recoverable in JSON, but normal rendering and automatic migration are broken.
+
+   Original conversion is explicit in `src/server/workspace.mjs:83–107`: import the SVG markup into drawing layers while preserving root metadata. **Fix:** port that conversion before advancing the schema, preserving `rootOrder`, `styleSize`, dimensions and SVG reference IDs. If conversion fails, retain the old version or surface an error rather than committing a false upgrade. Verify load → metadata save → reopen with a schema-6 SVG fixture.
+
+4. **P1 — Shared mutations still allocate every device's node IDs in site `0`.** Server boundary: `rust/server/src/workspace.rs:109` and the `SyncEvent::Identity` contract in `rust/server/src/sync.rs:137–139`; underlying allocator: `rust/core/src/document.rs:62–66`.
+
+   The allocator hardcodes `format!("{}-0", ...)` and only checks IDs already present in its own document. Two clients starting from the same synced file/`nextId` can therefore create distinct layers with identical IDs before receiving each other's patches. Whole-node upserts then treat them as the same layer and overwrite one client's content. Local collision scanning cannot protect concurrent clients. Original allocation uses the configured site suffix (`src/core/document.mjs:9–23`), supplied when joining a team (`src/server/sync.mjs:321`).
+
+   **Fix:** carry the configured stable site through workspace/core allocation and handle the sync identity event before allowing shared mutations, or use globally unique IDs consistently. This requires a core change as well as entrypoint wiring; a handler alone cannot change the current hardcoded allocator. Verify simultaneous node and page creation from identical starting snapshots produces distinct IDs. This finding concerns the present allocator, not the unfinished entrypoint's absence.
+
+5. **P2 — Invalid explicit `fileId` values bypass schema validation and mutate the active document.** Location: `rust/server/src/mcp.rs:24–25`.
+
+   `args["fileId"].as_str().is_none_or(str::is_empty)` treats a supplied number, array or object as an omitted ID. For example, `create_page` with `{"fileId":123,"name":"Unexpected"}` gets the active file ID substituted before validation and writes there. Original `src/server/main.mjs:71–75` preserves a truthy numeric/object value, allowing the schema validator to reject it. A typo in an explicit destination must not silently redirect a mutation.
+
+   **Fix:** distinguish omitted/defaultable values from explicitly supplied invalid types; reject the latter before resolving defaults. Verify malformed explicit IDs return an argument error with no revision/content change. Separately preserve the original behavior when no file is active: the Rust fallback currently chooses another open/newest file, whereas the original MCP argument validation rejects its null default.
+
+Evidence and limits: inspected existing Rust server modules against original main/tools/workspace and their patch, asset and schema dependencies. Ran only two pure, in-memory original-patch checks; did not build or execute the Rust server, start any server, or edit application code. `rust/server/src/lib.rs` and `main.rs` were still absent at the final source check, so HTTP Host/Origin/Bearer enforcement and static-route containment could not be assessed. Existing asset-read validation and update/presentation URL restrictions did not yield a confirmed bypass in this timebox; unfinished routing is not reported as a vulnerability. Line numbers refer to the inspected snapshot and may move as the worker continues.

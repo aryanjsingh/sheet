@@ -13,7 +13,7 @@ try {
   const p = await browser.newPage({ viewport: { width: 960, height: 700 } });
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
-  // The strip only shows in the desktop app; keep that class across reloads.
+  // Exercise the native window strip as well as the browser shell.
   await p.addInitScript(() => addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('in-app')));
   await p.goto(server.origin);
   await p.waitForSelector('.file-tab');
@@ -77,7 +77,7 @@ try {
   assert.equal(await p.locator('.file-tab').count(), 0);
   for (let i = 0; i < 8; i++) await ui('create_file', { name: `Wide file name ${i}` });
   const layout = await p.locator('#strip-tabs').evaluate(el => ({ widths: [...el.children].map(x => x.getBoundingClientRect().width), scroll: el.scrollWidth, width: el.clientWidth }));
-  assert.ok(layout.widths.every(w => w >= 120 && w <= 240));
+  assert.ok(layout.widths.every(w => w >= 100 && w <= 190));
   assert.ok(Math.max(...layout.widths) - Math.min(...layout.widths) < 1);
   assert.ok(layout.scroll > layout.width);
   assert.deepEqual(errors, []);

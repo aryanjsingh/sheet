@@ -4,5 +4,5 @@
   "description": "The Sheet editor served by the local server may call the shell's own commands, nothing else.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:4317/*"] },
-  "permissions": ["allow-sheet-reload", "allow-sheet-window", "allow-sheet-menu", "allow-sheet-probe"]
+  "permissions": ["allow-sheet-reload", "allow-sheet-install-update", "allow-sheet-window", "allow-sheet-menu", "allow-sheet-probe"]
 }
