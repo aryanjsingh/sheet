@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sheet-probe"
+description = "Enables the sheet_probe command without any pre-configured scope."
+commands.allow = ["sheet_probe"]
+
+[[permission]]
+identifier = "deny-sheet-probe"
+description = "Denies the sheet_probe command without any pre-configured scope."
+commands.deny = ["sheet_probe"]

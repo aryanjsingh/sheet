@@ -1,6 +1,6 @@
 {
   "name": "sheet",
-  "version": "1.1.8",
+  "version": "1.2.0",
   "description": "A local design canvas built on real HTML and CSS, where AI agents design through MCP and you refine what they make.",
   "author": "aryanjsingh",
   "license": "UNLICENSED",
@@ -43,6 +43,9 @@
     "package": "node scripts/package.mjs",
     "setup": "npm install && node node_modules/electron/install.js && PLAYWRIGHT_BROWSERS_PATH=.browsers npx playwright install chromium && npm run build:app",
     "test:app": "node test/app.mjs",
+    "desktop": "cargo run --manifest-path desktop/Cargo.toml",
+    "test:desktop": "node test/desktop-app.mjs",
+    "test:bundle": "node test/bundle-smoke.mjs",
     "test:extension": "node test/extension.mjs",
     "demo": "node scripts/demo.mjs"
   },

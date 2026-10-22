@@ -7,10 +7,13 @@
   <title>Sheet</title>
   <script id="window-chrome">
     // Reserve native window controls before the strip's first paint, including reloads.
-    if (/Electron/.test(navigator.userAgent)) {
+    // The Rust shell (desktop/) defines sheetDesktop before this runs; Electron's preload is later.
+    if (/Electron/.test(navigator.userAgent) || globalThis.sheetDesktop?.native === 'tauri') {
       document.documentElement.classList.add('in-app');
       if (/Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('mac-window-controls');
       if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+      // The Rust app's Windows window has no title bar; the page draws its buttons (#win-controls).
+      if (/Windows/.test(navigator.userAgent) && globalThis.sheetDesktop?.native === 'tauri') document.documentElement.classList.add('native-win-controls');
     }
   </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -106,6 +109,11 @@
     </aside>
   </div>
 
+  <div id="win-controls" role="group" aria-label="Window">
+    <button data-window-action="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button data-window-action="zoom" title="Maximize" aria-label="Maximize or restore"><svg class="maximize" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg><svg class="restore" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2"/><rect x=".5" y="2.5" width="7" height="7"/></svg></button>
+    <button data-window-action="close" class="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9m0-9-9 9"/></svg></button>
+  </div>
   <div id="menu-layer"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <dialog id="dialog"></dialog>

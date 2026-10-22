@@ -1,22 +1,22 @@
-# Sheet 1.1.8
+# Sheet 1.2.0
 
-**Present and share designs with clients.** Use the play button to review your boards one screen at a time, then click **Share** in the design toolbar or the presentation view to create a client link.
+**A lighter, steadier Sheet with reliable live sync.** Sheet is now a native Rust app on macOS and Windows, team edits arrive live again, and large workspaces open without loading every design into memory.
 
-- **A visible Share button for every design.** Choose screens, a title, and an expiry, create a link, and copy or open it from the same dialog. Sharing from Play starts with the screen set you are presenting. Export remains available from its own toolbar button.
-- **Client reviews in the browser.** Links publish a fixed, view-only image snapshot. Clients can navigate screens, fit them to their window, inspect at actual size, and enter fullscreen without installing Sheet. Links default to seven days and can be stopped from the app. Anyone with a link can view its published screens; source files, hidden layers, and the team key are excluded. Later edits require creating a new snapshot.
-- **Cernan domain.** Team sync, assets, and client links are available through `https://sheet.cernan.co`. Existing team credentials continue to work, and the previous server address remains available. Existing clients can switch their server in Team settings.
-- **Safe full-app reload.** The Reload button and View → Reload Sheet save pending edits and restart the app to load local changes. Designs, team settings, open files, and canvas position are retained; undo history resets. An unfinished save or publication keeps the app open.
-- **Rendering and sharing protections.** SVG, CSS token, and font rendering are hardened; published images are normalized; sharing enforces size limits and team authorization. The MCP SDK is updated to 1.32.1.
+- **Live sync that keeps up.** Edits from teammates and agents reach your canvas as they happen. The connection sends a heartbeat, so a connection that silently died (sleep, Wi-Fi roaming) is noticed and reopened within about 30 seconds. A change the server refuses is kept on disk and reported instead of dropping the connection, and edits made offline are sent when you reconnect. The cloud server only reloads a team's files when they changed and frees designs nobody has open.
+- **Far less memory and a faster start.** Sheet keeps only the designs you have open (or used in the last two minutes) in memory and reads the Dashboard from a small summary cache. With a large workspace, opening the local server went from about half a second and 184 MB to a few milliseconds and 8 MB. The rendering browser and the agent tools load the first time they are needed.
+- **Crashes no longer take the window down.** The server runs in its own process. If it ever stops, Sheet restarts it and reloads the editor with your saved work.
+- **Native Rust app.** The Mac and Windows apps are now a small Rust ([Tauri](https://tauri.app)) shell using the system web view (WebKit on macOS, WebView2 on Windows) instead of a bundled copy of Chrome for the window. Each app carries its own Node 24 for the server. On Windows the window has no separate title bar: the tabs, Reload and update buttons sit in the top strip with the window buttons beside them. Menu commands are available by shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+W`, `Ctrl+R`, `Ctrl+Shift+O`, `F11`); **Team…** opens from the team status pill.
+- **Smoother editing on big files.** The editor sends only what changed instead of whole documents, and saves only the designs that were edited.
 
-**Install update** updates Sheet in place: it downloads and verifies the new version, replaces the app you are running, and restarts it. Versions 1.1.4 and earlier only downloaded a ZIP, so install 1.1.5 or later manually once; later updates install themselves.
+**Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over. Versions 1.1.4 and earlier need a manual install once.
 
 Standalone macOS and Windows apps include the rendering browser and video encoder; Node and a project checkout are not required.
 
 ## Install
 
 - **Mac:** download the arm64 zip for Apple silicon or x64 for an Intel Mac. Unzip, move Sheet.app to Applications, then right-click → Open the first time. The app is ad-hoc signed and is not notarized.
-- **Windows:** unzip the Windows x64 download and run Sheet.exe inside the extracted folder. If SmartScreen appears, choose More info → Run anyway. Keep the extracted files together.
+- **Windows:** unzip the Windows x64 download and run Sheet.exe inside the extracted folder. If SmartScreen appears, choose More info → Run anyway. Keep the extracted files together. Sheet uses the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 normally include; if Sheet says it is missing, install it from Microsoft and open Sheet again.
 
 ## Join a team
 
-Open **Sheet → Team…** on Mac or **File → Team…** on Windows (the team status pill also opens it). Enter the server address and shared team key from your teammate, your name, and a colour. Your files are shared with the team and theirs appear in Dashboard. Work stays in your local Sheet folder and syncs when you reconnect.
+Open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel. Enter the server address and shared team key from your teammate, your name, and a colour. Your files are shared with the team and theirs appear in Dashboard. Work stays in your local Sheet folder and syncs when you reconnect.

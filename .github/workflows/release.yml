@@ -13,10 +13,13 @@ jobs:
         include:
           - os: macos-14
             arch: arm64
+            app: dist/packaged/Sheet.app
           - os: macos-15-intel
             arch: x64
+            app: dist/packaged/Sheet.app
           - os: windows-latest
             arch: x64
+            app: dist/packaged/Sheet-win32-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,12 +28,22 @@ jobs:
           node-version: 22
           architecture: ${{ matrix.arch }}
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
       - run: npm ci
-      - run: node node_modules/electron/install.js
       - run: npx playwright install --only-shell chromium
       # Keep timing-sensitive tests free of competing test processes.
       - run: node --test --test-concurrency=1 "test/*.test.mjs"
+      - run: cargo test --locked
+        working-directory: desktop
+      # The Rust (Tauri) app with its own Node, the rendering browser and ffmpeg.
       - run: node scripts/package.mjs --arch ${{ matrix.arch }}
+      # The packaged server, MCP drawing and screenshots, and the updater installing this zip.
+      - name: Check the packaged app
+        shell: bash
+        run: node test/bundle-smoke.mjs "${{ matrix.app }}" dist/release/*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Sheet-${{ matrix.os }}-${{ matrix.arch }}

@@ -94,7 +94,7 @@ Most of the difference on the last two comes from animations (WebGL art and caro
 
 ## Quick start
 
-Download a standalone app from [GitHub Releases](https://github.com/aryanjsingh/sheet/releases). It includes the rendering browser and video encoder, so Node and a project checkout are not required. See [release-notes.md](release-notes.md) for installation and joining a team.
+Download a standalone app from [GitHub Releases](https://github.com/aryanjsingh/sheet/releases). It is a small native app (Rust, [Tauri](https://tauri.app)) that shows the editor in the system web view and carries its own Node, rendering browser and video encoder, so Node and a project checkout are not required. See [release-notes.md](release-notes.md) for installation and joining a team.
 
 To run from source, use macOS or Windows and [Node.js](https://nodejs.org) 22 or newer. The setup command below installs the local Mac loader; on Windows, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run app`.
 
@@ -145,7 +145,7 @@ Several people can work in the same files at once, each in their own Sheet: ever
 - A small server, **Sheet Cloud** (`cloud/`), orders the changes and stores the files. Access is one shared team key; there are no accounts.
 - Undo only reverts your own changes. Deleted files stay in the server's trash for 30 days.
 
-**Join a team:** open **Sheet → Team…** on Mac or **File → Team…** on Windows, enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Dashboard.
+**Join a team:** open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel (on any system), enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Dashboard.
 
 **Run your own server:** see [`cloud/README.md`](cloud/README.md) and [`docs/team-sync.md`](docs/team-sync.md). `cloud/deploy/setup-server.sh` prepares an Ubuntu server (Caddy for HTTPS, a hardened service, daily backups) and `cloud/deploy/deploy.sh` ships updates.
 
@@ -201,14 +201,19 @@ Guides for agents (`get_guide`): `sheet-mcp-instructions`, `mobile-status-bar`, 
 | `⌘Enter` / `Ctrl+Enter` | Present boards | `←` / `→` | Previous / next screen in presentation |
 | `Home` / `End` | First / last presented screen | `Esc` | Exit presentation |
 
+On Windows, the app's menu commands use shortcuts: `Ctrl+T` new file, `Ctrl+W` close tab, `Ctrl+Shift+W` close window, `Ctrl+R` reload Sheet, `Ctrl+Shift+O` show files in Explorer, `F11` fullscreen, `Ctrl+Shift+I` developer tools.
+
 ## Development
 
 ```bash
 npm start          # server + editor in the browser
-npm run app        # the desktop app from source
+npm run app        # the Electron desktop app from source
+npm run desktop    # the Rust (Tauri) desktop app from source (needs Rust)
 npm test           # 32 unit tests: import rules, normalization, JSX/Tailwind export, web fonts
 npm run verify     # 29 end-to-end checks: real server, MCP agent, mouse and keyboard in Chromium
 npm run test:app   # the desktop app: opens with the MCP, shortcuts work, quitting stops the server
+npm run test:desktop  # the Rust app's window: editor, MCP, crash recovery, save on quit (port 4317 free)
+npm run test:bundle   # a packaged Rust app: bundled server, MCP drawing, updater install
 npm run test:extension  # the browser extension: copy a page and an element, paste both into Sheet
 npm run bench      # rendering regression: pixel-diff two benchmark boards against reference renders
 npm run bench:web  # web page copies: pixel-diff pasted pages against the originals
@@ -222,7 +227,8 @@ The benchmark boards (`bench/`) render within **0.105%** and **0.193%** of their
 ### Project layout
 
 ```
-app/          Electron shell: starts the server with the window, stops it on quit
+desktop/      Rust (Tauri) shell used by releases: window, menu, server process, updates
+app/          Electron shell, the server bridge both shells start (node-server.mjs), updater
 extension/    Copy to Sheet: the browser extension (capture script, popup, element picker)
 public/       the editor (vanilla ES modules, no build step)
 src/core/     shared by server and editor: document model, HTML import, CSS normalization,
@@ -234,10 +240,11 @@ test/         unit, end-to-end and app tests; reference exports and renders in f
 bench/        rendering benchmark boards and runner; web/ holds the page-copy fixtures
 ```
 
-`npm run package -- --arch arm64` or `--arch x64` stages only the runtime inputs in `dist/stage`, installs production dependencies, and creates a zip in `dist/release`. Build on a host with the matching Node architecture; Windows releases use x64. The release workflow builds all three downloads, attaches them to a tagged release, or creates a draft named after the package version for a manual run. `npm run build:app` continues to install the local Mac loader that runs this checkout in place.
+`npm run package -- --arch arm64` or `--arch x64` stages only the runtime inputs in `dist/stage`, installs production dependencies, builds the Rust shell (`cargo` must be installed), adds an official Node 24 build checked against its published checksum, and creates a zip in `dist/release`. Add `--shell electron` to package the older Electron app instead. Build on a host with the matching Node architecture; Windows releases use x64. The release workflow builds all three downloads, attaches them to a tagged release, or creates a draft named after the package version for a manual run. `npm run build:app` continues to install the local Mac loader that runs this checkout in place.
 
 Everything the project needs stays inside the project folder:
 - Electron and ffmpeg install into `node_modules/`.
+- The Rust shell builds into `desktop/target/`.
 - The headless Chromium goes to `.browsers/`.
 
 ## Roadmap

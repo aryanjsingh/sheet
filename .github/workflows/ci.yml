@@ -23,3 +23,25 @@ jobs:
       - run: npx playwright install --only-shell chromium
       # Match release checks: platform/process integration tests need isolated timing.
       - run: node --test --test-concurrency=1 "test/*.test.mjs"
+  # The Rust (Tauri) desktop app: unit tests, then the real window on a throwaway data folder.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - run: npm ci
+      - run: npx playwright install --only-shell chromium
+      - run: cargo test --locked
+        working-directory: desktop
+      - run: npm run test:desktop

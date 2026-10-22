@@ -15,3 +15,7 @@ test-results/
 *.log
 .env
 .sync-stress-*/
+
+# Rust desktop shell build output
+desktop/target/
+desktop/gen/

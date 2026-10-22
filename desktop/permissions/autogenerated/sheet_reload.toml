@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sheet-reload"
+description = "Enables the sheet_reload command without any pre-configured scope."
+commands.allow = ["sheet_reload"]
+
+[[permission]]
+identifier = "deny-sheet-reload"
+description = "Denies the sheet_reload command without any pre-configured scope."
+commands.deny = ["sheet_reload"]

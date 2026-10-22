@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sheet-window"
+description = "Enables the sheet_window command without any pre-configured scope."
+commands.allow = ["sheet_window"]
+
+[[permission]]
+identifier = "deny-sheet-window"
+description = "Denies the sheet_window command without any pre-configured scope."
+commands.deny = ["sheet_window"]
