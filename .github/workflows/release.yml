@@ -6,7 +6,34 @@ on:
 permissions:
   contents: write
 jobs:
+  # The zips go straight onto a draft release rather than through workflow artifacts, which count
+  # against the repository's storage quota (each run is about 800 MB).
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or update the draft release
+        id: release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")
+          if [ "$RELEASE_EVENT" = "workflow_dispatch" ]; then tag="v${version}-draft-${GITHUB_RUN_ID}"; else tag="$RELEASE_TAG"; fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "Sheet ${version}" --notes-file release-notes.md
+          else
+            gh release create "$tag" --draft --target "$RELEASE_COMMIT" --title "Sheet ${version}" --notes-file release-notes.md
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -44,46 +71,20 @@ jobs:
       - name: Check the packaged app
         shell: bash
         run: node test/bundle-smoke.mjs "${{ matrix.app }}" dist/release/*.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sheet-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/release/*.zip
-          if-no-files-found: error
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: Sheet-*
-          merge-multiple: true
-          path: dist/release
-      - name: Create or update release
+      - name: Upload to the release
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_EVENT: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
-        run: |
-          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")
-          if [ "$RELEASE_EVENT" = "workflow_dispatch" ]; then
-            tag="v${version}-draft-${GITHUB_RUN_ID}"
-            title="Sheet ${version}"
-            flags=(--draft)
-          else
-            tag="$RELEASE_TAG"
-            title="Sheet ${version}"
-            flags=()
-          fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$title" --notes-file release-notes.md "${flags[@]}"
-          else
-            gh release create "$tag" --target "$RELEASE_COMMIT" --title "$title" --notes-file release-notes.md "${flags[@]}"
-          fi
-          gh release upload "$tag" dist/release/*.zip --clobber
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" dist/release/*.zip --clobber
+  # Published only once every platform's zip is attached, so the updater never sees a partial release.
+  publish:
+    needs: [prepare, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "${{ needs.prepare.outputs.tag }}" --draft=false --latest
