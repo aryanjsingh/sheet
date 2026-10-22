@@ -1,13 +1,13 @@
 // The canvas: renders artboards with the shared renderer, and handles selection,
 // moving, reordering, resizing, drawing, inline text editing, zoom and pan.
-import { renderNode, snapTextWidths, BASE_CSS, tokenCSS, familiesIn, fontFaceCSS } from '/core/render.mjs';
+import { renderNode, snapTextWidths, forgetFontMetrics, BASE_CSS, tokenCSS, familiesIn, fontFaceCSS } from '/core/render.mjs';
 import { isGenericFamily } from '/core/css.mjs';
-import { store, on, emit, ui, select, page, nodeOf } from './store.mjs';
+import { store, on, emit, ui, select, page, nodeOf, touchedSince } from './store.mjs';
 import { $, h, esc, toast, fail } from './ui-kit.mjs';
 import { shownMode } from './sizing.mjs';
 import { fitView, recenterView, MIN_ZOOM } from './viewport.mjs';
 
-const canvas = $('#canvas'), world = $('#world');
+const canvas = $('#canvas'), world = $('#world'), labels = $('#labels');
 const hoverBox = $('#hover-box'), selectionLayer = $('#selection'), dropLine = $('#drop-line'), marquee = $('#marquee');
 // Each design page keeps its rendered boards while its tab stays open, so switching tabs or pages
 // shows them again instead of rebuilding and re-measuring every artboard.
@@ -18,9 +18,13 @@ let editing = null, gesture = null, spaceDown = false, hoverId = null;
 export const isGestureActive = () => !!gesture;
 
 document.head.append(h(`<style>${BASE_CSS}</style>`));
-const tokenStyle = document.head.appendChild(document.createElement('style'));
+const tokenPanels = [$('#left'), $('#right')];
 // One per open design: replacing a design's @font-face rules reloads its fonts and re-measures every board.
 const fileFontStyles = new Map(); // fileId → <style>
+// Design tokens apply only under elements marked with their design (its page layers and the panels
+// that show token swatches). Tokens on :root made every tab switch restyle the whole document.
+const fileTokenStyles = new Map(); // fileId → <style>
+const tokensOf = file => fileTokenStyles.get(file.id)?.textContent || '';
 
 // ---------- view ----------
 export function view() {
@@ -30,18 +34,76 @@ export function view() {
 function applyView() {
   const v = view();
   world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
-  const widths = [...boards.values()].map(b => parseFloat(b.width) || b.content.offsetWidth || 0);
-  [...boards.values()].forEach((b, i) => fitLabel(b, v.zoom, widths[i]));
-  $('#zoom-button').textContent = `${Number((v.zoom * 100).toFixed(v.zoom < 0.1 ? 1 : 0))}%`;
+  labels.style.transform = `translate(${v.x}px, ${v.y}px)`;
+  sharpenAfterZoom(v.zoom);
+  settleVisibleBaselines();
+  const all = [...boards.values()];
+  const widths = all.map(b => parseFloat(b.width) || b.content.offsetWidth || 0);
+  all.forEach((b, i) => fitLabel(b, v.zoom, widths[i]));
+  const label = `${Number((v.zoom * 100).toFixed(v.zoom < 0.1 ? 1 : 0))}%`;
+  if (zoomButton.textContent !== label) zoomButton.textContent = label;
   drawOverlay();
   renderPins();
 }
+const zoomButton = $('#zoom-button');
+// Text baselines are placed from screen rects, which are too coarse when the page is zoomed far out
+// (a 1/64px step on screen is most of a pixel in the design). Boards settled then get their
+// baselines once they are on screen at a closer zoom; until then the error is invisibly small.
+const PRECISE_ZOOM = 0.25;
+function settle(list) {
+  const baselines = view().zoom >= PRECISE_ZOOM;
+  snapTextWidths(list.map(b => b.content), { baselines });
+  for (const b of list) b.baselines = baselines;
+}
+let baselineTimer = 0;
+function settleVisibleBaselines() {
+  clearTimeout(baselineTimer);
+  if (view().zoom < PRECISE_ZOOM) return;
+  baselineTimer = setTimeout(() => {
+    if (gesture) return settleVisibleBaselines();
+    if (!store.file || view().zoom < PRECISE_ZOOM) return;
+    const v = view(), a = visibleArea();
+    const left = -v.x / v.zoom, top = -v.y / v.zoom, right = (a.width - v.x) / v.zoom, bottom = (a.height - v.y) / v.zoom;
+    const list = [...boards.values()].filter(b => {
+      if (b.baselines !== false) return false;
+      const x = parseFloat(b.el.style.left) || 0, y = parseFloat(b.el.style.top) || 0;
+      return x < right && y < bottom && x + b.el.offsetWidth > left && y + b.el.offsetHeight > top;
+    });
+    if (list.length) settle(list);
+  }, 150);
+}
+// #world is its own compositor layer (will-change: transform), so panning moves pixels instead of
+// repainting every layer. Chromium keeps such a layer at the scale it was drawn (WebKit redraws it
+// sharp by itself); once zooming stops, drop it for a frame so the artwork is redrawn at the new zoom.
+const keepsRasterScale = /\bChrome\//.test(navigator.userAgent);
+let drawnZoom = null, sharpenTimer = 0;
+function sharpenAfterZoom(zoom) {
+  if (!keepsRasterScale) return;
+  if (drawnZoom === null) drawnZoom = zoom;
+  clearTimeout(sharpenTimer);
+  if (zoom === drawnZoom) return;
+  sharpenTimer = setTimeout(() => {
+    if (gesture) return sharpenAfterZoom(zoom);
+    drawnZoom = zoom;
+    world.style.willChange = 'auto';
+    requestAnimationFrame(() => requestAnimationFrame(() => { world.style.willChange = ''; }));
+  }, 250);
+}
 // Board names stay at screen size and never run past their board: truncated with "…", hidden when there's no room.
 function fitLabel(b, zoom, boardWidth) {
-  const width = boardWidth * zoom;
-  b.label.style.transform = `scale(${1 / zoom})`;
+  const width = boardWidth * zoom, x = (parseFloat(b.el.style.left) || 0) * zoom, y = (parseFloat(b.el.style.top) || 0) * zoom;
+  const fit = `${x}|${y}|${width}|${b.unlabeled}`;
+  if (b.fit === fit) return;
+  b.fit = fit;
+  b.label.style.transform = `translate(${x}px, ${y}px) translateY(-100%)`;
   b.label.style.maxWidth = `${Math.max(0, width)}px`;
   b.label.style.visibility = b.unlabeled || width < 16 ? 'hidden' : '';
+}
+// After a board moves or resizes on the canvas (before its edit is saved).
+function syncLabels() {
+  const zoom = view().zoom, all = [...boards.values()];
+  const widths = all.map(b => parseFloat(b.content.firstElementChild?.style.width) || parseFloat(b.width) || b.content.offsetWidth || 0);
+  all.forEach((b, i) => fitLabel(b, zoom, widths[i]));
 }
 // Unitless numbers are pixels (imported files may store left: 3290).
 const px = v => typeof v === 'number' ? `${v}px` : v;
@@ -69,11 +131,11 @@ export function centerOn(x, y) {
 }
 export function zoomToFit(ids) {
   const v = view();
-  const rects = [];
+  const rects = [], c = canvas.getBoundingClientRect();
   for (const id of ids?.length ? ids : page().children.map(a => a.id)) {
     const el = elementFor(id);
     if (!el) continue;
-    const r = el.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     rects.push({ x: (r.left - c.left - v.x) / v.zoom, y: (r.top - c.top - v.y) / v.zoom, w: r.width / v.zoom, h: r.height / v.zoom });
   }
   if (!rects.length) return;
@@ -110,99 +172,131 @@ const toWorld = (clientX, clientY) => { const c = canvas.getBoundingClientRect()
 // ---------- fonts ----------
 const loadedFamilies = new Set(['Inter']);
 function ensureFonts() {
+  const file = store.file;
+  const touched = layer.fontsFile === file ? touchedSince(file, layer.fontsRevision) : null;
+  layer.fontsFile = file; layer.fontsRevision = file.revision;
+  if (touched?.size === 0) return;
   const families = new Set();
-  for (const a of page().children) familiesIn(a, families);
+  for (const a of page().children) if (!touched || touched.has(a.id)) familiesIn(a, families);
   for (const f of families) {
     if (loadedFamilies.has(f) || isGenericFamily(f) || store.file.fonts?.some(x => x.family.toLowerCase() === f.toLowerCase())) continue;
     loadedFamilies.add(f);
     document.head.append(h(`<link rel="stylesheet" href="/api/fonts.css?family=${encodeURIComponent(f)}">`));
   }
 }
-document.fonts.addEventListener('loadingdone', () => {
-  for (const l of layers.values()) l.stale = l !== layer;
-  snapTextWidths([...boards.values()].map(b => b.content));
-  drawOverlay();
+// Fonts arrive one face at a time. Faces that land in the same frame are handled together, and
+// only artboards that use a newly loaded family are measured again.
+let arrivedFamilies = null;
+// A family set through a design token (var(--font-body)) counts when the token CSS names it.
+const usesFamily = (artboard, families) => [...familiesIn(artboard)].some(f => families.has(f.toLowerCase()) || (f.startsWith('var(') && [...families].some(x => tokensOf(store.file).toLowerCase().includes(x))));
+document.fonts.addEventListener('loadingdone', event => {
+  const families = event.fontfaces.map(face => face.family.replace(/^["']|["']$/g, '').toLowerCase());
+  if (!families.length) return;
+  if (!arrivedFamilies) { arrivedFamilies = new Set(); requestAnimationFrame(settleArrivedFonts); }
+  for (const f of families) arrivedFamilies.add(f);
 });
+function settleArrivedFonts() {
+  const families = arrivedFamilies;
+  arrivedFamilies = null;
+  forgetFontMetrics(document, families);
+  for (const l of layers.values()) if (l !== layer) for (const f of families) (l.fontsArrived ||= new Set()).add(f);
+  if (!store.file) return;
+  const list = page().children.filter(a => boards.has(a.id) && usesFamily(a, families)).map(a => boards.get(a.id));
+  if (list.length) { settle(list); drawOverlay(); }
+}
 
 // ---------- rendering ----------
 function showLayer(file) {
   const key = JSON.stringify([file.id, file.activePageId]);
   let next = layers.get(key);
   if (!next) {
-    next = { el: h('<div class="world-layer"></div>'), boards: new Map(), file: null, revision: null, stale: false };
+    next = { el: h(`<div class="world-layer" data-tokens="${esc(file.id)}"></div>`), labels: h('<div class="label-layer"></div>'), boards: new Map(), file: null, revision: null, fontsArrived: null };
     world.prepend(next.el);
+    labels.append(next.labels);
   }
   layers.delete(key);
   layers.set(key, next);
   const switched = next !== layer;
   if (switched) {
     layer?.el.classList.add('away');
+    layer?.labels.classList.add('away');
     next.el.classList.remove('away');
+    next.labels.classList.remove('away');
     layer = next; boards = next.boards;
   }
   for (const [k, l] of layers) {
     if (l === layer) continue;
-    if (layers.size > LAYER_LIMIT || !store.openTabs.includes(JSON.parse(k)[0])) { l.el.remove(); layers.delete(k); }
+    if (layers.size > LAYER_LIMIT || !store.openTabs.includes(JSON.parse(k)[0])) { l.el.remove(); l.labels.remove(); layers.delete(k); }
   }
   return switched;
 }
 
 export function render() {
   const file = store.file, pg = page();
-  canvas.style.setProperty('--page-bg', pg.background || '#1E1E1E');
-  const tokens = tokenCSS(file.tokens);
-  if (tokenStyle.textContent !== tokens) tokenStyle.textContent = tokens;
-  const faces = fontFaceCSS(file.fonts);
-  for (const [id, style] of fileFontStyles) if (id !== file.id && !store.openTabs.includes(id)) { style.remove(); fileFontStyles.delete(id); }
-  if (!fileFontStyles.has(file.id)) fileFontStyles.set(file.id, document.head.appendChild(document.createElement('style')));
-  const fontStyle = fileFontStyles.get(file.id);
-  if (fontStyle.textContent !== faces) fontStyle.textContent = faces;
+  // Set directly, not as a custom property: changing an inherited value restyles every layer on the page.
+  canvas.style.background = pg.background || '#1E1E1E';
+  const fileStyle = (styles, css) => {
+    for (const [id, style] of styles) if (id !== file.id && !store.openTabs.includes(id)) { style.remove(); styles.delete(id); }
+    if (!styles.has(file.id)) styles.set(file.id, document.head.appendChild(document.createElement('style')));
+    const style = styles.get(file.id);
+    if (style.textContent !== css) style.textContent = css;
+  };
+  fileStyle(fileTokenStyles, tokenCSS(file.tokens, `[data-tokens="${CSS.escape(file.id)}"]`));
+  fileStyle(fileFontStyles, fontFaceCSS(file.fonts));
+  for (const panel of tokenPanels) if (panel.dataset.tokens !== file.id) panel.dataset.tokens = file.id;
+  showLayer(file);
   ensureFonts();
-  // A page shown again unchanged needs no content diff (serializing a big page costs real time).
-  const unchanged = showLayer(file) && layer.file === file && layer.revision === file.revision;
-  const host = layer.el, seen = new Set(), settle = [], before = new Map();
+  // Serializing every artboard to spot changes costs real time on a big page; when the edits since
+  // this page was last drawn are known, only the artboards they touched are compared.
+  const dirty = layer.file === file ? touchedSince(file, layer.revision) : null;
+  const host = layer.el, seen = new Set(), changed = [], before = new Map();
   let deferred = false;
   pg.children.forEach((a, index) => {
     seen.add(a.id);
     let b = boards.get(a.id);
     if (!b) {
-      const el = h(`<div class="board"><div class="board-label"><span class="label-text"></span></div><div class="board-content sheet-root"></div></div>`);
-      b = { el, label: el.firstElementChild, content: el.lastElementChild, key: '' };
+      const el = h('<div class="board"><div class="board-content sheet-root"></div></div>');
+      b = { el, label: h('<div class="board-label"><span class="label-text"></span></div>'), content: el.firstElementChild, key: '' };
       boards.set(a.id, b);
       host.append(el);
+      layer.labels.append(b.label);
     }
-    b.el.dataset.board = a.id;
+    if (b.el.dataset.board !== a.id) { b.el.dataset.board = a.id; b.label.dataset.boardLabel = a.id; }
     b.el.style.left = px(a.styles.left) || '0px';
     b.el.style.top = px(a.styles.top) || '0px';
     // Only artboards get a name on the canvas; loose shapes and text on the page, and hidden layers, don't.
     b.unlabeled = a.type !== 'artboard' || a.styles.visibility === 'hidden' || a.styles.display === 'none';
-    b.label.dataset.boardLabel = a.id;
-    b.label.querySelector('.label-text').textContent = a.name;
+    const name = b.label.firstElementChild;
+    if (name.textContent !== a.name) name.textContent = a.name;
     b.width = a.styles.width;
     const working = file.working.includes(a.id);
     b.el.classList.toggle('working', working);
     const chip = b.label.querySelector('.agent-chip');
     if (working && !chip) b.label.append(h('<span class="agent-chip">Agent working</span>'));
     if (!working && chip) chip.remove();
-    const key = unchanged ? b.key : JSON.stringify(a);
+    const key = b.key && dirty && !dirty.has(a.id) ? b.key : JSON.stringify(a);
     if (key !== b.key) {
       if (editing && b.content.contains(editing.el)) deferred = true;
       else {
         if (b.key && working) before.set(b, new Set([...b.content.querySelectorAll('[data-id]')].map(e => e.dataset.id)));
         b.key = key;
         b.content.innerHTML = renderNode(a, { ids: true, artboard: true });
-        settle.push(b);
+        changed.push(b);
       }
     }
     if (host.children[index] !== b.el) host.insertBefore(b.el, host.children[index] || null); // DOM order = page order
   });
-  for (const [id, b] of boards) if (!seen.has(id)) { b.el.remove(); boards.delete(id); }
-  if (layer.stale) { layer.stale = false; settle.splice(0, settle.length, ...boards.values()); }
-  if (settle.length) {
-    snapTextWidths(settle.map(b => b.content));
+  for (const [id, b] of boards) if (!seen.has(id)) { b.el.remove(); b.label.remove(); boards.delete(id); }
+  if (layer.fontsArrived) {
+    const families = layer.fontsArrived;
+    layer.fontsArrived = null;
+    for (const a of pg.children) if (boards.has(a.id) && !changed.includes(boards.get(a.id)) && usesFamily(a, families)) changed.push(boards.get(a.id));
+  }
+  if (changed.length) {
+    settle(changed);
     // The outline and the working glow follow the artboard's own corners (a rounded phone stays round).
-    const radii = settle.map(b => b.content.firstElementChild ? getComputedStyle(b.content.firstElementChild).borderRadius : '');
-    settle.forEach((b, i) => { b.content.style.borderRadius = radii[i]; if (before.has(b)) revealNew(b.content, before.get(b)); });
+    const radii = changed.map(b => b.content.firstElementChild ? getComputedStyle(b.content.firstElementChild).borderRadius : '');
+    changed.forEach((b, i) => { b.content.style.borderRadius = radii[i]; if (before.has(b)) revealNew(b.content, before.get(b)); });
   }
   layer.file = file; layer.revision = deferred ? null : file.revision;
   $('#empty').hidden = pg.children.length > 0;
@@ -252,7 +346,7 @@ export function drawOverlay() {
     const el = elementFor(hoverId);
     if (el) { const r = screenRect(el); Object.assign(hoverBox.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderRadius: screenRadius(el) }); }
   }
-  for (const b of boards.values()) b.el.classList.toggle('selected', store.selection.includes(b.el.dataset.board));
+  for (const b of boards.values()) { const on = store.selection.includes(b.el.dataset.board); b.el.classList.toggle('selected', on); b.label.classList.toggle('selected', on); }
   const rects = store.selection.map(id => ({ id, el: elementFor(id) })).filter(x => x.el);
   if (!rects.length || editing) return;
   for (const { el } of rects) {
@@ -426,6 +520,7 @@ function startMove(e, v) {
     if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
     moved = true; hoverId = null;
     for (const s of starts) { s.el.style.left = `${Math.round(s.left + dx)}px`; s.el.style.top = `${Math.round(s.top + dy)}px`; }
+    if (starts.some(s => s.node.type === 'artboard')) syncLabels();
     if (flow) drop = reorderTarget(flow, ev);
     drawOverlay();
   }, async () => {
@@ -484,6 +579,7 @@ function startResize(e, handle) {
     if (next.height) el.style.height = `${next.height}px`;
     if (next.left !== undefined) outer.style.left = `${next.left}px`;
     if (next.top !== undefined) outer.style.top = `${next.top}px`;
+    if (node.type === 'artboard') syncLabels();
     drawOverlay();
   }, async () => {
     const styles = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, `${v}px`]));

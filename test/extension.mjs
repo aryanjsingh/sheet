@@ -49,7 +49,7 @@ try {
   editor.on('pageerror', e => errors.push(e.message));
   await editor.goto(sheet);
   await editor.waitForSelector('#rail [data-tool]');
-  const boards = () => editor.evaluate(() => [...document.querySelectorAll('.board')].map(b => ({ name: b.querySelector('.label-text').textContent, layers: b.querySelectorAll('[data-id]').length })));
+  const boards = () => editor.evaluate(() => [...document.querySelectorAll('.board')].map(b => ({ name: document.querySelector(`[data-board-label="${CSS.escape(b.dataset.board)}"] .label-text`).textContent, layers: b.querySelectorAll('[data-id]').length })));
 
   // The popup, pointed at the site's tab (a popup opened as a page would otherwise target itself).
   const popup = await context.newPage();

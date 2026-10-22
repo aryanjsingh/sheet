@@ -10,6 +10,7 @@ import { diff, applyPatch, invert } from '../core/patch.mjs';
 import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
 import { chromiumOklab, uncachedGradientColors } from '../core/gradient.mjs';
 import { createAssets } from './assets.mjs';
+import { boardsReferenced, draftOf, changedViews, isFrozenWrite } from './copy-on-write.mjs';
 
 const parse = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document.body;
 const HISTORY_LIMIT = 150;
@@ -209,16 +210,25 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
         const keys = uncachedGradientColors(JSON.stringify(args));
         if (keys.length) for (const [k, v] of Object.entries(await oklab(keys).catch(() => ({})))) chromiumOklab.set(k, v);
       }
-      const draft = clone(file);
-      const result = mutate(draft, op, args, { parse, assetNames, userId: user?.id, userName: user?.name });
-      if (resolveFont) await resolveFonts(draft, op, args, result);
+      const run = async (draft, input) => {
+        const result = mutate(draft, op, input, { parse, assetNames, userId: user?.id, userName: user?.name });
+        if (resolveFont) await resolveFonts(draft, op, input, result);
+        return result;
+      };
+      let boards = boardsReferenced(file, args), draft = draftOf(file, boards), result;
+      try { result = await run(draft, clone(args)); }
+      catch (error) {
+        if (!isFrozenWrite(error)) throw error;
+        boards = null; draft = clone(file); result = await run(draft, args);
+      }
       draft.revision++;
       draft.updatedAt = new Date().toISOString();
       if (source === 'agent') markWorking(draft, op, args, result);
       const h = historyOf(file.id);
-      const patch = diff(file, draft);
+      const [before, after] = (boards && changedViews(file, draft, boards)) || [file, draft];
+      const patch = diff(before, after);
       if (patch) {
-        h.past.push({ undo: invert(file, patch), redo: patch }); h.future = [];
+        h.past.push({ undo: invert(before, patch), redo: patch }); h.future = [];
         if (h.past.length > HISTORY_LIMIT) h.past.shift();
       }
       keep(draft);
@@ -300,14 +310,15 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const from = redo ? h.future : h.past, to = redo ? h.past : h.future;
       if (!from.length) throw Error(`Nothing to ${redo ? 'redo' : 'undo'}`);
       const entry = from[from.length - 1];
-      const restored = applyPatch(clone(file), redo ? entry.redo : entry.undo, { origin });
+      const { draft: restored, boards } = patched(file, [redo ? entry.redo : entry.undo]);
       restored.revision = file.revision + 1;
       restored.updatedAt = new Date().toISOString();
       repairMeta(restored);
       keep(restored);
       await persist(restored);
       from.pop(); to.push(entry);
-      events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui', patch: diff(file, restored) });
+      const [before, after] = (boards && changedViews(file, restored, boards)) || [file, restored];
+      events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui', patch: diff(before, after) });
       return { revision: restored.revision };
     });
   }
@@ -327,6 +338,21 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     });
   }
 
+  // A draft with the patches applied, copying only the boards they reference when possible.
+  function patched(file, patches) {
+    const boards = boardsReferenced(file, patches);
+    try {
+      const draft = draftOf(file, boards);
+      for (const p of patches) applyPatch(draft, p, { origin });
+      return { draft, boards };
+    } catch (error) {
+      if (!isFrozenWrite(error)) throw error;
+      const draft = clone(file);
+      for (const p of patches) applyPatch(draft, p, { origin });
+      return { draft, boards: null };
+    }
+  }
+
   function repairMeta(file) {
     file.selection = (file.selection || []).filter(id => locate(file, id));
     if (!file.pages.some(p => p.id === file.activePageId)) file.activePageId = file.pages[0]?.id || null;
@@ -337,8 +363,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     return serial(async () => {
       const file = getFile(fileId);
       const patches = Array.isArray(patch) ? patch : [patch];
-      const draft = clone(file);
-      for (const p of patches) applyPatch(draft, p, { origin });
+      const { draft } = patched(file, patches);
       draft.revision = file.revision + 1;
       draft.updatedAt = new Date().toISOString();
       repairMeta(draft);

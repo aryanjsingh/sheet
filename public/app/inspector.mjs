@@ -1,6 +1,6 @@
 // Right panel, the Design panel: Layout, Flex, Radius, Blending, Fill, Text,
 // Underline/Outline, Border/Stroke, Shadow, Inner shadow, Filters, Selection colors, Export.
-import { store, on, ui, tool, selectedNodes, page, nodeOf } from './store.mjs';
+import { store, on, ui, tool, selectedNodes, page, nodeOf, touchedSince } from './store.mjs';
 import { icons } from './icons.mjs';
 import { $, esc, menu, dialog, toast, fail, copy, scrubbable } from './ui-kit.mjs';
 import { elementFor, drawOverlay } from './canvas.mjs';
@@ -612,7 +612,7 @@ function bindColors(nodes) {
     const key = row.dataset.color;
     const hex = row.querySelector('.p-hex'), alpha = row.querySelector('.p-alpha'), picker = row.querySelector('input[type=color]');
     const commit = (value, live) => {
-      if (key === 'pageBackground') { if (live) $('#canvas').style.setProperty('--page-bg', value); else ui('set_page_background', { pageId: page().id, background: value }).catch(fail); return; }
+      if (key === 'pageBackground') { if (live) $('#canvas').style.background = value; else ui('set_page_background', { pageId: page().id, background: value }).catch(fail); return; }
       if (live && (key.startsWith('sel:') || key.startsWith('shadow-') || key.startsWith('stop-') || key === 'borderColorAny')) return;
       if (key.startsWith('sel:')) return replaceColor(nodes, key.slice(4), value);
       if (key.startsWith('shadow-')) { const prop = n.type === 'text' ? 'textShadow' : 'boxShadow'; const list = parseShadows(n.styles[prop]); list[+key.split('-')[1]].color = value; return set({ [prop]: shadowString(list, n.type === 'text') }, [n]); }
@@ -693,11 +693,17 @@ async function weightPicker(anchor, nodes) {
   menu(anchor, styles.map(s => ({ label: s.style, checked: `${s.weight}${s.isItalic ? 'i' : ''}` === cur, run: () => set({ fontWeight: String(s.weight), fontStyle: s.isItalic ? 'italic' : 'unset' }, nodes) })));
 }
 
-let lastKey = '';
+let lastKey = '', lastFile = null, lastRevision = null;
 on(reason => {
   if (reason === 'tool') return;
-  const key = JSON.stringify([store.selection, selectedNodes().map(f => f.node), mode, store.file.activePageId, page().background, store.file.comments.length, store.activity[0]?.time]);
-  if (key === lastKey && reason !== 'selection') return;
+  const file = store.file, found = selectedNodes();
+  const key = JSON.stringify([store.selection, mode, file.activePageId, page().background, file.comments.length, store.activity[0]?.time]);
+  // Serializing a selected artboard on every change is slow on big designs; the edit log says
+  // whether anything under the selection changed.
+  const touched = lastFile === file ? touchedSince(file, lastRevision) : null;
+  const edited = !touched || found.some(f => touched.has(f.artboard.id));
+  lastFile = file; lastRevision = file.revision;
+  if (key === lastKey && !edited && reason !== 'selection') return;
   lastKey = key;
   render();
 });

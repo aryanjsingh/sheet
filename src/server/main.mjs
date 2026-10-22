@@ -227,10 +227,11 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       if (url.pathname === '/api/bootstrap') { sendJSON(res, 200, { token, origin, root, tools: TOOLS.map(t => t.name), ...snapshot() }); return; }
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-        const state = snapshot();
+        const deltas = url.searchParams.has('deltas'), revision = Number(url.searchParams.get('revision'));
+        const state = snapshot(deltas && url.searchParams.get('file') && Number.isInteger(revision) ? { fileId: url.searchParams.get('file'), revision } : null);
         res.write(`data: ${JSON.stringify(state)}\n\n`);
         res.write(`event: team\ndata: ${JSON.stringify(sync.team())}\n\n`);
-        clients.set(res, { id: url.searchParams.get('client'), deltas: url.searchParams.has('deltas'), known: holds(state), cached: [] }); req.on('close', () => clients.delete(res));
+        clients.set(res, { id: url.searchParams.get('client'), deltas, known: holds(state), cached: [] }); req.on('close', () => clients.delete(res));
         return;
       }
       const asset = url.pathname.match(/^\/file-assets\/([^/]+)\/([^/]+)$/);

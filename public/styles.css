@@ -216,20 +216,23 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 .tip kbd { background: var(--field); margin-left: 6px; }
 
 /* ---------- canvas ---------- */
-#canvas { grid-column: 3; grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; outline: none; background: var(--page-bg, var(--canvas)); touch-action: none; cursor: default; }
+#canvas { grid-column: 3; grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; outline: none; background: var(--canvas); touch-action: none; cursor: default; }
 #canvas.tool-hand, #canvas.space { cursor: grab; }
 #canvas.panning { cursor: grabbing; }
 #canvas.tool-frame, #canvas.tool-rectangle, #canvas.tool-text, #canvas.tool-comment { cursor: crosshair; }
-#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 /* content-visibility keeps a hidden page's layout, so showing it again needs no relayout. */
 .world-layer { position: absolute; left: 0; top: 0; contain: layout style; }
 .world-layer.away { content-visibility: hidden; pointer-events: none; }
 @supports not (content-visibility: hidden) { .world-layer.away { display: none; } }
 .board { position: absolute; }
-.board-label { position: absolute; left: 0; bottom: 100%; padding-bottom: 6px; transform-origin: 0 100%; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 14px; display: flex; align-items: center; gap: 6px; user-select: none; }
+/* Board names live in screen space above the artwork, so zooming never redraws them inside it. */
+#labels { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.label-layer.away { display: none; }
+.board-label { position: absolute; left: 0; top: 0; padding-bottom: 6px; pointer-events: auto; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 14px; display: flex; align-items: center; gap: 6px; user-select: none; }
 .board-label .label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board-label .agent-chip { flex-shrink: 0; }
-.board.selected .board-label { color: var(--accent); }
+.board-label.selected { color: var(--accent); }
 .board-label .agent-chip { animation: chip-in 260ms var(--ease); display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 6px; border-radius: 10px; background: rgba(138, 56, 245, 0.2); color: var(--agent-ink); font-size: 11px; }
 .board-label .agent-chip::before { content: ""; width: 6px; height: 6px; border-radius: 3px; background: var(--agent); animation: pulse 1.4s ease-in-out infinite; }
 /* Working: a soft light travels around the board's edge while an agent builds it. */

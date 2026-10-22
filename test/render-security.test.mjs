@@ -76,6 +76,8 @@ test('tokens and font descriptors cannot create rules or break out of a style el
     { name: '--newline', value: "'bad\n}body{display:none}/*'" },
     { name: '--bad}body{', value: 'red' },
   ]), ':root{--safe:var(--other, #FFF)}');
+  // The editor scopes each design's tokens to its own page layers.
+  assert.equal(tokenCSS([{ name: '--brand', value: '#F00' }], '[data-tokens="A1"]'), '[data-tokens="A1"]{--brand:#F00}');
   const base = { family: 'Brand', url: 'https://example.invalid/font.woff2' };
   assert.equal(fontFaceCSS([{ ...base, weight: '400}body{display:none}' }]), '');
   assert.match(fontFaceCSS([{ ...base, family: 'Name\n"}body{display:none}' }]), /font-family:"Name\\a \\"}body\{display:none\}"/);

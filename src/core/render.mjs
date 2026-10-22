@@ -55,49 +55,55 @@ export function isHugText(node, parent) {
 // Takes one root or a list (all the artboards on a canvas): every write happens in two batches, so
 // a page of boards costs two layouts instead of two per board.
 // Self-contained so it can be passed to page.evaluate() as well as called in the editor.
-export function settleText(root = document) {
+// { baselines: false } only fixes widths: baselines are read from screen rects, which are too coarse
+// when the canvas is zoomed far out, so the editor settles them once it is zoomed in.
+export function settleText(root = document, { baselines = true } = {}) {
   const roots = Array.isArray(root) ? root : [root];
   if (!roots.length) return;
   const doc = roots[0].ownerDocument || roots[0];
   const boards = roots.map(r => (r.matches?.('.sheet-root') ? r : r.querySelector('.sheet-root') || r).firstElementChild).filter(Boolean);
   const hugs = roots.flatMap(r => [...r.querySelectorAll('[data-hug]')]);
-  const texts = boards.map(b => [...b.querySelectorAll('[data-text]')]);
+  const texts = baselines ? boards.map(b => [...b.querySelectorAll('[data-text]')]) : [];
   // Measure each at its own width (data-hug: max-content, or empty for auto), not a width rounded earlier.
   for (const el of hugs) el.style.width = el.dataset.hug;
   for (const list of texts) for (const el of list) el.style.translate = '';
   const widths = hugs.map(el => parseFloat(getComputedStyle(el).width));
   hugs.forEach((el, i) => { if (widths[i] > 0) el.style.width = `${Math.ceil(widths[i] - 0.01)}px`; });
-  if (!boards.length) return;
+  if (!boards.length || !baselines) return;
 
-  const probeTop = font => {
-    const probe = doc.createElement('div');
-    probe.style.cssText = `position:absolute;left:-99999px;top:0;white-space:pre;${font}`;
-    const mark = doc.createElement('span');
-    mark.style.cssText = 'display:inline-block;width:0;height:0';
-    probe.append(mark, 'H');
-    doc.body.append(probe);
-    const top = mark.getBoundingClientRect().top - probe.getBoundingClientRect().top;
-    probe.remove();
-    return top;
-  };
-  const cache = (doc.defaultView.__sheetFontSkew ||= new Map());
   // (ascent − descent) / 2 in em, measured at 1000px so rounding error is negligible.
-  const skew = cs => {
-    const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontFamily}`;
-    if (!cache.has(key)) cache.set(key, (probeTop(`font:${cs.fontStyle} ${cs.fontWeight} 1000px/1000px ${cs.fontFamily};font-stretch:${cs.fontStretch}`) - 500) / 1000);
-    return cache.get(key);
-  };
+  const skews = (doc.defaultView.__sheetFontSkew ||= new Map());
+  const skewKey = cs => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontFamily}`;
   // Chromium's own in-line baseline offset, measured at a whole-pixel position (inline boxes at
   // fractional positions report snapped coordinates).
   const offsets = (doc.defaultView.__sheetBaselineOffset ||= new Map());
-  const chromeOffset = cs => {
-    const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily}`;
-    if (!offsets.has(key)) offsets.set(key, probeTop(`font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily};font-stretch:${cs.fontStretch}`));
-    return offsets.get(key);
-  };
-  // Probes are measured first so the rect reads below stay on one layout.
+  const offsetKey = cs => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontStretch} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily}`;
+  const skew = cs => skews.get(skewKey(cs)), chromeOffset = cs => offsets.get(offsetKey(cs));
+  // Every missing metric is probed in one batch, before the rect reads below, so the whole
+  // pass stays on a single layout.
   const styles = texts.map(list => list.map(el => getComputedStyle(el)));
-  for (const list of styles) for (const cs of list) if (parseFloat(cs.lineHeight) > 0 && parseFloat(cs.fontSize) > 0) { skew(cs); chromeOffset(cs); }
+  const wanted = new Map(); // key → [cache, font, convert]
+  for (const list of styles) for (const cs of list) if (parseFloat(cs.lineHeight) > 0 && parseFloat(cs.fontSize) > 0) {
+    const sk = skewKey(cs), ok = offsetKey(cs);
+    if (!skews.has(sk) && !wanted.has(`s${sk}`)) wanted.set(`s${sk}`, [skews, sk, `font:${cs.fontStyle} ${cs.fontWeight} 1000px/1000px ${cs.fontFamily};font-stretch:${cs.fontStretch}`, top => (top - 500) / 1000]);
+    if (!offsets.has(ok) && !wanted.has(`o${ok}`)) wanted.set(`o${ok}`, [offsets, ok, `font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily};font-stretch:${cs.fontStretch}`, top => top]);
+  }
+  if (wanted.size) {
+    const box = doc.createElement('div');
+    box.style.cssText = 'position:absolute;left:-99999px;top:0';
+    const probes = [...wanted.values()].map(([map, key, font, convert]) => {
+      const probe = doc.createElement('div');
+      probe.style.cssText = `position:absolute;left:0;top:0;white-space:pre;${font}`;
+      const mark = doc.createElement('span');
+      mark.style.cssText = 'display:inline-block;width:0;height:0';
+      probe.append(mark, 'H');
+      box.append(probe);
+      return { map, key, convert, probe, mark };
+    });
+    doc.body.append(box);
+    for (const p of probes) p.map.set(p.key, p.convert(p.mark.getBoundingClientRect().top - p.probe.getBoundingClientRect().top));
+    box.remove();
+  }
   const turned = new Map(); // element → it or an ancestor inside the board is rotated or transformed
   const rotated = (el, stop) => {
     if (!el || el === stop) return false;
@@ -128,6 +134,18 @@ export function settleText(root = document) {
   for (const [el, d] of moves) el.style.translate = `0px ${d}px`;
 }
 export const snapTextWidths = settleText;
+
+// Metrics probed while a family was still loading describe the fallback font.
+export function forgetFontMetrics(doc, families) {
+  const view = doc.defaultView;
+  for (const map of [view.__sheetFontSkew, view.__sheetBaselineOffset]) {
+    if (!map) continue;
+    for (const key of map.keys()) {
+      const lower = key.toLowerCase();
+      for (const f of families) if (lower.includes(f)) { map.delete(key); break; }
+    }
+  }
+}
 
 /**
  * @param node   Sheet node
@@ -168,9 +186,9 @@ const safeDeclaration = (name, value) => {
   }
   return !quote && depth === 0;
 };
-export const tokenCSS = tokens => {
+export const tokenCSS = (tokens, selector = ':root') => {
   const safe = (Array.isArray(tokens) ? tokens : []).filter(t => t && /^--[\w-]+$/.test(t.name) && safeDeclaration(t.name, t.value));
-  return safe.length ? `:root{${safe.map(t => `${t.name}:${t.value}`).join(';')}}` : '';
+  return safe.length ? `${selector}{${safe.map(t => `${t.name}:${t.value}`).join(';')}}` : '';
 };
 
 // A standalone document for screenshots and HTML export.

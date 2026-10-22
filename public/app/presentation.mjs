@@ -1,6 +1,6 @@
 import { store, on } from './store.mjs';
 import { icons } from './icons.mjs';
-import { renderDocument, familiesIn, settleText, esc } from '/core/render.mjs';
+import { renderDocument, familiesIn, settleText, forgetFontMetrics, esc } from '/core/render.mjs';
 import { isGenericFamily, INHERITED_TEXT_PROPS } from '/core/css.mjs';
 import { initialPresentation, presentationSequence, presentationIndex, navigatePresentation, presentationSize, presentationScale, presentationBoard } from './presentation-model.mjs';
 import { openPresentationShare, closePresentationShare, isSharingPresentation } from './presentation-share.mjs';
@@ -240,7 +240,12 @@ export async function openPresentation() {
       state.frameObserver.observe(root);
     }
     // A delayed custom font can finish after the bounded initial wait.
-    doc.fonts.addEventListener('loadingdone', () => { if (isCurrent(version)) { settleText(doc); measure(); } }, { signal: state.frameController.signal });
+    doc.fonts.addEventListener('loadingdone', event => {
+      if (!isCurrent(version)) return;
+      forgetFontMetrics(doc, new Set(event.fontfaces.map(face => face.family.replace(/^["']|["']$/g, '').toLowerCase())));
+      settleText(doc);
+      measure();
+    }, { signal: state.frameController.signal });
     find('.presentation-stage').scrollTo(0, 0);
     setStatus(fontWarning || !fontsReady ? 'Some fonts could not load. Showing available fonts.' : '');
     frame.classList.add('presentation-frame-ready');

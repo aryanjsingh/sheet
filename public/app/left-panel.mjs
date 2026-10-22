@@ -41,9 +41,13 @@ $('#add-page').addEventListener('click', async () => {
   const r = await ui('create_page', { name: `Page ${store.file.pages.length + 1}` }).catch(fail);
   if (r) await ui('set_active_page', { pageId: r.pageId });
 });
+let lastPages = '';
 function renderPages() {
   const el = $('#pages');
   el.hidden = !pagesOpen;
+  const shown = JSON.stringify([store.file.id, store.file.activePageId, store.file.pages.map(p => [p.id, p.name]), store.file.pages.length < 2]);
+  if (shown === lastPages && !(renaming && el.contains(renaming))) return;
+  lastPages = shown;
   el.replaceChildren(...store.file.pages.map(p => {
     const row = h(`<div class="page-row ${p.id === store.file.activePageId ? 'active' : ''}" role="option" aria-selected="${p.id === store.file.activePageId}" tabindex="0"><span class="page-icon">${icons.page}</span><span class="page-name">${esc(p.name)}</span></div>`);
     row.addEventListener('click', () => p.id !== store.file.activePageId && ui('set_active_page', { pageId: p.id }).then(() => { store.selection = []; emit('page'); }).catch(fail));
@@ -62,7 +66,7 @@ function inlineRename(el, value, commit) {
   input.focus(); input.select();
   renaming = input;
   let done = false;
-  const finish = ok => { if (done) return; done = true; renaming = null; if (ok && input.value.trim() && input.value !== value) commit(input.value.trim()).catch(fail); else render(); };
+  const finish = ok => { if (done) return; done = true; renaming = null; lastPages = lastStructure = ''; if (ok && input.value.trim() && input.value !== value) commit(input.value.trim()).catch(fail); else render(); };
   input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
   input.addEventListener('blur', () => finish(true));
 }
@@ -71,13 +75,32 @@ function inlineRename(el, value, commit) {
 function renderLayers() {
   const tree = $('#layers');
   if (renaming && tree.contains(renaming)) return;
-  const rows = [];
   const sel = new Set(store.selection);
   const ancestorsOfSelection = new Set();
   for (const id of store.selection) { let f = nodeOf(id); while (f && f.parent && !store.file.pages.includes(f.parent)) { ancestorsOfSelection.add(f.parent.id); f = nodeOf(f.parent.id); } }
-  const visit = (node, depth) => {
+  // Rows are built as DOM only when the tree's shape or labels changed; a selection change
+  // just moves the highlight.
+  const shown = [];
+  const collect = (node, depth) => {
     const hasKids = node.children.length > 0;
     const isCollapsed = !expanded.has(node.id) && !ancestorsOfSelection.has(node.id);
+    shown.push({ node, depth, hasKids, isCollapsed });
+    if (hasKids && !isCollapsed) node.children.forEach(c => collect(c, depth + 1));
+  };
+  page().children.forEach(a => collect(a, 0));
+  const working = new Set(store.file.working);
+  const structure = shown.map(({ node, depth, hasKids, isCollapsed }) => [node.id, node.type, node.name, node.hidden, node.locked, depth, hasKids, isCollapsed, working.has(node.id), layerIcon(node)].join('\u0001')).join('\u0002');
+  if (structure === lastStructure && tree.children.length === shown.length) {
+    shown.forEach(({ node }, i) => {
+      const cur = tree.children[i], on = sel.has(node.id);
+      if (cur.classList.contains('selected') !== on) { cur.classList.toggle('selected', on); cur.setAttribute('aria-selected', on); }
+    });
+    scrollToSelection(tree);
+    return;
+  }
+  lastStructure = structure;
+  const rows = [];
+  for (const { node, depth, hasKids, isCollapsed } of shown) {
     const row = h(`<div class="layer ${node.type === 'artboard' ? 'artboard' : ''} ${sel.has(node.id) ? 'selected' : ''} ${node.hidden ? 'hidden-layer' : ''} ${node.locked ? 'locked' : ''} ${isCollapsed ? 'collapsed' : ''}" role="treeitem" aria-level="${depth + 1}" aria-selected="${sel.has(node.id)}" ${hasKids ? `aria-expanded="${!isCollapsed}"` : ''} draggable="true" data-layer="${node.id}" style="padding-left:${6 + depth * 14}px;--indent:${22 + depth * 14}px">
       <span class="twisty">${hasKids ? '<span class="chev"></span>' : ''}</span>
       <span class="icon">${layerIcon(node)}</span>
@@ -86,18 +109,12 @@ function renderLayers() {
       <span class="actions"><button class="lock" aria-label="${node.locked ? 'Unlock' : 'Lock'}">${node.locked ? icons.lock : icons.unlock}</button><button class="eye" aria-label="${node.hidden ? 'Show' : 'Hide'}">${node.hidden ? icons.eyeOff : icons.eye}</button></span>
     </div>`);
     rows.push(row);
-    if (hasKids && !isCollapsed) node.children.forEach(c => visit(c, depth + 1));
-  };
-  page().children.forEach(a => visit(a, 0));
-  // When only selection state changed, patch classes in place so clicks and double-clicks keep their target.
-  const structure = rows.map(r => r.dataset.layer + r.className.replace(/\b(selected|in-selection)\b/g, '') + r.querySelector('.name').textContent + r.style.paddingLeft + (r.querySelector('.working') ? 1 : 0)).join('|');
-  if (structure === lastStructure && tree.children.length === rows.length) {
-    rows.forEach((r, i) => { const cur = tree.children[i]; cur.className = r.className; cur.setAttribute('aria-selected', r.getAttribute('aria-selected')); });
-  } else {
-    lastStructure = structure;
-    tree.replaceChildren(...rows);
   }
+  tree.replaceChildren(...rows);
   if (!rows.length) tree.append(h('<div class="theme-empty">No layers yet.</div>'));
+  scrollToSelection(tree);
+}
+function scrollToSelection(tree) {
   const first = tree.querySelector('.layer.selected');
   if (first && lastScrolled !== store.selection[0]) { lastScrolled = store.selection[0]; first.scrollIntoView({ block: 'nearest' }); }
 }
