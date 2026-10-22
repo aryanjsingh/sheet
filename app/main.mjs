@@ -3,7 +3,7 @@
 import { app, BrowserWindow, Menu, shell, dialog, session, nativeTheme, clipboard, ipcMain } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import { startSheet } from '../src/server/main.mjs';
+import { startServerProcess } from './server-host.mjs';
 import { sheetPaths, safeFileName, PROJECT_ROOT } from '../src/server/paths.mjs';
 import { prepareUpdate, launchUpdate } from './updater.mjs';
 
@@ -38,14 +38,23 @@ async function start() {
   const existing = await runningSheet();
   if (existing) { paths = sheetPaths(existing.data); return; }
   try {
-    sheet = await startSheet({ port: PORT, installUpdate: app.isPackaged ? installUpdate : null });
+    sheet = await startServerProcess({ port: PORT, installUpdate: app.isPackaged ? installUpdate : null, onCrash: recover });
     paths = sheet.paths;
   } catch (e) {
     dialog.showErrorBox('Sheet could not start', e.code === 'EADDRINUSE'
       ? `Port ${PORT} is used by another program. Close it and open Sheet again.`
-      : e.stack || e.message);
+      : e.message);
     app.exit(1);
   }
+}
+
+// The server runs in its own process; if it dies, start a new one and reload the editor on it.
+async function recover(code) {
+  sheet = null;
+  if (quitting || reloading) return;
+  console.error(`Sheet server exited unexpectedly (code ${code}); restarting it.`);
+  await start();
+  win?.webContents.reload();
 }
 
 function createWindow() {
@@ -80,9 +89,11 @@ function createWindow() {
     win.show();
     if (restored) toast('Sheet reloaded. Latest local changes are ready.');
   });
-  // Links to other sites open in the browser, never inside Sheet.
-  win.webContents.setWindowOpenHandler(({ url }) => { if (!url.startsWith(ORIGIN)) shell.openExternal(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) { e.preventDefault(); shell.openExternal(url); } });
+  // Links to other sites open in the browser, never inside Sheet. Compare whole origins:
+  // a prefix test would also admit http://127.0.0.1:43170.
+  const isEditor = url => { try { return new URL(url).origin === ORIGIN; } catch { return false; } };
+  win.webContents.setWindowOpenHandler(({ url }) => { if (!isEditor(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!isEditor(url)) { e.preventDefault(); shell.openExternal(url); } });
   win.on('closed', () => { win = null; });
 }
 

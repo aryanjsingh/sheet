@@ -6,6 +6,7 @@ import { createBrowser } from './browser.mjs';
 import { PNG } from 'pngjs';
 import { isGenericFamily } from '../core/css.mjs';
 import { BASE_CSS, esc, familiesIn, fontFaceCSS, renderNode, snapTextWidths, tokenCSS } from '../core/render.mjs';
+import { fileSummary, previewPage } from '../core/document.mjs';
 
 const WIDTH = 600, HEIGHT = 380, PADDING = 14;
 const CACHE_VERSION = 4;
@@ -14,11 +15,6 @@ const prefixOf = fileId => hash(fileId).slice(0, 16) + '-';
 const cacheName = (fileId, key) => prefixOf(fileId) + hash(key).slice(0, 24) + '.png';
 const closedError = () => Error('File previews are closed');
 
-function previewPage(file) {
-  const visible = p => p?.children?.some(n => !n.hidden);
-  const active = file.pages.find(p => p.id === file.activePageId);
-  return (visible(active) ? active : file.pages.find(visible)) || active || file.pages[0];
-}
 
 export function createFilePreviews({ ws, fonts, origin, cacheDir, browser, readinessTimeoutMs = 5000 } = {}) {
   const cache = new Map(), pending = new Map(), deleted = new Map();
@@ -51,7 +47,7 @@ export function createFilePreviews({ ws, fonts, origin, cacheDir, browser, readi
   function check(fileId, epoch) {
     if (closed) throw closedError();
     if ((deleted.get(fileId) || 0) !== epoch) throw Error(`File was deleted: ${fileId}`);
-    ws.getFile(fileId); // a queued render must never recreate a deleted file's cache
+    summaryOf(fileId); // a queued render must never recreate a deleted file's cache
   }
 
   // Font discovery can wait on several network requests. It must not hold up
@@ -224,14 +220,16 @@ export function createFilePreviews({ ws, fonts, origin, cacheDir, browser, readi
     }
   }
 
+  // A cached card must not load the whole design from disk.
+  const summaryOf = fileId => ws.summary ? ws.summary(fileId) : fileSummary(ws.getFile(fileId));
   function get(fileId) {
     if (closed) return Promise.reject(closedError());
     // Require an explicit id so a stale Files card never previews the active file instead.
     if (!fileId) return Promise.reject(Error('A fileId is required'));
-    let file;
-    try { file = ws.getFile(fileId); } catch (e) { return Promise.reject(e); }
-    const selected = previewPage(file);
-    const key = JSON.stringify([CACHE_VERSION, file.id, file.updatedAt, file.revision, selected?.id, selected?.background]);
+    let info;
+    try { info = summaryOf(fileId); } catch (e) { return Promise.reject(e); }
+    const selected = info.preview;
+    const key = JSON.stringify([CACHE_VERSION, info.id, info.updatedAt, info.revision, selected?.id, selected?.background]);
     const epoch = deleted.get(fileId) || 0;
     const pendingKey = `${key}:${epoch}`;
     const cached = cache.get(fileId);
@@ -247,8 +245,8 @@ export function createFilePreviews({ ws, fonts, origin, cacheDir, browser, readi
       if (disk) return remember(fileId, key, disk);
       const rendering = queue.then(async () => {
         check(fileId, epoch);
-        const snapshot = structuredClone(file);
-        const selectedPage = snapshot.pages.find(p => p.id === selected?.id);
+        const snapshot = structuredClone(ws.getFile(fileId));
+        const selectedPage = snapshot.pages.find(p => p.id === selected?.id) || previewPage(snapshot);
         let result;
         try { result = await render(snapshot, selectedPage); }
         catch (error) {

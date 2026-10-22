@@ -1,9 +1,10 @@
 // Workspace state: files on disk, undo history, live subscribers, and agent activity.
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { parseHTML } from 'linkedom';
-import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto, pageOf } from '../core/document.mjs';
+import { newFile, clone, mutate, MUTATIONS, locate, walk, importInto, pageOf, fileSummary } from '../core/document.mjs';
 import { parseReference } from '../core/links.mjs';
 import { diff, applyPatch, invert } from '../core/patch.mjs';
 import { normalizeStyles, finalizeStyles } from '../core/css.mjs';
@@ -13,7 +14,7 @@ import { createAssets } from './assets.mjs';
 const parse = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document.body;
 const HISTORY_LIMIT = 150;
 
-export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317', oklab, resolveFont } = {}) {
+export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317', oklab, resolveFont, idleMs = 120000 } = {}) {
   const filesDir = paths.designs;
   await fs.mkdir(filesDir, { recursive: true });
   await fs.mkdir(paths.system, { recursive: true });
@@ -21,37 +22,53 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   const fileNames = new Map(); // id → file name on disk
   const diskName = file => `${String(file.name || 'Untitled').replace(/[/\\:*?"<>|\x00-\x1f]+/g, '-').replace(/^\.+/, '').trim().slice(0, 80) || 'Untitled'} (${file.id}).json`;
   const events = new EventEmitter();
+  // Whole designs stay in memory only while a tab shows them or something used them recently;
+  // every other file is known by its summary and read from disk when needed.
   const files = new Map();
+  const summaries = new Map();
+  const used = new Map(); // id → last access
+  const stamps = new Map(); // id → { name, size, mtimeMs, summary } of the copy on disk
+  const summaryPath = path.join(paths.system, 'summaries.json');
   const history = new Map();
   const activity = [];
   const persistenceErrors = new Map();
   const assets = createAssets(paths.assets, origin);
   let activeFileId = null, openTabs = [], pinnedFileIds = [];
   let queue = Promise.resolve();
+  let summaryWrite = Promise.resolve(), summaryTimer = null;
+  const LOCAL_META = new Set(['selection', 'activePageId', 'working']);
+  const lazySaves = new Map(); // file id → timer for a deferred save of local-only fields
 
+  const cached = new Map();
+  try { for (const s of JSON.parse(await fs.readFile(summaryPath, 'utf8'))) cached.set(s.name, s); } catch {}
   for (const name of await fs.readdir(filesDir)) {
     if (!name.endsWith('.json')) continue;
     try {
-      const f = migrate(JSON.parse(await fs.readFile(path.join(filesDir, name), 'utf8')));
-      files.set(f.id, f);
-      const wanted = diskName(f);
-      if (name !== wanted && !(await fs.access(path.join(filesDir, wanted)).then(() => true, () => false))) { await fs.rename(path.join(filesDir, name), path.join(filesDir, wanted)); fileNames.set(f.id, wanted); }
-      else fileNames.set(f.id, name);
+      const stat = await fs.stat(path.join(filesDir, name)), hit = cached.get(name);
+      const summary = hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs ? hit.summary
+        : fileSummary(migrate(JSON.parse(await fs.readFile(path.join(filesDir, name), 'utf8'))));
+      summaries.set(summary.id, summary);
+      const wanted = diskName(summary);
+      let kept = name;
+      if (name !== wanted && !(await fs.access(path.join(filesDir, wanted)).then(() => true, () => false))) { await fs.rename(path.join(filesDir, name), path.join(filesDir, wanted)); kept = wanted; }
+      fileNames.set(summary.id, kept);
+      stamps.set(summary.id, { name: kept, size: stat.size, mtimeMs: stat.mtimeMs, summary });
     }
     catch (e) { console.error(`Skipping unreadable file ${name}: ${e.message}`); }
   }
   let index = {};
   try { index = JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'), 'utf8')); } catch {}
   activeFileId = index.activeFileId;
-  if (Array.isArray(index.pinnedFileIds)) pinnedFileIds = [...new Set(index.pinnedFileIds)].filter(id => files.has(id));
-  if (!files.size) { const f = newFile('Untitled'); files.set(f.id, f); await persist(f); }
+  if (Array.isArray(index.pinnedFileIds)) pinnedFileIds = [...new Set(index.pinnedFileIds)].filter(id => summaries.has(id));
+  if (!summaries.size) { const f = newFile('Untitled'); keep(f); await persist(f); }
   if (Array.isArray(index.openTabs)) {
-    openTabs = [...new Set(index.openTabs)].filter(id => files.has(id));
+    openTabs = [...new Set(index.openTabs)].filter(id => summaries.has(id));
     activeFileId = openTabs.includes(activeFileId) ? activeFileId : (activeFileId === null ? null : openTabs[0] || null);
   } else {
-    if (!files.has(activeFileId)) activeFileId = [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0].id;
+    if (!summaries.has(activeFileId)) activeFileId = newest();
     openTabs = [activeFileId];
   }
+  saveSummaries();
 
   // Files saved before schema 2 used shorthand styles; bring them to the stored form.
   function migrate(file) {
@@ -90,17 +107,21 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
 
   async function persist(file) {
     const key = `file:${file.id}`;
+    clearTimeout(lazySaves.get(file.id)); lazySaves.delete(file.id);
     try {
       const name = diskName(file), previous = fileNames.get(file.id);
       const tmp = path.join(filesDir, `.${file.id}.json.tmp`);
       await fs.writeFile(tmp, JSON.stringify(file));
       await fs.rename(tmp, path.join(filesDir, name));
+      const saved = await fs.stat(path.join(filesDir, name));
       if (previous && previous !== name) {
-        const old = await fs.stat(path.join(filesDir, previous)).catch(() => null), saved = await fs.stat(path.join(filesDir, name));
+        const old = await fs.stat(path.join(filesDir, previous)).catch(() => null);
         // Case-only renames can refer to the same file on Windows and Mac; don't delete the new save.
         if (old && (old.dev !== saved.dev || old.ino !== saved.ino)) await fs.rm(path.join(filesDir, previous), { force: true });
       }
       fileNames.set(file.id, name);
+      stamps.set(file.id, { name, size: saved.size, mtimeMs: saved.mtimeMs, summary: fileSummary(file) });
+      saveSummariesSoon();
       persistenceErrors.delete(key);
     } catch (error) {
       persistenceErrors.set(key, error);
@@ -119,14 +140,56 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     }
   }
 
+  // Lets the next start skip parsing designs whose size and modification time still match.
+  function saveSummaries() {
+    clearTimeout(summaryTimer); summaryTimer = null;
+    const body = JSON.stringify([...stamps.values()]);
+    summaryWrite = summaryWrite.then(async () => {
+      await fs.writeFile(`${summaryPath}.tmp`, body);
+      await fs.rename(`${summaryPath}.tmp`, summaryPath);
+    }).catch(() => {});
+    return summaryWrite;
+  }
+  function saveSummariesSoon() {
+    if (summaryTimer) return;
+    summaryTimer = setTimeout(saveSummaries, 2000);
+    summaryTimer.unref?.();
+  }
+
   await saveIndex();
 
+  function keep(file) {
+    files.set(file.id, file); summaries.set(file.id, fileSummary(file)); used.set(file.id, Date.now());
+  }
+  function summaryOf(id) { return files.has(id) ? fileSummary(files.get(id)) : summaries.get(id); }
+  function newest() {
+    let best = null;
+    for (const id of summaries.keys()) { const s = summaryOf(id); if (!best || s.updatedAt.localeCompare(best.updatedAt) > 0) best = s; }
+    return best?.id;
+  }
   function getFile(id) {
     // With the Files view showing there is no active file; agents then get the first open tab.
-    const file = files.get(id || activeFileId || openTabs[0] || [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id);
-    if (!file) throw Error(`File not found: ${id}. Call list_files to see available files.`);
+    const wanted = id || activeFileId || openTabs[0] || newest();
+    if (!summaries.has(wanted)) throw Error(`File not found: ${id}. Call list_files to see available files.`);
+    used.set(wanted, Date.now());
+    if (files.has(wanted)) return files.get(wanted);
+    // Synchronous so every caller keeps its simple contract; this server runs outside the window process.
+    let file;
+    try { file = migrate(JSON.parse(readFileSync(path.join(filesDir, fileNames.get(wanted)), 'utf8'))); }
+    catch (e) { throw Error(`Could not read file ${wanted}: ${e.message}`); }
+    files.set(wanted, file);
     return file;
   }
+  // Drop idle designs that are safely on disk: not in a tab, no pending or failed save.
+  function trim() {
+    const now = Date.now();
+    for (const [id, file] of files) {
+      if (openTabs.includes(id) || lazySaves.has(id) || persistenceErrors.has(`file:${id}`) || now - (used.get(id) || 0) < idleMs) continue;
+      summaries.set(id, fileSummary(file)); files.delete(id); used.delete(id);
+    }
+  }
+  const trimmer = setInterval(() => serial(trim), Math.max(1000, Math.min(30000, idleMs)));
+  trimmer.unref?.();
   const historyOf = id => { if (!history.has(id)) history.set(id, { past: [], future: [] }); return history.get(id); };
 
   // Serialize every write so concurrent agent and UI edits never interleave.
@@ -158,7 +221,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
         h.past.push({ undo: invert(file, patch), redo: patch }); h.future = [];
         if (h.past.length > HISTORY_LIMIT) h.past.shift();
       }
-      files.set(file.id, draft);
+      keep(draft);
       await persist(draft);
       events.emit('change', { fileId: file.id, op, source, patch });
       return result;
@@ -195,13 +258,38 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     }
   }
 
+  // Selection, page and agent markers never sync and need not reach disk at once, and a large file's
+  // copy, comparison and save would otherwise run on every click.
+  function persistLater(id) {
+    if (lazySaves.has(id)) return;
+    const timer = setTimeout(() => {
+      lazySaves.delete(id);
+      serial(async () => { const file = files.get(id); if (file) await persist(file).catch(() => {}); });
+    }, 1000);
+    timer.unref?.();
+    lazySaves.set(id, timer);
+  }
+  async function saveLazy() {
+    for (const [id, timer] of [...lazySaves]) {
+      clearTimeout(timer); lazySaves.delete(id);
+      const file = files.get(id);
+      if (file) await persist(file).catch(() => {});
+    }
+  }
   function setMeta(fileId, patch) {
     return serial(async () => {
       const file = getFile(fileId);
+      const keys = Object.keys(patch);
+      if (keys.every(k => LOCAL_META.has(k))) {
+        Object.assign(file, patch);
+        persistLater(file.id);
+        events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true, keys, patch: null });
+        return;
+      }
       const before = clone(file);
       Object.assign(file, patch);
       await persist(file);
-      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true, patch: diff(before, file) });
+      events.emit('change', { fileId: file.id, op: 'meta', source: 'ui', transient: true, keys, patch: diff(before, file) });
     });
   }
 
@@ -216,7 +304,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       restored.revision = file.revision + 1;
       restored.updatedAt = new Date().toISOString();
       repairMeta(restored);
-      files.set(file.id, restored);
+      keep(restored);
       await persist(restored);
       from.pop(); to.push(entry);
       events.emit('change', { fileId: file.id, op: redo ? 'redo' : 'undo', source: 'ui', patch: diff(file, restored) });
@@ -229,7 +317,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       let file;
       if (cloneFrom) { file = clone(getFile(cloneFrom)); file.id = newFile().id; file.name = name || `${file.name} copy`; file.revision = 0; file.working = []; file.selection = []; }
       else file = newFile(name || 'Untitled');
-      files.set(file.id, file);
+      keep(file);
       await persist(file);
       focusTab(file.id);
       await saveIndex();
@@ -244,16 +332,19 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     if (!file.pages.some(p => p.id === file.activePageId)) file.activePageId = file.pages[0]?.id || null;
   }
 
+  // Several patches share one copy, one save and one change event.
   function applyRemote(fileId, patch) {
     return serial(async () => {
       const file = getFile(fileId);
-      const draft = applyPatch(clone(file), patch, { origin });
+      const patches = Array.isArray(patch) ? patch : [patch];
+      const draft = clone(file);
+      for (const p of patches) applyPatch(draft, p, { origin });
       draft.revision = file.revision + 1;
       draft.updatedAt = new Date().toISOString();
       repairMeta(draft);
       await persist(draft);
-      files.set(file.id, draft);
-      events.emit('change', { fileId: file.id, op: 'patch', source: 'remote', patch });
+      keep(draft);
+      events.emit('change', { fileId: file.id, op: 'patch', source: 'remote', patch: patches.length === 1 ? patches[0] : null, patches });
       return draft;
     });
   }
@@ -263,7 +354,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const draft = clone(file);
       repairMeta(draft);
       await persist(draft);
-      files.set(draft.id, draft);
+      keep(draft);
       history.delete(draft.id);
       events.emit('files', {});
       events.emit('change', { fileId: draft.id, op: 'put', source: 'remote', patch: null });
@@ -282,13 +373,15 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
         await fs.mkdir(dir, { recursive: true });
         await fs.rename(path.join(filesDir, name), path.join(dir, `${Date.now()}-${name}`));
       } else await fs.rm(path.join(filesDir, name), { force: true });
-      files.delete(file.id); history.delete(file.id); fileNames.delete(file.id);
+      clearTimeout(lazySaves.get(file.id)); lazySaves.delete(file.id);
+      files.delete(file.id); summaries.delete(file.id); used.delete(file.id); stamps.delete(file.id); saveSummariesSoon();
+      history.delete(file.id); fileNames.delete(file.id);
       persistenceErrors.delete(`file:${file.id}`);
       removeTab(file.id);
       pinnedFileIds = pinnedFileIds.filter(id => id !== file.id);
       // There is always a file to show: deleting the last one leaves a fresh, empty starter.
       let starter = null;
-      if (!files.size) { starter = newFile('Untitled'); files.set(starter.id, starter); await persist(starter); focusTab(starter.id); }
+      if (!summaries.size) { starter = newFile('Untitled'); keep(starter); await persist(starter); focusTab(starter.id); }
       await saveIndex();
       events.emit('files', {});
       events.emit('change', { fileId: file.id, op: 'delete', source: trash ? 'remote' : 'ui', patch: null });
@@ -309,7 +402,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
     openTabs.splice(i, 1);
     if (activeFileId === id) activeFileId = openTabs[i] || openTabs[i - 1] || null;
   }
-  function open(id) { return serial(async () => { getFile(id); focusTab(id); await saveIndex(); events.emit('files', {}); }); }
+  function open(id) { return serial(async () => { if (!summaries.has(id)) getFile(id); focusTab(id); await saveIndex(); events.emit('files', {}); }); }
   function openReference(reference, pageId) {
     return serial(async () => {
       const target = parseReference(reference);
@@ -348,7 +441,7 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
   // Pins are this machine's Dashboard shortcuts, kept in the order they were pinned; teammates keep their own.
   function setPinned(id, pinned) {
     return serial(async () => {
-      getFile(id);
+      if (!summaries.has(id)) getFile(id);
       if (typeof pinned !== 'boolean') throw Error('Expected pinned to be true or false');
       if (pinned === pinnedFileIds.includes(id)) return;
       pinnedFileIds = pinned ? [...pinnedFileIds, id] : pinnedFileIds.filter(other => other !== id);
@@ -364,16 +457,22 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
 
   return {
     events, parse, apply, applyRemote, putFile, removeFile, assets, undo, setMeta, createFile, deleteFile, open, openReference, closeTab, reorderTabs, showFiles, setPinned, log, getFile,
+    has: id => summaries.has(id),
+    summary: id => { if (!summaries.has(id)) throw Error(`File not found: ${id}`); return summaryOf(id); },
+    trim: () => serial(trim),
+    get loaded() { return [...files.keys()]; },
     // The serial queue recovers from individual errors so editing can continue.
     // A shutdown barrier must also remember failures: memory may hold changes
     // that a failed save never wrote. Only a successful normal save clears it.
-    flush: () => serial(() => {
+    flush: () => serial(async () => {
+      await saveLazy();
+      await saveSummaries();
       if (persistenceErrors.size) throw Error('Some changes could not be saved. Check available disk space and folder access, then save the affected design again before reloading.');
     }),
     get openTabs() { return [...openTabs]; },
     get pinnedFileIds() { return [...pinnedFileIds]; },
     get activeFileId() { return activeFileId; },
-    list: () => [...files.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(f => ({ id: f.id, name: f.name, updatedAt: f.updatedAt, createdAt: f.createdAt || f.updatedAt, isOpen: f.id === activeFileId, pageCount: f.pages.length, activePageId: f.activePageId, revision: f.revision })),
+    list: () => [...summaries.keys()].map(summaryOf).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ preview, ...f }) => ({ ...f, isOpen: f.id === activeFileId })),
     activity: () => activity,
     canUndo: id => ({ undo: !!historyOf(id).past.length, redo: !!historyOf(id).future.length }),
     isMutation: op => MUTATIONS.has(op),

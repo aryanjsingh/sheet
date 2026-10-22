@@ -241,3 +241,46 @@ test('large generated files negotiate compression on both ends and round-trip on
   assert.equal(header & 0x40, 0x40); // RSV1 marks a compressed message.
   assert.ok(b.socket._socket.bytesRead - before < Buffer.byteLength(JSON.stringify(file)) / 20);
 });
+
+test('cloud refuses an invalid patch without closing the connection and keeps accepting edits', async t => {
+  if (!await localhost(t)) return;
+  const dir = await directory(t);
+  const cloud = await startCloud({ port: 0, dataDir: dir, key, logger: () => {} }); cleanup(t, () => cloud.stop());
+  const a = await peer(cloud.port, 'a'); cleanup(t, () => a.socket.terminate());
+  const file = newFile('Refusal'); a.send({ t: 'create', file });
+  await until(() => a.messages.find(m => m.t === 'file'));
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 1, patch: { pages: { remove: [file.pages[0].id] } } });
+  const refusal = await until(() => a.messages.find(m => m.t === 'reject'));
+  assert.equal(refusal.clientSeq, 1); assert.match(refusal.reason, /invalidate/);
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 2, patch: { file: { name: 'Still syncing' } } });
+  const ack = await until(() => a.messages.find(m => m.t === 'ack'));
+  assert.deepEqual([ack.clientSeq, ack.seq], [2, 1]);
+  assert.equal(a.socket.readyState, 1);
+  a.send({ t: 'subscribe', files: [{ id: file.id, seq: 1, full: true }] });
+  await until(() => a.messages.some(m => m.t === 'file' && m.seq === 1 && m.file.name === 'Still syncing'));
+});
+
+test('cloud drops idle saved files from memory, skips loading up-to-date files, and reloads them correctly', async t => {
+  if (!await localhost(t)) return;
+  const dir = await directory(t);
+  const cloud = await startCloud({ port: 0, dataDir: dir, key, logger: () => {}, idleMs: 50 }); cleanup(t, () => cloud.stop());
+  const a = await peer(cloud.port, 'a'); cleanup(t, () => a.socket.terminate());
+  const file = newFile('Idle'); a.send({ t: 'create', file });
+  await until(() => a.messages.find(m => m.t === 'file'));
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 1, patch: { file: { name: 'Edited once' } } });
+  await until(() => a.messages.find(m => m.t === 'ack'));
+  const reads = t.mock.method(fs, 'readFile');
+  const fileReads = () => reads.mock.calls.filter(c => String(c.arguments[0]).endsWith(`${file.id}.json`)).length;
+  await pause(2300); // the snapshot timer saves the edit, then the idle file leaves memory
+  a.messages.length = 0;
+  a.send({ t: 'subscribe', files: [{ id: file.id, seq: 1 }] });
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 1, patch: { file: { name: 'Edited once' } } });
+  await until(() => a.messages.find(m => m.t === 'ack'));
+  assert.equal(a.messages.filter(m => m.t === 'file' || m.t === 'patch').length, 0, 'an up-to-date device gets nothing');
+  assert.equal(fileReads(), 1, 'only the repeated edit reads the file back from disk');
+  assert.equal(a.messages.find(m => m.t === 'ack').seq, 1, 'a repeated edit is still recognized after reloading');
+  a.send({ t: 'patch', fileId: file.id, clientSeq: 2, patch: { file: { name: 'Edited twice' } } });
+  await until(() => a.messages.find(m => m.t === 'ack' && m.clientSeq === 2 && m.seq === 2));
+  a.send({ t: 'subscribe', files: [{ id: file.id, seq: 0, full: true }] });
+  await until(() => a.messages.find(m => m.t === 'file' && m.seq === 2 && m.file.name === 'Edited twice'));
+});

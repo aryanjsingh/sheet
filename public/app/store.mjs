@@ -1,5 +1,6 @@
 // Client state: the open file (kept in sync over SSE), local selection and view, and the API.
 import { locate, walk, pageOf } from '/core/document.mjs';
+import { applyPatch } from '/core/patch.mjs';
 
 const listeners = new Set();
 const presenceListeners = new Set();
@@ -32,9 +33,29 @@ export async function bootstrap() {
   return { target, linkError };
 }
 
+const known = () => store.file ? { fileId: store.file.id, revision: store.file.revision } : null;
+// Edits arrive as patches against the revision this editor holds. False means the copy
+// is missing an edit (or is another file) and must be reloaded whole.
+function applyDelta(delta) {
+  const file = store.file;
+  if (!file || file.id !== delta.fileId) return false;
+  if (delta.revision < file.revision) return true; // an earlier answer; this copy is already ahead
+  const next = delta.entries.filter(e => e.revision > file.revision);
+  if (next.length ? next[0].revision !== file.revision + 1 : delta.revision !== file.revision) return false;
+  for (const entry of next) for (const patch of entry.patches) applyPatch(file, patch, { origin: store.origin });
+  Object.assign(file, delta.meta);
+  file.revision = delta.revision;
+  return true;
+}
+let resyncing = null;
+function resync() {
+  return resyncing ||= fetch('/api/bootstrap').then(r => r.json()).then(data => { apply(data); emit('remote'); }).finally(() => { resyncing = null; });
+}
+
 function apply(snapshot) {
+  if (snapshot.delta && !applyDelta(snapshot.delta)) return false;
   const prevFile = store.file?.id;
-  store.file = snapshot.file;
+  if (snapshot.file) store.file = snapshot.file;
   store.files = snapshot.files;
   store.activeFileId = snapshot.activeFileId;
   store.openTabs = snapshot.openTabs;
@@ -43,12 +64,13 @@ function apply(snapshot) {
   store.activity = snapshot.activity;
   if (prevFile && prevFile !== store.file.id) { clearTimeout(selectTimer); pendingSelection = null; store.selection = []; }
   store.selection = store.selection.filter(id => locate(store.file, id));
+  return true;
 }
 
 function connect() {
-  const source = new EventSource('/api/events');
+  const source = new EventSource('/api/events?deltas=1');
   source.addEventListener('team', e => { store.team = JSON.parse(e.data); emit('team'); });
-  source.onmessage = e => { apply(JSON.parse(e.data)); store.connected = true; emit('remote'); };
+  source.onmessage = e => { store.connected = true; if (apply(JSON.parse(e.data))) emit('remote'); else resync().catch(() => {}); };
   // Cursor traffic must not redraw the panels at 30 Hz.
   source.addEventListener('presence', e => { const data = JSON.parse(e.data); presenceListeners.forEach(fn => fn(data)); });
   source.onopen = () => { store.connected = true; emit('connection'); };
@@ -65,8 +87,9 @@ export async function post(path, body) {
 // Editor operations: mutations, undo, selection, files.
 export function ui(op, args = {}) {
   const request = (async () => {
-    const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args } });
-    if (snapshot && (snapshot.file.revision !== store.file?.revision || snapshot.file.id !== store.file?.id || op === 'set_active_page' || op === 'open_reference' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { apply(snapshot); emit('remote'); }
+    const { result, snapshot } = await post('/api/ui', { op, args: { fileId: store.file?.id, ...args }, known: known() });
+    const held = snapshot && (snapshot.delta ? { id: snapshot.delta.fileId, revision: snapshot.delta.revision } : { id: snapshot.file.id, revision: snapshot.file.revision });
+    if (snapshot && (held.revision !== store.file?.revision || held.id !== store.file?.id || op === 'set_active_page' || op === 'open_reference' || snapshot.activeFileId !== store.activeFileId || JSON.stringify(snapshot.openTabs) !== JSON.stringify(store.openTabs) || JSON.stringify(snapshot.pinnedFileIds) !== JSON.stringify(store.pinnedFileIds) || JSON.stringify(snapshot.files) !== JSON.stringify(store.files))) { if (apply(snapshot)) emit('remote'); else await resync(); }
     return result;
   })();
   pendingWrites.add(request);

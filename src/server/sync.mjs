@@ -21,14 +21,19 @@ function configuration(input, old) {
   const identity = { deviceId, site: old?.site || BigInt(`0x${deviceId.slice(2, 14)}`).toString(36) };
   return { server: url.origin, teamKey: input.teamKey, name: input.name.trim(), color: input.color, deviceId: identity.deviceId, site: identity.site };
 }
-export async function createSync({ ws, paths, config, origin }) {
+export async function createSync({ ws, paths, config, origin, heartbeatMs = 15000 }) {
   const events = new EventEmitter(), outbox = new Map(), peers = new Map(), orders = new Map();
   // Edits not yet acknowledged, counted the moment they happen; a teammate's patch applied while any are
   // in flight means our copy may differ from the cloud's order, so the ack must take the catch-up path.
   const unacked = new Map(), tainted = new Set(), deferred = new Set(), starters = new Set(), downloads = new Set();
   let downloadTotal = 0;
   const pristine = file => !state.known.includes(file.id) && file.revision === 0 && file.pages.every(p => !p.children?.length) && !file.comments?.length && !file.tokens?.length;
-  const statePath = path.join(paths.system, 'sync.json'), outDir = path.join(paths.system, 'outbox');
+  const statePath = path.join(paths.system, 'sync.json'), outDir = path.join(paths.system, 'outbox'), rejectedDir = path.join(paths.system, 'rejected');
+  // Acknowledgments arrive in bursts after a reconnect. Work they require (reapplying our own edits over
+  // interleaved remote ones, saving the outbox, asking for the cloud's order) is coalesced per burst;
+  // doing it per acknowledgment is quadratic in the outbox size.
+  const reapply = new Map(), refetch = new Set();
+  let settleTimer = null, catchup = false, rejected = 0;
   let state = { seq: {}, known: [], uploaded: {}, clientSeq: 0, orderCatchup: {} };
   try { state = { ...state, ...JSON.parse(await fs.readFile(statePath, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
   await fs.mkdir(outDir, { recursive: true });
@@ -63,12 +68,39 @@ export async function createSync({ ws, paths, config, origin }) {
     else { outbox.delete(id); await fs.rm(path.join(outDir, `${id}.jsonl`), { force: true }); }
     dirtyOutboxes.delete(id);
   };
-  const team = () => ({ config: config ? (({ teamKey, ...publicConfig }) => publicConfig)(config) : null, status, peers: [...peers.values()], downloading: downloads.size ? { done: downloadTotal - downloads.size, total: downloadTotal } : null, pending: [...outbox.values()].reduce((n, entries) => n + entries.length, 0), error });
+  const team = () => ({ config: config ? (({ teamKey, ...publicConfig }) => publicConfig)(config) : null, status, peers: [...peers.values()], downloading: downloads.size ? { done: downloadTotal - downloads.size, total: downloadTotal } : null, pending: [...outbox.values()].reduce((n, entries) => n + entries.length, 0), rejected, error });
   const publish = () => events.emit('team', team());
   function fail(e) { error = e.message; publish(); if (ready) socket?.terminate(); }
   const know = id => { if (!state.known.includes(id)) state.known.push(id); };
-  const local = id => ws.list().some(f => f.id === id);
+  const local = id => ws.has(id);
   function send(m) { if (socket?.readyState === 1) socket.send(JSON.stringify(m)); }
+  const subscription = ids => ids.map(id => ({ id, seq: Math.min(state.seq[id] || 0, state.orderCatchup[id] ? state.orderCatchup[id].from - 1 : Infinity), ...(refetch.has(id) ? { full: true } : {}) }));
+  function settleSoon() { if (!settleTimer) { settleTimer = setTimeout(() => { settleTimer = null; enqueue(settle); }, 20); settleTimer.unref?.(); } }
+  async function settle() {
+    clearTimeout(settleTimer); settleTimer = null;
+    for (const [id, acked] of [...reapply]) {
+      reapply.delete(id);
+      if (!local(id)) continue;
+      const later = (outbox.get(id) || []).filter(e => e.t === 'patch').map(e => e.patch);
+      await ws.applyRemote(id, [...acked, ...later]);
+    }
+    // A failed append never reached its state save, so rewriting an outbox also rewrites the state.
+    const wrote = dirtyOutboxes.size > 0;
+    for (const id of [...dirtyOutboxes]) await saveOutbox(id);
+    if (wrote || stateDirty) await save();
+    if (ready && (catchup || refetch.size)) {
+      send({ t: 'subscribe', files: subscription([...new Set([...state.known, ...refetch])]) });
+      catchup = false; refetch.clear();
+    }
+  }
+  function settled(fileId, clientSeq) {
+    const entries = outbox.get(fileId) || [];
+    const own = entries.find(e => e.t === 'patch' && e.clientSeq === clientSeq);
+    if (own) { const left = Math.max(0, (unacked.get(fileId) || 1) - 1); if (left) unacked.set(fileId, left); else { unacked.delete(fileId); tainted.delete(fileId); } }
+    outbox.set(fileId, entries.filter(e => e !== own));
+    dirtyOutboxes.add(fileId);
+    return own;
+  }
   async function upload(value) {
     const refs = new Map();
     for (const m of JSON.stringify(value).matchAll(/\/file-assets\/([\w-]+)\/([a-f0-9]{24}\.[a-z0-9]+)/g)) if (validAsset(m[2])) refs.set(`${m[1]}/${m[2]}`, [m[1], m[2]]);
@@ -143,7 +175,10 @@ export async function createSync({ ws, paths, config, origin }) {
     if (!ws.openTabs.length && ws.list().length) await ws.open(ws.list()[0].id);
   }
   async function receive(m) {
+    // Reapplied local edits must land before anything the cloud ordered after them.
+    if (['welcome', 'file', 'patch', 'deleted'].includes(m.t) && (reapply.size || settleTimer)) await settle();
     if (m.t === 'welcome') {
+      catchup = false;
       peers.clear(); for (const p of m.peers) peers.set(p.deviceId, { ...p, online: true });
       downloads.clear(); starters.clear();
       for (const f of m.files) if (!local(f.id)) downloads.add(f.id);
@@ -168,7 +203,7 @@ export async function createSync({ ws, paths, config, origin }) {
       await retireStarters();
       for (const id of cloud) { know(id); deferred.delete(id); starters.delete(id); }
       await save();
-      send({ t: 'subscribe', files: ws.list().filter(f => cloud.has(f.id)).map(f => ({ id: f.id, seq: Math.min(state.seq[f.id] || 0, state.orderCatchup[f.id] ? state.orderCatchup[f.id].from - 1 : Infinity) })) });
+      send({ t: 'subscribe', files: subscription(ws.list().filter(f => cloud.has(f.id)).map(f => f.id)) }); refetch.clear();
       for (const id of outbox.keys()) await resend(id);
       publish();
     } else if (m.t === 'file') {
@@ -179,7 +214,8 @@ export async function createSync({ ws, paths, config, origin }) {
       file.nextId = Math.max(previous?.nextId || 1, file.nextId || 1);
       await ws.putFile(file); state.seq[id] = m.seq; know(id); orders.set(id, { floor: m.seq, children: {}, pages: m.seq }); delete state.orderCatchup[id];
       outbox.set(id, (outbox.get(id) || []).filter(e => e.t !== 'create')); await saveOutbox(id);
-      for (const entry of outbox.get(id) || []) if (entry.t === 'patch') await ws.applyRemote(id, entry.patch);
+      const pending = (outbox.get(id) || []).filter(e => e.t === 'patch').map(e => e.patch);
+      if (pending.length) await ws.applyRemote(id, pending);
       await retireStarters();
       downloads.delete(id);
       await save(); await resend(id); publish();
@@ -204,21 +240,25 @@ export async function createSync({ ws, paths, config, origin }) {
       if (m.deviceId === config.deviceId && state.orderCatchup[m.fileId] && m.seq >= state.orderCatchup[m.fileId].through) delete state.orderCatchup[m.fileId];
       state.seq[m.fileId] = Math.max(state.seq[m.fileId] || 0, m.seq); know(m.fileId); await save();
     } else if (m.t === 'ack') {
-      const entries = outbox.get(m.fileId) || [];
-      const own = entries.find(e => e.t === 'patch' && e.clientSeq === m.clientSeq);
-      const direct = !tainted.has(m.fileId) && !own?.interleaved && m.seq === (state.seq[m.fileId] || 0) + 1;
-      if (own) { const left = Math.max(0, (unacked.get(m.fileId) || 1) - 1); if (left) unacked.set(m.fileId, left); else { unacked.delete(m.fileId); tainted.delete(m.fileId); } }
-      if (!direct && own && local(m.fileId) && m.seq > (state.seq[m.fileId] || 0)) {
-        await ws.applyRemote(m.fileId, own.patch);
-        for (const later of entries) if (later.t === 'patch' && later.clientSeq > m.clientSeq) await ws.applyRemote(m.fileId, later.patch);
-      }
-      outbox.set(m.fileId, entries.filter(e => e.t !== 'patch' || e.clientSeq !== m.clientSeq));
+      const tainting = tainted.has(m.fileId), behind = state.seq[m.fileId] || 0;
+      const own = settled(m.fileId, m.clientSeq);
+      const direct = !tainting && !own?.interleaved && m.seq === behind + 1;
       if (!direct && own && local(m.fileId)) {
-        const catchup = state.orderCatchup[m.fileId];
-        state.orderCatchup[m.fileId] = { from: Math.min(catchup?.from ?? m.seq, m.seq), through: Math.max(catchup?.through ?? m.seq, m.seq) };
+        if (m.seq > behind) { if (!reapply.has(m.fileId)) reapply.set(m.fileId, []); reapply.get(m.fileId).push(own.patch); }
+        const order = state.orderCatchup[m.fileId];
+        state.orderCatchup[m.fileId] = { from: Math.min(order?.from ?? m.seq, m.seq), through: Math.max(order?.through ?? m.seq, m.seq) };
+        catchup = true;
       }
-      await saveOutbox(m.fileId); state.seq[m.fileId] = Math.max(state.seq[m.fileId] || 0, m.seq); know(m.fileId); await save(); publish();
-      if (!direct && own && local(m.fileId)) send({ t: 'subscribe', files: state.known.map(id => ({ id, seq: id === m.fileId ? state.orderCatchup[id].from - 1 : state.seq[id] || 0 })) });
+      state.seq[m.fileId] = Math.max(behind, m.seq); know(m.fileId); await save(); publish(); settleSoon();
+    } else if (m.t === 'reject') {
+      // The cloud refused one edit; keep it for inspection and take the cloud's copy so later edits still flow.
+      const own = settled(m.fileId, m.clientSeq);
+      if (!own) return;
+      await fs.mkdir(rejectedDir, { recursive: true, mode: 0o700 });
+      await fs.appendFile(path.join(rejectedDir, `${m.fileId}.jsonl`), JSON.stringify({ ...own, reason: String(m.reason || '').slice(0, 500), rejectedAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
+      rejected++; error = `${rejected === 1 ? 'One change was' : `${rejected} changes were`} refused by the team server and kept in ${rejectedDir}`;
+      if (local(m.fileId)) refetch.add(m.fileId);
+      await save(); publish(); settleSoon();
     } else if (m.t === 'deleted') {
       downloads.delete(m.fileId); starters.delete(m.fileId); deferred.delete(m.fileId);
       if (local(m.fileId)) await ws.removeFile(m.fileId, { trash: true });
@@ -244,8 +284,24 @@ export async function createSync({ ws, paths, config, origin }) {
       if (current !== generation || stopped) return;
       const url = new URL('/sync', config.server); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const client = socket = new WebSocket(url, { headers: { Authorization: `Bearer ${config.teamKey}` }, maxPayload: 96 * 1024 * 1024, perMessageDeflate: true, handshakeTimeout: 10000 });
-      client.on('open', () => { if (current === generation) send({ t: 'hello', deviceId: config.deviceId, site: config.site, name: config.name, color: config.color, app: 'Sheet' }); });
-      client.on('message', bytes => { if (current === generation) enqueue(() => current === generation ? receive(JSON.parse(bytes.toString())) : undefined); });
+      // A connection can die silently (sleep, Wi-Fi roaming, a NAT dropping idle flows) while still looking open.
+      let lastSeen = Date.now(), beat = null;
+      const alive = () => { lastSeen = Date.now(); };
+      const pulse = () => {
+        beat = null;
+        if (current !== generation || client.readyState !== 1) return;
+        client.ping?.();
+        // Check after pending socket reads, so a long busy stretch isn't mistaken for a dead link.
+        setTimeout(() => {
+          if (current !== generation || client.readyState !== 1) return;
+          if (Date.now() - lastSeen > heartbeatMs * 2) { error = 'The team server stopped responding. Reconnecting…'; publish(); client.terminate(); return; }
+          beat = setTimeout(pulse, heartbeatMs); beat.unref?.();
+        }, 0);
+      };
+      client.on('pong', alive); client.on('ping', alive);
+      client.on('open', () => { if (current !== generation) return; alive(); beat = setTimeout(pulse, heartbeatMs); beat.unref?.(); send({ t: 'hello', deviceId: config.deviceId, site: config.site, name: config.name, color: config.color, app: 'Sheet' }); });
+      client.on('message', bytes => { alive(); if (current === generation) enqueue(() => current === generation ? receive(JSON.parse(bytes.toString())) : undefined); });
+      client.on('close', () => clearTimeout(beat));
       client.on('error', e => { if (current === generation) { error = e.message.includes('401') ? 'Incorrect team key' : `Cloud unreachable: ${e.message}`; publish(); } });
       client.on('close', () => { if (current === generation && !stopped && config) { ready = false; status = 'offline'; downloads.clear(); peers.clear(); publish(); reconnectTimer = setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); } });
     } catch (e) { if (current === generation) { status = 'offline'; fail(e); reconnectTimer = setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); } }
@@ -297,8 +353,9 @@ export async function createSync({ ws, paths, config, origin }) {
     },
     stop() {
       if (stopPending) return stopPending;
-      stopped = true; ready = false; ++generation; clearTimeout(reconnectTimer); clearTimeout(presenceTimer); socket?.terminate(); ws.events.off('change', change);
+      stopped = true; ready = false; ++generation; clearTimeout(reconnectTimer); clearTimeout(presenceTimer); clearTimeout(settleTimer); socket?.terminate(); ws.events.off('change', change);
       stopPending = (async () => {
+        await enqueue(settle).catch(() => {});
         await queue;
         // The live queue recovers from failures so editing can continue. A
         // restart must not forget entries that are still only in memory.

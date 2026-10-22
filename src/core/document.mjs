@@ -38,6 +38,17 @@ export function find(file, id) {
   if (!found) throw Error(`Node not found: ${id}. Use get_basic_info or get_tree_summary to read current ids.`);
   return found;
 }
+// The page a Files card shows: the open page if it has visible layers, else the first page that does.
+export function previewPage(file) {
+  const visible = p => p?.children?.some(n => !n.hidden);
+  const active = file.pages.find(p => p.id === file.activePageId);
+  return (visible(active) ? active : file.pages.find(visible)) || active || file.pages[0];
+}
+// What lists and previews need about a file without keeping the whole document in memory.
+export function fileSummary(file) {
+  const page = previewPage(file);
+  return { id: file.id, name: file.name, updatedAt: file.updatedAt, createdAt: file.createdAt || file.updatedAt, pageCount: file.pages.length, activePageId: file.activePageId, revision: file.revision, preview: page ? { id: page.id, background: page.background } : null };
+}
 export function pageOf(file, id) {
   const page = file.pages.find(p => p.id === (id || file.activePageId));
   if (!page) throw Error(`Page not found: ${id}`);

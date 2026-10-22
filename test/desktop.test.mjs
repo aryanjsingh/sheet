@@ -12,14 +12,16 @@ test('native strip reserves window controls before styles load; browser mode sta
   const initialChrome = html.match(/<script id="window-chrome">([\s\S]*?)<\/script>/);
   assert.ok(initialChrome);
   assert.ok(initialChrome.index < html.indexOf('<link rel="stylesheet"'));
-  for (const [userAgent, expected] of [
+  for (const [userAgent, expected, sheetDesktop] of [
     ['Mozilla Macintosh Chrome/145 Electron/44', ['in-app', 'mac-window-controls']],
     ['Mozilla Windows Chrome/145 Electron/44', ['in-app', 'win']],
     ['Mozilla Linux Chrome/145 Electron/44', ['in-app']],
     ['Mozilla Macintosh Chrome/145', []],
+    ['Mozilla Macintosh AppleWebKit/605.1.15', ['in-app', 'mac-window-controls'], { native: 'tauri' }],
+    ['Mozilla Macintosh AppleWebKit/605.1.15', [], { reload() {} }],
   ]) {
     const classes = new Set();
-    vm.runInNewContext(initialChrome[1], { navigator: { userAgent }, document: { documentElement: { classList: { add: (...names) => names.forEach(name => classes.add(name)) } } } });
+    vm.runInNewContext(initialChrome[1], { sheetDesktop, navigator: { userAgent }, document: { documentElement: { classList: { add: (...names) => names.forEach(name => classes.add(name)) } } } });
     assert.deepEqual([...classes], expected);
   }
 });
@@ -57,7 +59,7 @@ async function desktop(platform, { packaged = false, version = '1.1.5', files = 
       quit: () => quits.push(true), requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: callback => { ready = callback; } }),
       relaunch: () => lifecycle.push('relaunch'), exit: code => lifecycle.push(`exit:${code}`) },
     setTimeout: (callback, delay) => timers.push({ callback, delay }),
-    startSheet: async options => { started = options; return { paths: { root: 'data', exports: 'exports', system: 'system' },
+    startServerProcess: async options => { started = options; return { paths: { root: 'data', exports: 'exports', system: 'system' },
       prepareReload: async () => { lifecycle.push('prepare'); await hooks.prepare?.(); },
       cancelReload: () => lifecycle.push('cancel'), stop: async () => { lifecycle.push('stop'); await hooks.stop?.(); } }; },
     prepareUpdate: async options => { updates.push(['prepare', options]); return { plan: true }; },

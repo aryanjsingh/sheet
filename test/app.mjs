@@ -39,6 +39,20 @@ try {
   await page.keyboard.press('Meta+z');
   await until(page, async n => (await import('/app/store.mjs')).store.file.pages[0].children.length === n, before);
   pass('⌘D and ⌘Z reach the editor inside the app');
+  const server = await (await fetch('http://127.0.0.1:4317/api/health')).json();
+  assert.notEqual(server.pid, app.process().pid);
+  pass('the server runs outside the window process');
+  process.kill(server.pid, 'SIGKILL');
+  const end = Date.now() + 30000;
+  let restarted = null;
+  while (Date.now() < end && !restarted) {
+    restarted = await fetch('http://127.0.0.1:4317/api/health').then(r => r.json()).then(h => h.pid !== server.pid ? h : null, () => null);
+    if (!restarted) await new Promise(r => setTimeout(r, 200));
+  }
+  assert.ok(restarted, 'the server came back after a crash');
+  await page.waitForSelector('#rail [data-tool]', { timeout: 30000 });
+  assert.ok(await boards() >= initial + 1, 'designs saved before the crash are still there');
+  pass('a crashed server restarts and the editor reloads with the saved design');
 } finally {
   await app.close();
 }

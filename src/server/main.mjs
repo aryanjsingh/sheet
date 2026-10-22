@@ -8,10 +8,6 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import { createWorkspace } from './workspace.mjs';
 import { createFonts } from './fonts.mjs';
 import { createBrowser } from './browser.mjs';
@@ -51,8 +47,19 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   const updates = createUpdates({ version, repository: process.env.SHEET_UPDATE_REPOSITORY || repository });
   let installing = false;
   const { handlers, exportBytes } = createToolHandlers({ ws, browser, fonts, origin, exportsDir: paths.exports });
-  const validator = new AjvJsonSchemaValidator();
-  const validators = new Map(TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
+  // The MCP SDK and argument validators cost about 12 MB and 130 ms; load them when first needed.
+  let sdk = null;
+  const loadSDK = () => sdk ||= Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'), import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'), import('@modelcontextprotocol/sdk/validation/ajv-provider.js'),
+  ]).then(([{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }, { AjvJsonSchemaValidator }]) =>
+    ({ Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema, validator: new AjvJsonSchemaValidator() }));
+  const validators = new Map();
+  async function validatorFor(name, schema) {
+    if (!schema) return null;
+    if (!validators.has(name)) validators.set(name, (await loadSDK()).validator.getValidator(schema));
+    return validators.get(name);
+  }
   fonts.google().catch(() => {}); // warm the font catalog
 
   // ---- tool calls (MCP and the editor share this path) ----
@@ -63,7 +70,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     const schema = TOOLS.find(t => t.name === name)?.inputSchema;
     if (schema?.properties?.fileId && !args.fileId && name !== 'open_file') args = { ...args, fileId: ws.activeFileId };
     if (schema && !schema.properties?.fileId && 'fileId' in args) { const { fileId, ...rest } = args; args = rest; } // tolerate a habitual fileId
-    const check = validators.get(name)?.(args);
+    const check = (await validatorFor(name, schema))?.(args);
     if (check && !check.valid) throw Error(`Invalid arguments for ${name}: ${check.errorMessage}`);
     const start = performance.now();
     try {
@@ -102,7 +109,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   }
 
   // ---- MCP over streamable HTTP (stateless: one server per request) ----
-  function mcpServer() {
+  function mcpServer({ Server, CallToolRequestSchema, ListToolsRequestSchema }) {
     const server = new Server({ name: 'sheet', version }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
     server.setRequestHandler(CallToolRequestSchema, async req => {
@@ -113,28 +120,62 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
   }
 
   // ---- HTTP ----
-  const clients = new Set();
+  // Editors that opt in receive the edits since the revision they hold instead of the whole file;
+  // on a large file, serializing and parsing it costs far more than the edit itself.
+  const clients = new Map(); // SSE response → { deltas, known: { fileId, revision } }
+  const journal = new Map(); // fileId → recent [{ revision, patches }], consecutive revisions, oldest first
+  const JOURNAL_LIMIT = 200;
+  const LOCAL_FIELDS = ['selection', 'activePageId', 'updatedAt', 'nextId', 'working', 'createdAt', 'source'];
+  function record(e) {
+    if (e.op === 'meta' || e.op === 'starter') return;
+    if (['put', 'create', 'delete'].includes(e.op)) { journal.delete(e.fileId); return; }
+    let file;
+    try { file = ws.getFile(e.fileId); } catch { return; }
+    if (file.id !== e.fileId) return;
+    const entries = journal.get(e.fileId) || [];
+    if (entries.length && entries.at(-1).revision !== file.revision - 1) entries.length = 0;
+    entries.push({ revision: file.revision, patches: e.patches || (e.patch ? [e.patch] : []) });
+    if (entries.length > JOURNAL_LIMIT) entries.splice(0, entries.length - JOURNAL_LIMIT);
+    journal.set(e.fileId, entries);
+  }
   let idleFile;
-  function snapshot() {
+  function snapshot(known = null) {
     // Keep a document for the idle renderer while the Files view covers it.
     const id = ws.activeFileId || ws.list()[0]?.id;
     const file = id ? ws.getFile(id) : (idleFile ||= newFile('Untitled'));
-    return { file, activeFileId: ws.activeFileId, openTabs: ws.openTabs, pinnedFileIds: ws.pinnedFileIds, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
+    const rest = { activeFileId: ws.activeFileId, openTabs: ws.openTabs, pinnedFileIds: ws.pinnedFileIds, files: ws.list(), history: id ? ws.canUndo(file.id) : { undo: false, redo: false }, activity: ws.activity().slice(0, 30) };
+    if (id && known?.fileId === file.id && Number.isInteger(known.revision)) {
+      const meta = Object.fromEntries(LOCAL_FIELDS.filter(k => k in file).map(k => [k, file[k]]));
+      if (known.revision === file.revision) return { ...rest, delta: { fileId: file.id, from: known.revision, revision: file.revision, entries: [], meta } };
+      // The journal can trail the file by an edit that is still being saved; send what is recorded.
+      const entries = (journal.get(file.id) || []).filter(e => e.revision > known.revision);
+      if (entries.length && entries[0].revision === known.revision + 1) return { ...rest, delta: { fileId: file.id, from: known.revision, revision: entries.at(-1).revision, entries, meta } };
+    }
+    return { file, ...rest };
   }
+  const holds = state => state.delta ? { fileId: state.delta.fileId, revision: state.delta.revision } : { fileId: state.file.id, revision: state.file.revision };
   let pending = null;
   function broadcast() {
     if (pending) return;
     pending = setTimeout(() => {
       pending = null;
-      const data = `data: ${JSON.stringify(snapshot())}\n\n`;
-      for (const res of clients) res.write(data);
+      let full = null;
+      for (const [res, client] of clients) {
+        const state = client.deltas ? snapshot(client.known) : null;
+        if (state) { client.known = holds(state); res.write(`data: ${JSON.stringify(state)}\n\n`); continue; }
+        full ||= `data: ${JSON.stringify(snapshot())}\n\n`;
+        res.write(full);
+      }
     }, 16);
   }
-  ws.events.on('change', broadcast);
+  ws.events.on('change', e => {
+    record(e);
+    // The editor that changed the selection already shows it.
+    if (!(e.op === 'meta' && e.keys?.every(k => k === 'selection'))) broadcast();
+  });
   ws.events.on('files', broadcast);
   ws.events.on('activity', broadcast);
-  const named = (name, data) => { for (const res of clients) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`); };
-  sync.events.on('team', data => named('team', data));
+  const named = (name, data) => { for (const res of clients.keys()) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`); };  sync.events.on('team', data => named('team', data));
   sync.events.on('presence', data => named('presence', data));
 
   const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
@@ -172,8 +213,9 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
     try {
       if (url.pathname === '/mcp') {
         if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
-        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-        const server = mcpServer();
+        const loaded = await loadSDK();
+        const transport = new loaded.StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        const server = mcpServer(loaded);
         res.on('close', () => { transport.close(); server.close(); });
         await server.connect(transport);
         await transport.handleRequest(req, res, await body(req));
@@ -182,9 +224,10 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       if (url.pathname === '/api/bootstrap') { sendJSON(res, 200, { token, origin, root, tools: TOOLS.map(t => t.name), ...snapshot() }); return; }
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-        res.write(`data: ${JSON.stringify(snapshot())}\n\n`);
+        const state = snapshot();
+        res.write(`data: ${JSON.stringify(state)}\n\n`);
         res.write(`event: team\ndata: ${JSON.stringify(sync.team())}\n\n`);
-        clients.add(res); req.on('close', () => clients.delete(res));
+        clients.set(res, { deltas: url.searchParams.has('deltas'), known: holds(state) }); req.on('close', () => clients.delete(res));
         return;
       }
       const asset = url.pathname.match(/^\/file-assets\/([^/]+)\/([^/]+)$/);
@@ -194,7 +237,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
         res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', ...(found.type === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } : {}) });
         res.end(found.bytes); return;
       }
-      if (url.pathname === '/api/health') { sendJSON(res, 200, { app: 'sheet', origin, data: paths.root }); return; }
+      if (url.pathname === '/api/health') { sendJSON(res, 200, { app: 'sheet', origin, data: paths.root, pid: process.pid }); return; }
     if (url.pathname === '/api/fonts.css') { const css = await fonts.css(url.searchParams.getAll('family')); res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'max-age=3600' }); res.end(css); return; }
       if (url.pathname.startsWith('/api/')) {
         if (req.headers.authorization !== `Bearer ${token}`) { sendJSON(res, 401, { error: 'Unauthorized' }); return; }
@@ -242,7 +285,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
         if (url.pathname === '/api/team/leave' && req.method === 'POST') { sendJSON(res, 200, await sync.leave()); return; }
         if (url.pathname === '/api/presence' && req.method === 'POST') { sync.sendPresence(await body(req)); sendJSON(res, 200, { ok: true }); return; }
         // Mutations answer with the new snapshot so the editor can select what it just created.
-        if (url.pathname === '/api/ui' && req.method === 'POST') { const { op, args } = await body(req); const result = await callUI(op, args || {}) ?? null; sendJSON(res, 200, { result, snapshot: snapshot() }); return; }
+        if (url.pathname === '/api/ui' && req.method === 'POST') { const { op, args, known } = await body(req); const result = await callUI(op, args || {}) ?? null; sendJSON(res, 200, { result, snapshot: op === 'select' ? null : snapshot(known) }); return; }
         if (url.pathname === '/api/tool' && req.method === 'POST') { const { name, args } = await body(req); sendJSON(res, 200, await callTool(name, args || {}, 'ui')); return; }
         if (url.pathname === '/api/export') {
           const file = ws.getFile(url.searchParams.get('fileId'));
@@ -274,7 +317,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       server.listen(port, '127.0.0.1', resolve);
     });
   } catch (e) { await sync.stop(); await previews.close(); await browser.close(); throw e; }
-  const heartbeat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25000);
+  const heartbeat = setInterval(() => { for (const c of clients.keys()) c.write(': ping\n\n'); }, 25000);
   let stopping = null;
   function cancelReload() {
     if (!stopping) acceptingWork = true;
@@ -316,7 +359,7 @@ export async function startSheet({ port = Number(process.env.PORT || 4317), data
       closing = true;
       clearInterval(heartbeat);
       if (pending) clearTimeout(pending);
-      for (const c of clients) c.end();
+      for (const c of clients.keys()) c.end();
       clients.clear();
       await previews.close();
       await browser.close();

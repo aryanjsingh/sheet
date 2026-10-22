@@ -1,11 +1,13 @@
 // Headless Chromium: real layout measurement, screenshots and exports of artboards.
-import { chromium } from 'playwright';
 import { renderDocument, familiesIn, snapTextWidths } from '../core/render.mjs';
 import { find } from '../core/document.mjs';
 
 const MAX_EDGE = 2000; // screenshots are capped to fit model image limits
 
-export function createBrowser(fonts, { launch = options => chromium.launch(options) } = {}) {
+// Playwright costs about 25 MB and 200 ms to load, so it waits until something is rendered.
+const launchChromium = async options => (await import('playwright')).chromium.launch(options);
+
+export function createBrowser(fonts, { launch = launchChromium } = {}) {
   let session = null;
   let closed = false, closePromise = null;
   const contexts = new Map();

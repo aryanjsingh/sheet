@@ -20,7 +20,7 @@ async function until(fn) {
   for (let n = 0; n < 1000; n++) { if (await fn()) return; await pause(); }
   assert.fail('Sync transport did not settle');
 }
-async function laptop(t, prepare = async () => {}) {
+async function laptop(t, prepare = async () => {}, options = {}) {
   const dir = await fs.mkdtemp(path.resolve('.sync-transport-test-'));
   const paths = sheetPaths(dir), ws = await createWorkspace(paths);
   await prepare(ws, paths);
@@ -28,6 +28,7 @@ async function laptop(t, prepare = async () => {}) {
   class WebSocket extends EventEmitter {
     constructor(url, options) { super(); this.options = options; socket = this; this.readyState = 1; this.messages = []; queueMicrotask(() => this.emit('open')); }
     send(bytes) { this.messages.push(JSON.parse(bytes)); }
+    ping() { this.pings = (this.pings || 0) + 1; if (this.answer) queueMicrotask(() => this.emit('pong')); }
     terminate() { this.readyState = 3; this.emit('close'); }
     receive(m) { this.emit('message', Buffer.from(JSON.stringify(m))); }
   }
@@ -36,13 +37,13 @@ async function laptop(t, prepare = async () => {}) {
   vm.runInContext(source, context);
   const sync = await context.createSync({ ws, paths, origin: 'http://127.0.0.1:4317', config: {
     server: 'http://127.0.0.1:7101', teamKey: 'k'.repeat(48), deviceId: 'd_a', site: 'a', name: 'A', color: '#F24822',
-  } });
+  }, ...options });
   t.after(async () => { await sync.stop(); await fs.rm(dir, { recursive: true, force: true }); });
   const welcome = async (files = ws.list().map(f => ({ ...f, seq: 0 })), deleted = [], peers = []) => {
     socket.receive({ t: 'welcome', files, deleted, peers });
     await until(() => sync.team().status === 'online' && socket.messages.some(m => m.t === 'subscribe'));
   };
-  return { ws, paths, sync, socket, welcome };
+  return { ws, paths, sync, socket, welcome, current: () => socket };
 }
 
 test('peer scope publishes once per place and presence can introduce a missing peer', async t => {
@@ -224,4 +225,59 @@ test('a starter edit queued at trash time survives and sends create', async t =>
   assert.equal(ws.getFile(id).name, 'Queued edit survives');
   assert.equal(socket.messages.find(m => m.t === 'create').file.name, 'Queued edit survives');
   assert.equal(ws.activeFileId, id);
+});
+
+test('acknowledging a large leftover outbox reapplies once per burst, not once per remaining edit', async t => {
+  const count = 60;
+  let id;
+  const { ws, sync, socket, welcome } = await laptop(t, async (ws, paths) => {
+    id = ws.list()[0].id;
+    const entries = Array.from({ length: count }, (_, i) => ({ t: 'patch', fileId: id, clientSeq: i + 1, patch: { file: { name: `Edit ${i + 1}` } } }));
+    await fs.mkdir(path.join(paths.system, 'outbox'), { recursive: true });
+    await fs.writeFile(path.join(paths.system, 'outbox', `${id}.jsonl`), entries.map(e => JSON.stringify(e) + '\n').join(''));
+    await fs.writeFile(path.join(paths.system, 'sync.json'), JSON.stringify({ known: [id], seq: { [id]: 5 }, clientSeq: count }));
+  });
+  await welcome([{ id, seq: 5 }]);
+  await until(() => socket.messages.filter(m => m.t === 'patch').length === count);
+  const apply = t.mock.method(ws, 'applyRemote');
+  socket.messages.length = 0;
+  for (let i = 1; i <= count; i++) socket.receive({ t: 'ack', fileId: id, clientSeq: i, seq: 5 + i });
+  await until(() => sync.team().pending === 0 && socket.messages.some(m => m.t === 'subscribe'));
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(apply.mock.callCount() <= 2, `applied ${apply.mock.callCount()} times`);
+  assert.ok(socket.messages.filter(m => m.t === 'subscribe').length <= 2, 'catch-up is requested once per burst');
+  assert.equal(ws.getFile(id).name, `Edit ${count}`);
+  const subscribe = socket.messages.find(m => m.t === 'subscribe');
+  assert.equal(subscribe.files.find(f => f.id === id).seq, 5, 'catch-up starts before the first out-of-order acknowledgment');
+});
+
+test('a refused edit is set aside, later edits keep flowing, and the cloud copy is requested', async t => {
+  const { ws, paths, sync, socket, welcome } = await laptop(t);
+  const id = ws.list()[0].id;
+  await welcome(); socket.messages.length = 0;
+  await ws.apply(id, 'rename_file', { name: 'Refused' });
+  await ws.apply(id, 'rename_file', { name: 'Accepted' });
+  await until(() => socket.messages.filter(m => m.t === 'patch').length === 2);
+  const [first, second] = socket.messages.filter(m => m.t === 'patch');
+  socket.receive({ t: 'reject', fileId: id, clientSeq: first.clientSeq, seq: 0, reason: 'Patch would invalidate file' });
+  socket.receive({ t: 'ack', fileId: id, clientSeq: second.clientSeq, seq: 1 });
+  await until(() => sync.team().pending === 0 && socket.messages.some(m => m.t === 'subscribe'));
+  assert.equal(sync.team().rejected, 1);
+  assert.match(sync.team().error, /refused/);
+  const kept = (await fs.readFile(path.join(paths.system, 'rejected', `${id}.jsonl`), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(kept[0].patch.file.name, 'Refused');
+  assert.ok(socket.messages.find(m => m.t === 'subscribe').files.some(f => f.id === id && f.full));
+});
+
+test('a silent connection is replaced, while one that answers pings stays open', async t => {
+  const { current, welcome } = await laptop(t, undefined, { heartbeatMs: 20 });
+  await welcome();
+  const silent = current();
+  await until(() => current() !== silent);
+  assert.ok(silent.pings >= 1);
+  const answering = current();
+  answering.answer = true;
+  await new Promise(r => setTimeout(r, 150));
+  assert.equal(current(), answering);
+  assert.ok(answering.pings >= 2);
 });

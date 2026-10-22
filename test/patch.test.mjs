@@ -334,3 +334,21 @@ test('bulk removal restores every sibling in its original order', () => {
   assert.equal(Object.keys(inverse.nodes.upsert).length, 4000);
   assert.deepEqual(synced(applyPatch(after, inverse)), synced(before));
 });
+
+test('selection changes skip the whole-file copy and save until flush writes them', async t => {
+  const root = await fs.mkdtemp(path.resolve('.patch-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const paths = { designs: path.join(root, 'Designs'), system: path.join(root, '.sheet'), assets: path.join(root, 'Assets') };
+  const ws = await createWorkspace(paths), file = fixture(), changes = [];
+  await ws.putFile(file);
+  ws.events.on('change', e => changes.push(e));
+  const writes = t.mock.method(fs, 'writeFile');
+  const designWrites = () => writes.mock.calls.filter(c => String(c.arguments[0]).startsWith(paths.designs)).length;
+  for (const id of ['a', 'b', 'a']) await ws.setMeta(file.id, { selection: [id] });
+  assert.equal(designWrites(), 0);
+  assert.deepEqual(changes.map(e => [e.op, e.patch, e.keys]), Array(3).fill(['meta', null, ['selection']]));
+  await ws.flush();
+  assert.equal(designWrites(), 1);
+  const reloaded = await createWorkspace(paths);
+  assert.deepEqual(reloaded.getFile(file.id).selection, ['a']);
+});

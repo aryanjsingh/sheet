@@ -22,7 +22,7 @@ const acceptsGzip = header => {
   return (encodings.get('gzip') ?? encodings.get('*') ?? 0) > 0;
 };
 
-export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT || 7101), host = process.env.SHEET_CLOUD_HOST || '127.0.0.1', dataDir = process.env.SHEET_CLOUD_DATA || './data', key = process.env.SHEET_TEAM_KEY, logger = console.log } = {}) {
+export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT || 7101), host = process.env.SHEET_CLOUD_HOST || '127.0.0.1', dataDir = process.env.SHEET_CLOUD_DATA || './data', key = process.env.SHEET_TEAM_KEY, logger = console.log, idleMs = 10 * 60000 } = {}) {
   if (typeof key !== 'string' || key.length < 32) throw Error('SHEET_TEAM_KEY must contain at least 32 characters');
   const log = message => logger(String(message).replace(/[\r\n]/g, ' ').slice(0, 500));
   const dirs = Object.fromEntries(['files', 'log', 'trash', 'assets'].map(n => [n, path.resolve(dataDir, n)]));
@@ -60,9 +60,9 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
   }
   async function load(id) {
     if (!catalog.has(id)) return null;
-    if (loaded.has(id)) return loaded.get(id);
+    if (loaded.has(id)) { const s = loaded.get(id); s.used = Date.now(); return s; }
     const s = JSON.parse(await fs.readFile(path.join(dirs.files, `${id}.json`), 'utf8'));
-    s.log = []; s.receipts ||= {}; s.dirty = false; s.timer = null;
+    s.log = []; s.receipts ||= {}; s.dirty = false; s.timer = null; s.used = Date.now();
     const lines = (await fs.readFile(path.join(dirs.log, `${id}.jsonl`), 'utf8').catch(e => { if (e.code === 'ENOENT') return ''; throw e; })).split('\n').filter(Boolean);
     let broken = false;
     for (const line of lines) {
@@ -159,8 +159,12 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
         broadcast({ t: 'peer', ...identity(socket), online: true }, socket);
       } else if (m.t === 'subscribe') {
         const listed = new Set(m.files.map(f => f.id));
-        for (const { id, seq } of m.files) {
-          const s = await load(id); if (!s || s.seq === seq) continue;
+        for (const { id, seq, full } of m.files) {
+          // An up-to-date device needs nothing, so don't read the file into memory.
+          if (!full && catalog.get(id)?.seq === seq) continue;
+          const s = await load(id); if (!s) continue;
+          if (full) { send(socket, { t: 'file', file: s.file, seq: s.seq }); continue; }
+          if (s.seq === seq) continue;
           if (seq < s.seq && s.log.length && seq >= s.log[0].seq - 1) for (const entry of s.log) { if (entry.seq > seq) send(socket, { t: 'patch', fileId: id, ...entry }); }
           else send(socket, { t: 'file', file: s.file, seq: s.seq });
         }
@@ -168,7 +172,7 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
       } else if (m.t === 'create') {
         let s = await load(m.file.id);
         if (!s) {
-          s = { file: m.file, seq: 0, receipts: {}, log: [], dirty: true, timer: null };
+          s = { file: m.file, seq: 0, receipts: {}, log: [], dirty: true, timer: null, used: Date.now() };
           loaded.set(m.file.id, s); describe(s); await snapshot(s);
           deleted.delete(m.file.id); await saveDeleted();
           broadcast({ t: 'file', file: s.file, seq: 0 }, socket);
@@ -179,8 +183,16 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
         if (!s) { send(socket, { t: 'deleted', fileId: m.fileId }); return; }
         const previous = s.receipts[socket.peer.deviceId];
         if (previous && m.clientSeq <= previous.clientSeq) { send(socket, { t: 'ack', fileId: m.fileId, clientSeq: m.clientSeq, seq: previous.seq }); return; }
-        const draft = applyPatch(structuredClone(s.file), m.patch);
-        if (!validFile(draft)) throw Error('Patch would invalidate file');
+        // Refuse only this edit: closing the socket would make the sender resend it forever and stall its later edits.
+        let draft;
+        try {
+          draft = applyPatch(structuredClone(s.file), m.patch);
+          if (!validFile(draft)) throw Error('Patch would invalidate file');
+        } catch (e) {
+          log(`rejected patch ${m.fileId} clientSeq ${m.clientSeq}: ${e.message}`);
+          send(socket, { t: 'reject', fileId: m.fileId, clientSeq: m.clientSeq, seq: s.seq, reason: e.message });
+          return;
+        }
         // Publish the order the cloud resolved, including concurrent children it retained.
         const canonical = structuredClone(m.patch), resolved = diff(s.file, draft);
         canonical.children = { ...canonical.children, ...resolved?.children };
@@ -206,12 +218,17 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
       }
     }).catch(() => { socket.close(1008, 'Invalid sync message'); });
   });
+  // Files that are saved and unused go back to disk; load() reads the snapshot and log again.
+  const evict = setInterval(() => serial(async () => {
+    for (const [id, s] of loaded) if (!s.dirty && !s.timer && Date.now() - s.used >= idleMs) loaded.delete(id);
+  }), Math.max(50, Math.min(60000, idleMs)));
+  evict.unref?.();
   const heartbeat = setInterval(() => { for (const s of sockets) { if (!s.alive || !s.peer) s.terminate(); else { s.alive = false; s.ping(); } } }, 20000);
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); }); }
-  catch (e) { clearInterval(heartbeat); await new Promise(r => wss.close(r)); throw e; }
+  catch (e) { clearInterval(heartbeat); clearInterval(evict); await new Promise(r => wss.close(r)); throw e; }
   let stopped;
   const stop = () => stopped ||= (async () => {
-    stopping = true; clearInterval(heartbeat);
+    stopping = true; clearInterval(heartbeat); clearInterval(evict);
     for (const s of sockets) s.terminate();
     await serial(async () => { for (const s of loaded.values()) await snapshot(s); });
     await new Promise(r => wss.close(r));
