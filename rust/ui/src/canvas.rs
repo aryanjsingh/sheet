@@ -981,7 +981,10 @@ fn zoom_at(value: f64, anchor: Point) {
         v.viewport = area();
     });
     apply_view();
-    schedule_settle();
+    // Overlays follow every step; text settles once zooming stops.
+    draw_overlay();
+    render_pins();
+    settle_after_zoom();
 }
 pub fn zoom_to_fit(ids: Option<Vec<String>>) {
     let ids = ids.unwrap_or_default();
@@ -1043,6 +1046,79 @@ fn resize_viewport() {
     });
     apply_view();
 }
+thread_local! {
+    // Bumped by every zoom step, so only the last step's delayed work runs.
+    static ZOOM_STEP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// #world is one compositor layer, so pan and zoom move pixels instead of repainting. Chromium
+/// (WebView2 on Windows) keeps that layer at the scale it was drawn; WebKit on macOS redraws it
+/// sharp by itself. So in Chromium only, once zooming has stopped, drop the layer for a frame to
+/// redraw the artwork at the new zoom. Doing it on every zoom step repaints the whole design many
+/// times a second: boards flash blank and the panels over the canvas flicker.
+fn sharpen_after_zoom(zoom_now: f64) {
+    let chromium = dom::window()
+        .navigator()
+        .user_agent()
+        .is_ok_and(|ua| ua.contains("Chrome/"));
+    if !chromium {
+        return;
+    }
+    let first = CANVAS.with(|c| {
+        let mut c = c.borrow_mut();
+        let first = c.drawn_zoom == 0.0;
+        if first {
+            c.drawn_zoom = zoom_now;
+        }
+        first
+    });
+    if first || CANVAS.with(|c| c.borrow().drawn_zoom == zoom_now) {
+        return;
+    }
+    let step = ZOOM_STEP.with(|s| {
+        s.set(s.get() + 1);
+        s.get()
+    });
+    dom::later(250, move || {
+        if ZOOM_STEP.with(|s| s.get()) != step {
+            return;
+        }
+        if CANVAS.with(|c| c.borrow().gesture.is_some()) {
+            return sharpen_after_zoom(zoom());
+        }
+        let Some(world) = dom::el("world") else {
+            return;
+        };
+        CANVAS.with(|c| c.borrow_mut().drawn_zoom = zoom());
+        set_css(&world, "will-change", "auto");
+        schedule(|| {
+            schedule(|| {
+                if let Some(world) = dom::el("world") {
+                    set_css(&world, "will-change", "transform");
+                }
+            })
+        });
+    });
+}
+thread_local! {
+    static SETTLE_STEP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// Text is measured and settled once zooming stops, not on every zoom step: settling writes and
+/// measures every text layer, which repaints the whole design.
+fn settle_after_zoom() {
+    let step = SETTLE_STEP.with(|s| {
+        s.set(s.get() + 1);
+        s.get()
+    });
+    dom::later(150, move || {
+        if SETTLE_STEP.with(|s| s.get()) != step {
+            return;
+        }
+        if CANVAS.with(|c| c.borrow().gesture.is_some()) {
+            return settle_after_zoom();
+        }
+        schedule_settle();
+    });
+}
 fn apply_view() {
     let v = view();
     if let Some(el) = dom::el("world") {
@@ -1054,27 +1130,7 @@ fn apply_view() {
                 v.camera.x, v.camera.y, v.camera.zoom
             ),
         );
-        let changed = CANVAS.with(|c| {
-            let mut c = c.borrow_mut();
-            let changed = c.drawn_zoom != v.camera.zoom;
-            c.drawn_zoom = v.camera.zoom;
-            changed
-        });
-        if changed {
-            // Chromium otherwise keeps the old low-resolution compositor raster
-            // after zoom. WebKit also safely accepts this native CSS refresh.
-            set_css(&el, "will-change", "auto");
-            let expected = v.camera.zoom;
-            schedule(move || {
-                schedule(move || {
-                    if zoom() == expected {
-                        if let Some(world) = dom::el("world") {
-                            set_css(&world, "will-change", "transform");
-                        }
-                    }
-                })
-            });
-        }
+        sharpen_after_zoom(v.camera.zoom);
     }
     if let Some(el) = dom::el("labels") {
         set_css(

@@ -1,19 +1,18 @@
-# Sheet 1.2.0
+# Sheet 2.0.0
 
-**A lighter, steadier Sheet with reliable live sync.** Sheet is now a native Rust app on macOS and Windows, team edits arrive live again, and large workspaces open without loading every design into memory.
+**Sheet is now Rust from end to end.** The server, the MCP tools and the editor itself are native Rust (the editor runs as WebAssembly in the system web view). The app no longer contains Node or Electron; it bundles only the rendering browser for exports and ffmpeg for video.
 
-- **Live sync that keeps up.** Edits from teammates and agents reach your canvas as they happen. The connection sends a heartbeat, so a connection that silently died (sleep, Wi-Fi roaming) is noticed and reopened within about 30 seconds. A change the server refuses is kept on disk and reported instead of dropping the connection, and edits made offline are sent when you reconnect. The cloud server only reloads a team's files when they changed and frees designs nobody has open.
-- **Far less memory and a faster start.** Sheet keeps only the designs you have open (or used in the last two minutes) in memory and reads the Dashboard from a small summary cache. With a large workspace, opening the local server went from about half a second and 184 MB to a few milliseconds and 8 MB. The rendering browser and the agent tools load the first time they are needed.
-- **Crashes no longer take the window down.** The server runs in its own process. If it ever stops, Sheet restarts it and reloads the editor with your saved work.
-- **Native Rust app.** The Mac and Windows apps are now a small Rust ([Tauri](https://tauri.app)) shell using the system web view (WebKit on macOS, WebView2 on Windows) instead of a bundled copy of Chrome for the window. Each app carries its own Node 24 for the server. On Windows the window has no separate title bar: the tabs, Reload and update buttons sit in the top strip with the window buttons beside them. Menu commands are available by shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+W`, `Ctrl+R`, `Ctrl+Shift+O`, `F11`); **Team…** opens from the team status pill.
-- **Faster editing on big files.** The editor sends only what changed instead of whole documents, and saves only the designs that were edited. On a 30,000-layer design, changing a colour takes about half the time it did and undo about a quarter, the server applies an edit about four times faster, and only the artboards an edit touched are redrawn. Selecting a layer no longer rebuilds the layers panel or the inspector from scratch.
-- **Smooth pan and zoom.** The artwork is moved as one layer while you pan and zoom, and board names are drawn above it at screen size, so a large page pans and zooms at full frame rate on macOS and Windows.
-- **Sharper text placement.** Text baselines are measured at a zoom where they can be placed exactly. Before, a page drawn while zoomed far out, or after a font finished loading, could leave some text a pixel off.
-- **Instant tab switching.** Switching between open designs (⌃⇧Tab / ⌃Tab or a click) no longer reloads and redraws the whole design. Open tabs keep their canvas, so switching back to a large design dropped from about a second to under 0.2 seconds.
+- **One process, no Node.** The HTTP and MCP service runs inside the app instead of as a separate Node server, so there is nothing to start, crash or restart separately. Stdio-only agents can use the bundled `sheet-mcp` bridge (`Sheet.app/Contents/MacOS/sheet-mcp` on Mac, `sheet-mcp.exe` next to `Sheet.exe` on Windows). The HTTP endpoint is unchanged: `http://127.0.0.1:4317/mcp`.
+- **Large designs stay responsive.** The editor receives only what changed, not the whole design, on every edit. Edits that only change existing layers (renames, styles, text) are applied in place. On a 4 MB test design:
+  - opening it went from 8.7 s to 0.06 s;
+  - an update from a teammate shrank from 3.9 MB to about 1 KB;
+  - 20 renames arriving from a teammate went from a 9.7-second freeze to under 0.2 s of total work;
+  - selecting a layer takes about 2 ms.
+- **Steady pan and zoom.** Zooming no longer repaints the whole design on every step, which made boards flash blank and the panels flicker while zooming quickly. On the same design, 60 rapid zoom steps went from 11 s of blocked work to 0.2 s.
+- **Spectrum interface.** A dark-only workspace with a floating tool dock, command search (`⌘K` / `Ctrl+K`), and refreshed layers, properties, menus and dialogs. Interface text no longer shows a text cursor or starts a selection when you press it.
+- **Same files and settings.** Designs, assets, exports and team settings stay in your Sheet folder in the same format, so 2.0 opens your existing work and reconnects to your team with the settings you already saved.
 
 **Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over. Versions 1.1.4 and earlier need a manual install once.
-
-Standalone macOS and Windows apps include the rendering browser and video encoder; Node and a project checkout are not required.
 
 ## Install
 

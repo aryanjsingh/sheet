@@ -39,44 +39,44 @@ jobs:
       matrix:
         include:
           - os: macos-14
-            arch: arm64
-            app: dist/packaged/Sheet.app
           - os: macos-15-intel
-            arch: x64
-            app: dist/packaged/Sheet.app
           - os: windows-latest
-            arch: x64
-            app: dist/packaged/Sheet-win32-x64
     runs-on: ${{ matrix.os }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: .browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          architecture: ${{ matrix.arch }}
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop
+          workspaces: |
+            rust -> target
+            desktop -> target
+      # Node only provides the bundled render engines (Chromium, ffmpeg); the app has no Node.
       - run: npm ci
       - run: npx playwright install --only-shell chromium
-      # Keep timing-sensitive tests free of competing test processes.
-      - run: node --test --test-concurrency=1 "test/*.test.mjs"
+      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - run: cargo test --locked --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p xtask -p sheet-ui
       - run: cargo test --locked
         working-directory: desktop
-      # The Rust (Tauri) app with its own Node, the rendering browser and ffmpeg.
-      - run: node scripts/package.mjs --arch ${{ matrix.arch }}
-      # The packaged server, MCP drawing and screenshots, and the updater installing this zip.
-      - name: Check the packaged app
-        shell: bash
-        run: node test/bundle-smoke.mjs "${{ matrix.app }}" dist/release/*.zip
+      # The Rust app: native shell and service, the WASM editor, Chromium and ffmpeg.
+      - run: cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package
+      - name: End-to-end checks (API, MCP, rendering, WASM editor in Chromium)
+        if: runner.os == 'macOS'
+        run: python3 rust/verify/run.py --server rust/target/release/sheet-server --assets rust/ui/dist
+      - run: npm run test:desktop
       - name: Upload to the release
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "${{ needs.prepare.outputs.tag }}" dist/release/*.zip --clobber
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" dist/rust/*.zip --clobber
   # Published only once every platform's zip is attached, so the updater never sees a partial release.
   publish:
     needs: [prepare, build]
