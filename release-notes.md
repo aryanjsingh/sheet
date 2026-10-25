@@ -1,16 +1,13 @@
-# Sheet 2.0.0
+# Sheet 2.0.1
 
-**Sheet is now Rust from end to end.** The server, the MCP tools and the editor itself are native Rust (the editor runs as WebAssembly in the system web view). The app no longer contains Node or Electron; it bundles only the rendering browser for exports and ffmpeg for video.
+**A cool, quiet Dashboard.** Sheet 2.0.0 could keep your Mac busy and warm, and use close to a gigabyte of memory, just from showing the Dashboard. This update fixes that.
 
-- **One process, no Node.** The HTTP and MCP service runs inside the app instead of as a separate Node server, so there is nothing to start, crash or restart separately. Stdio-only agents can use the bundled `sheet-mcp` bridge (`Sheet.app/Contents/MacOS/sheet-mcp` on Mac, `sheet-mcp.exe` next to `Sheet.exe` on Windows). The HTTP endpoint is unchanged: `http://127.0.0.1:4317/mcp`.
-- **Large designs stay responsive.** The editor receives only what changed, not the whole design, on every edit. Edits that only change existing layers (renames, styles, text) are applied in place. On a 4 MB test design:
-  - opening it went from 8.7 s to 0.06 s;
-  - an update from a teammate shrank from 3.9 MB to about 1 KB;
-  - 20 renames arriving from a teammate went from a 9.7-second freeze to under 0.2 s of total work;
-  - selecting a layer takes about 2 ms.
-- **Steady pan and zoom.** Zooming no longer repaints the whole design on every step, which made boards flash blank and the panels flicker while zooming quickly. On the same design, 60 rapid zoom steps went from 11 s of blocked work to 0.2 s.
-- **Spectrum interface.** A dark-only workspace with a floating tool dock, command search (`⌘K` / `Ctrl+K`), and refreshed layers, properties, menus and dialogs. Interface text no longer shows a text cursor or starts a selection when you press it.
-- **Same files and settings.** Designs, assets, exports and team settings stay in your Sheet folder in the same format, so 2.0 opens your existing work and reconnects to your team with the settings you already saved.
+- **Thumbnails without the heat.** Each Dashboard thumbnail started a hidden browser twice for every artboard in the file, about two launches a second while the Dashboard was open. That kept macOS system services such as `tccd` and `fontd` near full CPU even though Sheet itself looked idle. A thumbnail now uses one browser and a single capture, however many artboards the file has. On a 333-artboard design, its thumbnail went from 666 browser launches over several minutes to one launch and under 3 seconds.
+- **Thumbnails are remembered.** Thumbnails are saved in your Sheet folder (`.sheet/cache/file-previews`) and drawn again only after that file changes. Reopening Sheet shows them instantly, with no rendering at all: 52 thumbnails load in 0.3 seconds.
+- **Scrolling away stops the work.** A thumbnail that is no longer needed, because you scrolled past it or opened a file, stops rendering straight away instead of finishing in the background. Only one thumbnail renders at a time.
+- **Quitting is quick and leaves nothing behind.** Quitting no longer waits for thumbnails or exports in progress, and it ends any rendering browser or video encoder it started. Before, quitting while a thumbnail was rendering could wait a long time, and could leave hidden browsers running and holding memory after the app closed.
+
+The first time you open the Dashboard after updating, each file's thumbnail is drawn once.
 
 **Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over. Versions 1.1.4 and earlier need a manual install once.
 

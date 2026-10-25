@@ -359,6 +359,9 @@ impl Server {
             g.stopping = true;
             g.accepting = false;
         }
+        // Renders only read; ending them lets in-flight requests finish at once
+        // and leaves no Chromium behind once this process exits.
+        render::stop_renderers();
         let result = self.drain(None).and_then(|_| self.flush(true, None));
         if let Err(e) = result {
             let state = self.state.clone();
@@ -564,6 +567,9 @@ async fn entry(State(state): State<Arc<AppState>>, request: Request) -> Response
                 "/api/events",
                 "/api/health",
                 "/api/fonts.css",
+                // Read-only. Not spawned, so a Dashboard card that scrolls away
+                // or a file that opens cancels its render instead of waiting on it.
+                "/api/file-preview",
             ]
             .contains(&path));
     if work {
@@ -805,11 +811,16 @@ async fn dispatch(state: Arc<AppState>, request: Request) -> Response {
             if method != Method::GET {
                 return method_not_allowed("GET");
             }
-            let file = match state.workspace.lock().await.get_file(param("fileId")) {
-                Ok(f) => f,
-                Err(e) => return error(400, e),
-            };
-            return match preview(&state, &file).await {
+            if !state
+                .gate
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .accepting
+            {
+                return error(503, "Sheet is closing");
+            }
+            return match preview(&state, param("fileId")).await {
                 Ok(bytes) => binary(200, bytes, "image/png", "no-store"),
                 Err(e) => error(400, e),
             };
@@ -1070,86 +1081,99 @@ async fn static_asset(base: &Path, path: &str, head: bool) -> Response {
     };
     binary(200, if head { vec![] } else { bytes }, kind, "no-cache")
 }
-async fn preview(state: &AppState, file: &Value) -> Result<Vec<u8>, String> {
-    let visible = |p: &&Value| array(&p["children"]).iter().any(|n| n["hidden"] != true);
-    let page = array(&file["pages"])
+const PREVIEW_WIDTH: u32 = 600;
+const PREVIEW_HEIGHT: u32 = 380;
+const PREVIEW_VERSION: u32 = 5;
+// One overview renders at a time; a request that waited may find it on disk.
+static PREVIEW_LOCK: Mutex<()> = Mutex::const_new(());
+
+/// Dashboard overview of a file's preview page, cached on disk until the file
+/// changes. A cached overview needs only the file summary, not the design.
+async fn preview(state: &AppState, file_id: Option<&str>) -> Result<Vec<u8>, String> {
+    use sha2::{Digest, Sha256};
+    let info = {
+        let mut workspace = state.workspace.lock().await;
+        match file_id.map(|id| workspace.summary(id)) {
+            Some(Ok(info)) => info,
+            _ => sheet_core::summary(&workspace.get_file(file_id)?),
+        }
+    };
+    let hex = |v: &str| format!("{:x}", Sha256::digest(v.as_bytes()));
+    let key = json!([
+        PREVIEW_VERSION,
+        info["id"],
+        info["updatedAt"],
+        info["revision"],
+        info["preview"]["id"],
+        info["preview"]["background"]
+    ]);
+    let prefix = format!("{}-", &hex(string(&info["id"]))[..16]);
+    let dir = state.paths.system.join("cache").join("file-previews");
+    let target = dir.join(format!("{prefix}{}.png", &hex(&key.to_string())[..24]));
+    let cached = || async {
+        let bytes = tokio::fs::read(&target).await.ok()?;
+        let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+        (image.width() == PREVIEW_WIDTH && image.height() == PREVIEW_HEIGHT).then_some(bytes)
+    };
+    if let Some(bytes) = cached().await {
+        return Ok(bytes);
+    }
+    let _serial = PREVIEW_LOCK.lock().await;
+    if let Some(bytes) = cached().await {
+        return Ok(bytes);
+    }
+    let file = state
+        .workspace
+        .lock()
+        .await
+        .get_file(Some(string(&info["id"])))?;
+    let pages = array(&file["pages"]);
+    let page = pages
         .iter()
-        .find(|p| p["id"] == file["activePageId"] && visible(p))
-        .or_else(|| array(&file["pages"]).iter().find(visible))
-        .or_else(|| sheet_core::page(file, None))
+        .find(|p| p["id"] == info["preview"]["id"])
+        .or_else(|| pages.first())
         .ok_or("Page not found")?;
     let color = string(&page["background"]);
-    let rgb = if color.len() == 7 && color.starts_with('#') {
-        u32::from_str_radix(&color[1..], 16).unwrap_or(0x1e1e1e)
+    let background = if color.is_empty() { "#1E1E1E" } else { color };
+    let bytes = if array(&page["children"]).iter().any(|n| n["hidden"] != true) {
+        render::page_preview(
+            &file,
+            page,
+            PREVIEW_WIDTH,
+            PREVIEW_HEIGHT,
+            background,
+            &state.assets_dir,
+        )
+        .await?
     } else {
-        0x1e1e1e
+        let rgb = u32::from_str_radix(background.trim_start_matches('#'), 16).unwrap_or(0x1e1e1e);
+        let canvas = image::RgbaImage::from_pixel(
+            PREVIEW_WIDTH,
+            PREVIEW_HEIGHT,
+            image::Rgba([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255]),
+        );
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(canvas)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        out.into_inner()
     };
-    let mut canvas = image::RgbaImage::from_pixel(
-        600,
-        380,
-        image::Rgba([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255]),
-    );
-    let mut boards = Vec::new();
-    for n in array(&page["children"])
-        .iter()
-        .filter(|n| n["hidden"] != true)
+    // Cache failures never hide a rendered overview. Older overviews of this file go.
+    let temporary = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+    if tokio::fs::create_dir_all(&dir).await.is_ok()
+        && tokio::fs::write(&temporary, &bytes).await.is_ok()
+        && tokio::fs::rename(&temporary, &target).await.is_ok()
     {
-        let boxes = render::layout(file, string(&n["id"]), &state.assets_dir).await?;
-        let b = &boxes[string(&n["id"])];
-        let w = tools::numeric(&b["width"]).unwrap_or(1.);
-        let h = tools::numeric(&b["height"]).unwrap_or(1.);
-        boards.push((
-            n,
-            tools::numeric(&n["styles"]["left"]).unwrap_or(0.),
-            tools::numeric(&n["styles"]["top"]).unwrap_or(0.),
-            w,
-            h,
-        ));
-    }
-    if !boards.is_empty() {
-        let left = boards.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
-        let top = boards.iter().map(|b| b.2).fold(f64::INFINITY, f64::min);
-        let right = boards
-            .iter()
-            .map(|b| b.1 + b.3)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let bottom = boards
-            .iter()
-            .map(|b| b.2 + b.4)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let scale = (572. / (right - left).max(1.))
-            .min(352. / (bottom - top).max(1.))
-            .min(1.);
-        let ox = (600. - (right - left) * scale) / 2.;
-        let oy = (380. - (bottom - top) * scale) / 2.;
-        for (n, x, y, w, h) in boards {
-            let bytes = render::export(
-                file,
-                string(&n["id"]),
-                "png",
-                scale.max(0.05),
-                &state.assets_dir,
-            )
-            .await?;
-            let img = image::load_from_memory(&bytes)
-                .map_err(|e| e.to_string())?
-                .resize_exact(
-                    (w * scale).round().max(1.) as u32,
-                    (h * scale).round().max(1.) as u32,
-                    image::imageops::FilterType::Lanczos3,
-                )
-                .to_rgba8();
-            image::imageops::overlay(
-                &mut canvas,
-                &img,
-                (ox + (x - left) * scale).round() as i64,
-                (oy + (y - top) * scale).round() as i64,
-            );
+        if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with(&prefix) && entry.path() != target {
+                    let _ = tokio::fs::remove_file(entry.path()).await;
+                }
+            }
         }
     }
-    let mut out = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(canvas)
-        .write_to(&mut out, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
-    Ok(out.into_inner())
+    let _ = tokio::fs::remove_file(&temporary).await;
+    Ok(bytes)
 }

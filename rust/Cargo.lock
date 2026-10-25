@@ -1969,7 +1969,7 @@ dependencies = [
 
 [[package]]
 name = "sheet-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "cssparser",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "sheet-mcp"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1992,13 +1992,14 @@ dependencies = [
 
 [[package]]
 name = "sheet-server"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
  "futures-util",
  "image",
+ "libc",
  "lopdf",
  "percent-encoding",
  "regex",
@@ -2020,7 +2021,7 @@ dependencies = [
 
 [[package]]
 name = "sheet-ui"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "console_error_panic_hook",
  "futures",
@@ -2847,7 +2848,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "serde_json",
 ]

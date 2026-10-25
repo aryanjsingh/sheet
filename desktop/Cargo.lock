@@ -3851,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "sheet-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "cssparser 0.36.0",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "sheet-desktop"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libc",
  "serde",
@@ -3881,13 +3881,14 @@ dependencies = [
 
 [[package]]
 name = "sheet-server"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
  "futures-util",
  "image",
+ "libc",
  "lopdf",
  "percent-encoding",
  "regex",

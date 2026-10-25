@@ -31,6 +31,44 @@ use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, Web
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_PIXELS: f64 = 64_000_000.0;
 static RENDER_SLOTS: Semaphore = Semaphore::const_new(2);
+// Browsers still owned by a render. kill_on_drop never runs when the process
+// exits, so quitting kills these explicitly instead of orphaning them.
+static LIVE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+struct Tracked(u32);
+impl Tracked {
+    fn new(pid: Option<u32>) -> Option<Self> {
+        let pid = pid?;
+        LIVE.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        Some(Self(pid))
+    }
+}
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        LIVE.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|pid| *pid != self.0);
+    }
+}
+
+/// Kill every Chromium a render still owns. Their Child handles are not yet
+/// reaped, so these process ids cannot belong to another program.
+pub fn stop_renderers() {
+    for pid in std::mem::take(&mut *LIVE.lock().unwrap_or_else(|e| e.into_inner())) {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .status();
+        }
+    }
+}
 
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
@@ -196,6 +234,7 @@ pub fn chromium_executable(assets_dir: &Path) -> Result<PathBuf, String> {
 
 struct Browser {
     child: Child,
+    tracked: Option<Tracked>,
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     next_id: u64,
     session: String,
@@ -240,6 +279,7 @@ impl Browser {
         let mut child = command
             .spawn()
             .map_err(|e| format!("Could not launch {}: {e}", binary.display()))?;
+        let tracked = Tracked::new(child.id());
         let deadline = Instant::now() + Duration::from_secs(20);
         let port = loop {
             if let Ok(port_file) =
@@ -287,6 +327,7 @@ impl Browser {
             .map_err(|e| e.to_string())?;
         let mut browser = Self {
             child,
+            tracked,
             socket,
             next_id: 0,
             session: String::new(),
@@ -439,9 +480,17 @@ impl Browser {
             .unwrap_or(1440.0)
             .ceil()
             .clamp(1.0, 8000.0) as u32;
+        self.emulate(width, 900, scale).await?;
+        let html = sheet_core::render::render_document_with_ids(file, text(board, "id"), true)?;
+        let fonts = web_font_css(file, board, &self.assets).await;
+        self.load(html, &fonts, background).await?;
+        self.evaluate(SETTLE_TEXT_JS).await?;
+        Ok(())
+    }
+    async fn emulate(&mut self, width: u32, height: u32, scale: f64) -> Result<(), String> {
         self.call(
             "Emulation.setDeviceMetricsOverride",
-            json!({"width":width,"height":900,"deviceScaleFactor":scale,"mobile":false}),
+            json!({"width":width,"height":height,"deviceScaleFactor":scale,"mobile":false}),
         )
         .await?;
         self.call(
@@ -454,8 +503,15 @@ impl Browser {
             json!({"color":{"r":0,"g":0,"b":0,"a":0}}),
         )
         .await?;
-        let mut html = sheet_core::render::render_document_with_ids(file, text(board, "id"), true)?;
-        let fonts = web_font_css(file, board, &self.assets).await;
+        Ok(())
+    }
+    /// Load serialized document HTML with the asset base, CSP, fonts and background.
+    async fn load(
+        &mut self,
+        mut html: String,
+        fonts: &str,
+        background: Option<&str>,
+    ) -> Result<(), String> {
         let background = background
             .filter(|s| sheet_core::render::safe_declaration("background", s))
             .map(|s| format!("html,body{{background:{s}}}"))
@@ -479,7 +535,6 @@ impl Browser {
         )
         .await?;
         self.evaluate(READY_JS).await?;
-        self.evaluate(SETTLE_TEXT_JS).await?;
         Ok(())
     }
     async fn bounds(&mut self, id: &str) -> Result<Value, String> {
@@ -497,6 +552,7 @@ impl Browser {
     }
     async fn close(&mut self) {
         let _ = self.socket.close(None).await;
+        self.tracked = None; // about to be reaped; its id may then be reused
         let _ = self.child.kill().await;
         let _ = self.child.wait().await;
     }
@@ -609,6 +665,45 @@ pub async fn layout(file: &Value, node_id: &str, assets_dir: &Path) -> Result<Va
     let result = async {
         browser.open(file, board, 1.0, None).await?;
         browser.evaluate(LAYOUT_JS).await
+    }
+    .await;
+    browser.close().await;
+    result
+}
+
+/// Draw a page's visible artboards at their canvas positions as one
+/// width × height overview. One browser and one capture serve every artboard.
+pub async fn page_preview(
+    file: &Value,
+    page: &Value,
+    width: u32,
+    height: u32,
+    background: &str,
+    assets_dir: &Path,
+) -> Result<Vec<u8>, String> {
+    use sheet_core::render::{font_face_css, render_node, token_css, BASE_CSS};
+    let mut plane = String::new();
+    for board in kids(page).iter().filter(|b| b["hidden"] != true) {
+        let left = number(&board["styles"]["left"]).unwrap_or(0.0);
+        let top = number(&board["styles"]["top"]).unwrap_or(0.0);
+        plane.push_str(&format!(
+            "<div class=\"preview-board\" style=\"left:{left}px;top:{top}px\">{}</div>",
+            render_node(board, false)
+        ));
+    }
+    let css = format!("{}\n{}\n{BASE_CSS}html,body{{margin:0;width:{width}px;height:{height}px;overflow:hidden}}#preview-plane{{position:absolute;left:0;top:0;transform-origin:0 0}}.preview-board{{position:absolute;display:inline-block}}",font_face_css(file),token_css(file)).replace('<', "\\3c ");
+    let html = format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>{css}</style></head><body><div id=\"preview-plane\">{plane}</div></body></html>");
+    let fonts = web_font_css(file, page, assets_dir).await;
+    let _permit = RENDER_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    let mut browser = Browser::launch(assets_dir).await?;
+    let result = async {
+        browser.emulate(width, height, 1.0).await?;
+        browser.load(html, &fonts, Some(background)).await?;
+        browser
+            .evaluate(&format!("({PREVIEW_JS})({width},{height},14)"))
+            .await?;
+        let shot = browser.call("Page.captureScreenshot",json!({"format":"png","fromSurface":true,"clip":{"x":0,"y":0,"width":width,"height":height,"scale":1}})).await?;
+        decode_output(&shot, "data")
     }
     .await;
     browser.close().await;
@@ -1225,6 +1320,24 @@ const LAYOUT_JS: &str = r#"(() => {
   }
   return out;
 })()"#;
+
+// Snap hugging text like SETTLE_TEXT_JS, then fit every artboard into the
+// overview, never enlarging it, and hold animations at their first frame.
+const PREVIEW_JS: &str = r#"(width,height,padding)=>{
+  const hugs=[...document.querySelectorAll('[data-hug]')];
+  for(const el of hugs)el.style.width=el.dataset.hug;
+  const widths=hugs.map(el=>parseFloat(getComputedStyle(el).width));
+  hugs.forEach((el,i)=>{if(widths[i]>0)el.style.width=`${Math.ceil(widths[i]-0.01)}px`;});
+  for(const animation of document.getAnimations()){animation.pause();animation.currentTime=0;}
+  const boxes=[...document.querySelectorAll('.preview-board')].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
+  if(!boxes.length)return;
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const r of boxes){left=Math.min(left,r.left);top=Math.min(top,r.top);right=Math.max(right,r.right);bottom=Math.max(bottom,r.bottom);}
+  const scale=Math.min((width-padding*2)/Math.max(right-left,1),(height-padding*2)/Math.max(bottom-top,1),1);
+  const x=(width-(right-left)*scale)/2-left*scale,y=(height-(bottom-top)*scale)/2-top*scale;
+  document.querySelector('#preview-plane').style.transform=`translate(${x}px,${y}px) scale(${scale})`;
+  return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+}"#;
 
 // Same two batched layout passes as settleText in core/render.mjs. Widths round up
 // and baselines use measured ascent/descent instead of Chromium's rounded metrics.
