@@ -250,7 +250,8 @@ pub struct Presentations {
 }
 struct Config {
     server: String,
-    team_key: String,
+    bearer: String,
+    team_id: Option<String>,
 }
 impl Presentations {
     pub fn new(root: impl Into<PathBuf>, assets: impl Into<PathBuf>) -> Result<Self, ServiceError> {
@@ -288,14 +289,13 @@ impl Presentations {
         else {
             return Ok(None);
         };
-        let server = super::sync::validate_server(config["server"].as_str().unwrap_or_default())
-            .map_err(|_| ServiceError::invalid("The sharing server must use HTTPS."))?;
-        let team_key = config["teamKey"]
-            .as_str()
-            .filter(|key| utf16_len(key) >= 32 && !key.chars().any(char::is_control))
-            .ok_or_else(|| ServiceError::invalid("Reconnect to your team before sharing."))?
-            .to_owned();
-        Ok(Some(Config { server, team_key }))
+        let (server, bearer, team_id) = super::sync::cloud_auth_from_value(&config)
+            .map_err(|_| ServiceError::invalid("Reconnect to your team before sharing."))?;
+        Ok(Some(Config {
+            server,
+            bearer,
+            team_id,
+        }))
     }
     async fn request(
         &self,
@@ -308,7 +308,10 @@ impl Presentations {
             .client
             .request(method, format!("{}{route}", config.server))
             .header("Content-Type", "application/json")
-            .bearer_auth(&config.team_key);
+            .bearer_auth(&config.bearer);
+        if let Some(team_id) = &config.team_id {
+            request = request.header("X-Sheet-Team", team_id);
+        }
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -664,7 +667,8 @@ mod tests {
         assert_eq!(png_dimensions(&bytes).unwrap_err().status, 413);
         let config = Config {
             server: "https://sharing.example".into(),
-            team_key: "private".into(),
+            bearer: "private".into(),
+            team_id: None,
         };
         let mut item = json!({"id":"x".repeat(43),"title":"Review","createdAt":"2026-10-15T00:00:00Z","expiresAt":null,"screenCount":2,"sourceRevision":7,"url":"https://evil.test"});
         assert!(with_url(&config, &item).unwrap()["url"]

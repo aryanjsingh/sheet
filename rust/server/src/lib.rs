@@ -47,6 +47,7 @@ pub struct AppState {
     shutdown: watch::Sender<bool>,
     pub named_events: broadcast::Sender<(String, Value)>,
     pub sync: sync::SyncHandle,
+    pending_logins: StdMutex<HashMap<String, (String, Instant)>>,
 }
 impl AppState {
     pub async fn settle_sync(&self) -> Result<(), String> {
@@ -220,7 +221,7 @@ impl Server {
                     let paths=Paths::new(data_dir);let mut workspace=Workspace::open_paths(paths.clone(),origin.clone())?;let token=load_token(&paths.system.join("token"))?;let (shutdown,_)=watch::channel(false);let(named_events,_)=broadcast::channel(256);let(sync,events)=sync::start(paths.root.clone(),origin.clone()).await?;
                     workspace.sync_handle=Some(sync.clone());
                     if let Some(config)=sync::read_cloud_config(&paths.root).await? {workspace.site=config["site"].as_str().unwrap_or("0").into();}
-                    let state=Arc::new(AppState{workspace:Arc::new(Mutex::new(workspace)),paths:paths.clone(),assets:assets::Assets::new(paths.assets.clone(),origin.clone())?,fonts:fonts::Fonts::new(paths.system.join("cache"))?,presentations:presentations::Presentations::new(paths.root.clone(),assets_dir.clone()).map_err(|e|e.to_string())?,updates:updates::Updates::new(env!("CARGO_PKG_VERSION")).map_err(|e|e.to_string())?,assets_dir,origin,token,gate:Arc::new(Gate::new()),shutdown,named_events,sync});
+                    let state=Arc::new(AppState{workspace:Arc::new(Mutex::new(workspace)),paths:paths.clone(),assets:assets::Assets::new(paths.assets.clone(),origin.clone())?,fonts:fonts::Fonts::new(paths.system.join("cache"))?,presentations:presentations::Presentations::new(paths.root.clone(),assets_dir.clone()).map_err(|e|e.to_string())?,updates:updates::Updates::new(env!("CARGO_PKG_VERSION")).map_err(|e|e.to_string())?,assets_dir,origin,token,gate:Arc::new(Gate::new()),shutdown,named_events,sync,pending_logins:StdMutex::new(HashMap::new())});
                     tokio::spawn(sync_events(state.clone(),events));
                     Ok::<_,String>((listener,state,port))
                 }.await;
@@ -729,6 +730,107 @@ async fn dispatch(state: Arc<AppState>, request: Request) -> Response {
             Err(e) => error(400, e),
         };
     }
+    if path == "/auth/callback" && method == Method::GET {
+        let code = param("code").unwrap_or("").trim().to_owned();
+        let nonce = param("state").unwrap_or("").trim().to_owned();
+        let server = {
+            let mut map = state
+                .pending_logins
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            map.retain(|_, (_, exp)| *exp > now);
+            map.remove(&nonce).map(|(s, _)| s)
+        };
+        let render_page = |ok: bool, title: &str, msg: &str| {
+            let esc = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+            };
+            let html = format!(
+                "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#111214;color:#f3f4f6;font:14px/1.5 -apple-system,sans-serif}}.c{{max-width:400px;background:#191b1f;border:1px solid #2a2d34;border-radius:14px;padding:24px;text-align:center}}h1{{margin:0 0 8px;font-size:18px;color:{}}}p{{margin:0;color:#9aa0aa}}</style></head><body><div class=c><h1>{}</h1><p>{}</p></div></body></html>",
+                esc(title),
+                if ok { "#14AE5C" } else { "#F24822" },
+                esc(title),
+                esc(msg)
+            );
+            let mut r = binary(
+                if ok { 200 } else { 400 },
+                html.into_bytes(),
+                "text/html; charset=utf-8",
+                "no-store",
+            );
+            r.headers_mut().insert(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'"),
+            );
+            r
+        };
+        let Some(cloud_server) = server else {
+            return render_page(
+                false,
+                "Sign-in expired",
+                "This sign-in link expired or was already used. Start sign-in again from Sheet.",
+            );
+        };
+        if code.is_empty() {
+            return render_page(false, "Sign-in failed", "Missing sign-in code.");
+        }
+        let client = match reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(15))
+            .build()
+        {
+            Ok(c) => c,
+            Err(_) => {
+                return render_page(
+                    false,
+                    "Sign-in failed",
+                    "Could not reach Sheet Cloud from this device.",
+                );
+            }
+        };
+        let exchanged = match client
+            .post(format!("{cloud_server}/api/auth/exchange"))
+            .json(&json!({"code": code}))
+            .send()
+            .await
+        {
+            Ok(res) if res.status().is_success() => res.json::<Value>().await.ok(),
+            _ => None,
+        };
+        let Some(session) = exchanged else {
+            return render_page(
+                false,
+                "Sign-in failed",
+                "Could not verify your sign-in code with Sheet Cloud. Try again from Sheet.",
+            );
+        };
+        let cfg = json!({
+            "server": cloud_server,
+            "accessToken": session["accessToken"],
+            "refreshToken": session["refreshToken"],
+            "expiresAt": session["expiresAt"],
+            "teamId": session["team"]["id"],
+            "teamName": session["team"]["name"],
+            "userId": session["user"]["id"],
+            "userEmail": session["user"]["email"],
+            "name": session["user"]["name"],
+        });
+        return match state.sync.configure(cfg).await {
+            Ok(_) => render_page(
+                true,
+                "Signed in to Sheet",
+                &format!(
+                    "Connected to {}. You can close this tab and return to Sheet.",
+                    string(&session["team"]["name"])
+                ),
+            ),
+            Err(e) => render_page(false, "Could not connect", &e),
+        };
+    }
     if path.starts_with("/api/") {
         if request
             .headers()
@@ -843,6 +945,70 @@ async fn dispatch(state: Arc<AppState>, request: Request) -> Response {
                 }
             } else {
                 method_not_allowed("GET, POST")
+            };
+        }
+        if path == "/api/team/login-start" {
+            if method != Method::POST {
+                return method_not_allowed("POST");
+            }
+            let input = match body(request, 24_000).await {
+                Ok(v) => v,
+                Err(r) => return r,
+            };
+            let raw_server = input["server"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("https://sheet.cernan.co");
+            let server = match sync::validate_server(raw_server) {
+                Ok(s) => s,
+                Err(e) => return error(400, e),
+            };
+            let nonce = format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            );
+            {
+                let mut map = state
+                    .pending_logins
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                map.retain(|_, (_, exp)| *exp > now);
+                map.insert(nonce.clone(), (server.clone(), now + Duration::from_secs(600)));
+            }
+            let mut login_url = match url::Url::parse(&format!("{server}/auth/login")) {
+                Ok(u) => u,
+                Err(_) => return error(400, "Invalid server URL"),
+            };
+            let callback = format!("{}/auth/callback", state.origin);
+            {
+                let mut pairs = login_url.query_pairs_mut();
+                pairs.append_pair("callback", &callback);
+                pairs.append_pair("state", &nonce);
+                if let Some(invite) = input["invite"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    let token = invite
+                        .split("/invite/")
+                        .nth(1)
+                        .and_then(|rest| rest.split(['?', '#', '/']).next())
+                        .unwrap_or(invite);
+                    pairs.append_pair("invite", token);
+                }
+            }
+            return json_response(200, json!({"url": login_url.as_str()}));
+        }
+        if path == "/api/team/cloud" {
+            if method != Method::POST {
+                return method_not_allowed("POST");
+            }
+            let input = match body(request, 64_000).await {
+                Ok(v) => v,
+                Err(r) => return r,
+            };
+            return match state.sync.cloud_api(input).await {
+                Ok(v) => json_response(200, v),
+                Err(e) => error(400, e),
             };
         }
         if path == "/api/team/leave" {

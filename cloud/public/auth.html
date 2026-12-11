@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sheet — Sign in</title>
+  <link rel="stylesheet" href="/auth/auth.css">
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">S</div>
+      <div>
+        <h1>Sheet Cloud</h1>
+        <p class="subtitle" id="subtitle">Sign in to sync and collaborate with your team.</p>
+      </div>
+    </div>
+
+    <div id="invite-banner" class="banner hidden"></div>
+    <div id="error" class="error hidden" role="alert"></div>
+    <div id="notice" class="notice hidden"></div>
+
+    <section id="view-auth">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tab-login" role="tab" aria-selected="true">Sign in</button>
+        <button type="button" class="tab" id="tab-signup" role="tab" aria-selected="false">Create account</button>
+      </div>
+      <form id="auth-form">
+        <label id="name-wrap" class="hidden">
+          Your name
+          <input id="input-name" type="text" maxlength="100" autocomplete="name" placeholder="Aryan Singh">
+        </label>
+        <label>
+          Email
+          <input id="input-email" type="email" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label>
+          Password
+          <input id="input-password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters">
+        </label>
+        <button type="submit" class="btn primary" id="auth-submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="view-teams" class="hidden">
+      <p class="whoami" id="whoami"></p>
+      <div id="teams-list" class="teams-list"></div>
+      <form id="create-team-form" class="create-team">
+        <label>
+          Create a new team
+          <div class="row">
+            <input id="input-team-name" type="text" maxlength="80" placeholder="Design Team" required>
+            <button type="submit" class="btn primary" id="create-team-btn">Create</button>
+          </div>
+        </label>
+      </form>
+      <button type="button" class="btn ghost" id="signout-btn">Use a different account</button>
+    </section>
+
+    <section id="view-done" class="hidden">
+      <p class="done-text" id="done-text"></p>
+      <div class="done-actions" id="done-actions"></div>
+    </section>
+  </main>
+  <script type="module" src="/auth/auth.mjs"></script>
+</body>
+</html>
