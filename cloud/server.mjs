@@ -449,6 +449,22 @@ export async function startCloud({
       if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/cloud/')) {
         if (!sb) { sendJson(res, 503, { error: 'Account sign-in is not configured on this server' }); return; }
 
+        if (req.method === 'GET' && url.pathname === '/api/auth/providers') {
+          const settings = sb.getAuthSettings ? await sb.getAuthSettings() : { github: false, email: true };
+          sendJson(res, 200, settings);
+          return;
+        }
+        if (req.method === 'GET' && url.pathname === '/api/auth/oauth/github') {
+          if (!sb.oauthUrl) { sendJson(res, 503, { error: 'GitHub sign-in is not available' }); return; }
+          const redirect = new URL('/auth/login', originFor(req));
+          for (const key of ['callback', 'state', 'invite']) {
+            const v = url.searchParams.get(key);
+            if (v) redirect.searchParams.set(key, v);
+          }
+          res.writeHead(302, { Location: sb.oauthUrl('github', redirect.toString()) });
+          res.end();
+          return;
+        }
         if (req.method === 'POST' && url.pathname === '/api/auth/signup') {
           const body = await readJsonBody(req);
           const session = await sb.signUp(body.email, body.password, body.name);

@@ -6,7 +6,6 @@ const inviteToken = params.get('invite') || '';
 const el = id => document.getElementById(id);
 const show = (id, visible) => el(id).classList.toggle('hidden', !visible);
 
-// Theme toggle (light by default like Detent, with persistent dark mode option)
 const savedTheme = localStorage.getItem('sheet-auth-theme');
 if (savedTheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
 el('theme-toggle').addEventListener('click', () => {
@@ -20,9 +19,7 @@ el('theme-toggle').addEventListener('click', () => {
   }
 });
 
-let method = 'otp'; // 'otp' | 'password'
-let pwMode = 'login'; // 'login' | 'signup'
-let otpEmail = '';
+let pwMode = 'login';
 let session = null;
 let teams = [];
 
@@ -51,131 +48,27 @@ async function api(url, body, token) {
   return data;
 }
 
-function setMethod(next) {
-  method = next;
-  el('method-otp').classList.toggle('active', method === 'otp');
-  el('method-password').classList.toggle('active', method === 'password');
-  el('method-otp').setAttribute('aria-selected', String(method === 'otp'));
-  el('method-password').setAttribute('aria-selected', String(method === 'password'));
-  show('otp-request-form', method === 'otp' && !otpEmail);
-  show('otp-verify-form', method === 'otp' && Boolean(otpEmail));
-  show('password-form', method === 'password');
-  setError('');
-  setNotice('');
-}
-
 function setPwMode(next) {
   pwMode = next;
+  el('tab-login').classList.toggle('active', pwMode === 'login');
+  el('tab-signup').classList.toggle('active', pwMode === 'signup');
+  el('tab-login').setAttribute('aria-selected', String(pwMode === 'login'));
+  el('tab-signup').setAttribute('aria-selected', String(pwMode === 'signup'));
   show('pw-name-wrap', pwMode === 'signup');
   el('pw-password').setAttribute('autocomplete', pwMode === 'signup' ? 'new-password' : 'current-password');
   el('pw-submit-label').textContent = pwMode === 'signup' ? 'Create account' : 'Sign in';
-  el('pw-toggle-hint').textContent = pwMode === 'signup' ? 'Already have an account?' : 'New to Sheet?';
-  el('pw-toggle-mode').textContent = pwMode === 'signup' ? 'Sign in' : 'Create an account';
   setError('');
 }
 
-el('method-otp').addEventListener('click', () => setMethod('otp'));
-el('method-password').addEventListener('click', () => setMethod('password'));
-el('pw-toggle-mode').addEventListener('click', () => setPwMode(pwMode === 'login' ? 'signup' : 'login'));
+el('tab-login').addEventListener('click', () => setPwMode('login'));
+el('tab-signup').addEventListener('click', () => setPwMode('signup'));
 
-// 6-digit OTP box navigation & paste handling
-const otpInputs = [...el('otp-boxes').querySelectorAll('input')];
-const readOtp = () => otpInputs.map(i => i.value.replace(/\D/g, '')).join('');
-const clearOtp = () => { otpInputs.forEach(i => { i.value = ''; }); otpInputs[0]?.focus(); };
-
-otpInputs.forEach((box, idx) => {
-  box.addEventListener('input', () => {
-    const digits = box.value.replace(/\D/g, '');
-    if (!digits) { box.value = ''; return; }
-    if (digits.length > 1) {
-      for (let i = 0; i < digits.length && idx + i < otpInputs.length; i++) {
-        otpInputs[idx + i].value = digits[i];
-      }
-      otpInputs[Math.min(idx + digits.length, otpInputs.length - 1)].focus();
-    } else {
-      box.value = digits;
-      if (idx + 1 < otpInputs.length) otpInputs[idx + 1].focus();
-    }
-    if (readOtp().length === 6) el('otp-verify-form').requestSubmit();
-  });
-  box.addEventListener('keydown', e => {
-    if (e.key === 'Backspace' && !box.value && idx > 0) {
-      otpInputs[idx - 1].value = '';
-      otpInputs[idx - 1].focus();
-    } else if (e.key === 'ArrowLeft' && idx > 0) {
-      otpInputs[idx - 1].focus();
-    } else if (e.key === 'ArrowRight' && idx + 1 < otpInputs.length) {
-      otpInputs[idx + 1].focus();
-    }
-  });
-  box.addEventListener('paste', e => {
-    const text = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
-    if (!text) return;
-    e.preventDefault();
-    otpInputs.forEach((b, i) => { b.value = text[i] || ''; });
-    otpInputs[Math.min(text.length, 5)].focus();
-    if (text.length === 6) el('otp-verify-form').requestSubmit();
-  });
-});
-
-async function sendOtp(email) {
-  setError('');
-  setNotice('');
-  const btn = el('otp-send-btn');
-  btn.disabled = true;
-  setStatus('Sending…');
-  try {
-    await api('/api/auth/otp/send', { email });
-    otpEmail = email;
-    el('otp-sent-to').textContent = `Enter the 6-digit code sent to ${email}`;
-    show('otp-request-form', false);
-    show('otp-verify-form', true);
-    setStatus('Code sent');
-    clearOtp();
-  } catch (err) {
-    setStatus('Ready');
-    setError(err.message);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-el('otp-request-form').addEventListener('submit', e => {
-  e.preventDefault();
-  sendOtp(el('otp-email').value.trim());
-});
-
-el('otp-change-email').addEventListener('click', () => {
-  otpEmail = '';
-  show('otp-verify-form', false);
-  show('otp-request-form', true);
-  setStatus('Ready');
-  setError('');
-  setNotice('');
-  el('otp-email').focus();
-});
-
-el('otp-resend-btn').addEventListener('click', () => {
-  if (otpEmail) sendOtp(otpEmail);
-});
-
-el('otp-verify-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  setError('');
-  const code = readOtp();
-  if (code.length < 6) { setError('Enter all 6 digits from your email.'); return; }
-  const btn = el('otp-verify-btn');
-  btn.disabled = true;
-  setStatus('Verifying…');
-  try {
-    session = await api('/api/auth/otp/verify', { email: otpEmail, token: code });
-    await afterAuth();
-  } catch (err) {
-    setStatus('Code sent');
-    setError(err.message);
-  } finally {
-    btn.disabled = false;
-  }
+el('github-btn').addEventListener('click', () => {
+  const target = new URL('/api/auth/oauth/github', location.origin);
+  if (callbackUrl) target.searchParams.set('callback', callbackUrl);
+  if (stateNonce) target.searchParams.set('state', stateNonce);
+  if (inviteToken) target.searchParams.set('invite', inviteToken);
+  location.href = target.toString();
 });
 
 el('password-form').addEventListener('submit', async e => {
@@ -184,7 +77,7 @@ el('password-form').addEventListener('submit', async e => {
   setNotice('');
   const btn = el('pw-submit');
   btn.disabled = true;
-  setStatus('Signing in…');
+  setStatus(pwMode === 'signup' ? 'Creating…' : 'Signing in…');
   try {
     const email = el('pw-email').value.trim();
     const password = el('pw-password').value;
@@ -274,6 +167,7 @@ async function afterAuth() {
     }
   }
   const me = await api('/api/cloud/me', undefined, session.accessToken);
+  session.user = me.user || session.user;
   teams = me.teams || [];
   if (teams.length === 1 && callbackUrl && !inviteToken) {
     await finishToDesktop(teams[0]);
@@ -302,10 +196,8 @@ el('create-team-form').addEventListener('submit', async e => {
 el('signout-btn').addEventListener('click', () => {
   session = null;
   teams = [];
-  otpEmail = '';
   show('view-teams', false);
   show('view-auth', true);
-  setMethod(method);
   el('kicker').textContent = 'AUTH · WORKSPACE';
   el('heading').textContent = 'Sign in to Sheet';
   el('subtitle').textContent = 'Sync designs, live cursors, and team files across every device.';
@@ -313,6 +205,36 @@ el('signout-btn').addEventListener('click', () => {
   setError('');
   setNotice('');
 });
+
+// Check enabled OAuth providers (shows GitHub button automatically once enabled in Supabase)
+api('/api/auth/providers').then(p => {
+  if (p?.github) show('github-wrap', true);
+}).catch(() => {});
+
+// Handle Supabase OAuth return hash (#access_token=...&refresh_token=...)
+(async function handleOAuthReturn() {
+  if (!location.hash || location.hash.length < 2) return;
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const oauthErr = hash.get('error_description') || hash.get('error');
+  if (oauthErr) {
+    history.replaceState(null, '', location.pathname + location.search);
+    setError(oauthErr);
+    return;
+  }
+  const accessToken = hash.get('access_token');
+  if (!accessToken) return;
+  const refreshToken = hash.get('refresh_token') || '';
+  const expiresAt = Number(hash.get('expires_at') || (Math.floor(Date.now() / 1000) + Number(hash.get('expires_in') || 3600)));
+  history.replaceState(null, '', location.pathname + location.search);
+  setStatus('Signing in…');
+  try {
+    session = { accessToken, refreshToken, expiresAt, user: { id: '', email: '', name: '' } };
+    await afterAuth();
+  } catch (err) {
+    setStatus('Ready');
+    setError(err.message);
+  }
+})();
 
 if (inviteToken) {
   api(`/api/auth/invite-info?token=${encodeURIComponent(inviteToken)}`).then(info => {
@@ -323,12 +245,9 @@ if (inviteToken) {
     else {
       banner.textContent = info.email
         ? `You've been invited to join "${info.teamName}" as ${info.email}.`
-        : `You've been invited to join "${info.teamName}". Verify your email to join.`;
+        : `You've been invited to join "${info.teamName}". Sign in to join.`;
       setStatus(`Invited · ${info.teamName}`);
-      if (info.email) {
-        el('otp-email').value = info.email;
-        el('pw-email').value = info.email;
-      }
+      if (info.email) el('pw-email').value = info.email;
     }
     show('invite-banner', true);
   }).catch(() => {});

@@ -216,6 +216,26 @@ export function createSupabase({
     return normalizeSession(await res.json());
   }
 
+  async function getAuthSettings() {
+    const res = await fetchImpl(`${base}/auth/v1/settings`, {
+      headers: { apikey: anonKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return { github: false, email: true };
+    const data = await res.json().catch(() => ({}));
+    return {
+      github: Boolean(data?.external?.github),
+      email: data?.external?.email !== false,
+    };
+  }
+
+  function oauthUrl(provider, redirectTo) {
+    const u = new URL(`${base}/auth/v1/authorize`);
+    u.searchParams.set('provider', provider);
+    if (redirectTo) u.searchParams.set('redirect_to', redirectTo);
+    return u.toString();
+  }
+
   async function refreshSession(refreshToken) {
     if (typeof refreshToken !== 'string' || refreshToken.length < 8) throw fail('Invalid refresh token', 401);
     const res = await fetchImpl(`${base}/auth/v1/token?grant_type=refresh_token`, {
@@ -526,6 +546,8 @@ export function createSupabase({
     signInWithPassword,
     sendEmailOtp,
     verifyEmailOtp,
+    getAuthSettings,
+    oauthUrl,
     refreshSession,
     listUserTeams,
     getMembership,

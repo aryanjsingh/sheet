@@ -330,6 +330,30 @@ input:focus {
 }
 .btn.secondary:hover:not(:disabled) { background: var(--btn-sec-hover); color: var(--ink); }
 
+.btn.github {
+  width: 100%;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  box-shadow: var(--btn-shadow);
+}
+.btn.github:hover:not(:disabled) { background: var(--btn-bg-hover); }
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 11px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+.or-divider::before, .or-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
 .arrow { font-size: 14px; opacity: 0.8; transition: transform 140ms ease; }
 .btn.primary:hover:not(:disabled) .arrow { transform: translateX(2px); }
 
