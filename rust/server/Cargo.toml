@@ -25,7 +25,7 @@ futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking", "stream"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 tungstenite = "0.29"
-base64 = "0.22"
+base64 = "0.23"
 sha2 = "0.10"
 url = "2"
 percent-encoding = "2"
