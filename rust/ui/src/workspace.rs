@@ -371,6 +371,41 @@ pub fn render(reason: &str) {
     }
     text("file-name", s.file["name"].as_str().unwrap_or("Untitled"));
 }
+fn format_edited(iso: &str) -> String {
+    if iso.is_empty() {
+        return String::new();
+    }
+    let ms = js_sys::Date::parse(iso);
+    if !ms.is_finite() {
+        return iso.to_string();
+    }
+    let diff = (js_sys::Date::now() - ms) / 1000.0;
+    if diff < 60.0 {
+        "Edited just now".into()
+    } else if diff < 3600.0 {
+        format!("Edited {}m ago", (diff / 60.0).floor() as u64)
+    } else if diff < 86400.0 {
+        format!("Edited {}h ago", (diff / 3600.0).floor() as u64)
+    } else if diff < 172800.0 {
+        "Edited yesterday".into()
+    } else if diff < 604800.0 {
+        format!("Edited {}d ago", (diff / 86400.0).floor() as u64)
+    } else {
+        let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms));
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let m = MONTHS.get(d.get_month() as usize).copied().unwrap_or("");
+        let day = d.get_date();
+        let now_year = js_sys::Date::new_0().get_full_year();
+        let year = d.get_full_year();
+        if year == now_year {
+            format!("Edited {m} {day}")
+        } else {
+            format!("Edited {m} {day}, {year}")
+        }
+    }
+}
 fn preview_key(f: &Value) -> String {
     format!("{}:{}:{}", f["revision"], f["updatedAt"], f["activePageId"])
 }
@@ -452,10 +487,10 @@ fn render_files() {
                 .map(|p| p.1.clone())
         });
         let image=match preview{Some(url)if !url.is_empty()=>format!("<img alt=\"\" src=\"{}\">",esc(&url)),Some(_)=>format!("<span class=files-preview-placeholder>{}<span>Preview unavailable</span><span>Open file to view design</span></span>",icon("artboard")),None=>format!("<span class=files-preview-placeholder>{}<span>Loading preview…</span></span>",icon("artboard"))};
-        markup+=&format!("<div class=files-row data-file-id=\"{}\"><button class=files-open data-workspace-action=open data-id=\"{}\"><span class=files-meta><span class=files-document-icon>{}</span><span class=files-meta-text><span class=files-name>{}</span><span class=files-edited>{}</span></span></span><span class=files-preview aria-hidden=true>{}</span></button><button class=\"files-pin icon-button\" data-workspace-action=pin data-id=\"{}\" aria-pressed={} aria-label=\"{} {}\">{}</button></div>",esc(&id),esc(&id),icon("artboard"),esc(&name),esc(&string(&f["updatedAt"])),image,esc(&id),pinned,if pinned{"Unpin"}else{"Pin"},esc(&name),icon("pin"));
+        markup+=&format!("<div class=files-row data-file-id=\"{}\"><button class=files-open data-workspace-action=open data-id=\"{}\"><span class=files-meta><span class=files-document-icon>{}</span><span class=files-meta-text><span class=files-name>{}</span><span class=files-edited>{}</span></span></span><span class=files-preview aria-hidden=true>{}</span></button><button class=\"files-pin icon-button\" data-workspace-action=pin data-id=\"{}\" aria-pressed={} aria-label=\"{} {}\">{}</button></div>",esc(&id),esc(&id),icon("artboard"),esc(&name),esc(&format_edited(&string(&f["updatedAt"]))),image,esc(&id),pinned,if pinned{"Unpin"}else{"Pin"},esc(&name),icon("pin"));
     }
     if markup.is_empty() {
-        markup=format!("<div class=files-empty>{}<h2>{}</h2><p>{}</p><button class=button data-workspace-action=new-file>New file</button></div>",icon("page"),if !q.is_empty(){"No matching files"}else if pinned_only{"No pinned files"}else{"Your next idea starts here"},if !q.is_empty(){"Try another name or clear the search."}else if pinned_only{"Pin a file to keep it close."}else{"Create a file to start designing."});
+        markup=format!("<div class=files-empty><div class=files-empty-art aria-hidden=true><span></span><span></span><span>{}</span></div><h2>{}</h2><p>{}</p><button class=button data-workspace-action=new-file>New file</button></div>",icon("page"),if !q.is_empty(){"No matching files"}else if pinned_only{"No pinned files"}else{"Your next idea starts here"},if !q.is_empty(){"Try another name or clear the search."}else if pinned_only{"Pin a file to keep it close."}else{"Create a file to start designing."});
     }
     html("files-list", &markup);
     load_previews();
@@ -584,7 +619,8 @@ fn layer(
     let selected = false;
     let hidden = n["hidden"] == true;
     let locked = n["locked"] == true;
-    out.push_str(&format!("<div class=\"layer {} {} {} {}\" data-layer=\"{}\" tabindex=0 role=treeitem aria-level={} aria-selected={} {} draggable=true style=\"padding-left:{}px;--indent:{}px\"><button class=twisty tabindex=-1 aria-label=\"Toggle children\">{}</button><span class=icon>{}</span><span class=name>{}</span><span class=actions><button class=lock aria-label=\"{}\">{}</button><button class=eye aria-label=\"{}\">{}</button></span></div>",if selected{"selected"}else{""},if hidden{"hidden-layer"}else{""},if locked{"locked"}else{""},if open{""}else{"collapsed"},esc(&id),depth+1,selected,if kids.is_empty(){String::new()}else{format!("aria-expanded={open}")},6+depth*14,22+depth*14,if kids.is_empty(){""}else{"<span class=chev></span>"},icon(n["type"].as_str().unwrap_or("frame")),esc(&string(&n["name"])),if locked{"Unlock"}else{"Lock"},icon(if locked{"lock"}else{"unlock"}),if hidden{"Show"}else{"Hide"},icon(if hidden{"eyeOff"}else{"eye"})));
+    let is_artboard = n["type"] == "artboard";
+    out.push_str(&format!("<div class=\"layer {} {} {} {} {}\" data-layer=\"{}\" tabindex=0 role=treeitem aria-level={} aria-selected={} {} draggable=true style=\"padding-left:{}px;--indent:{}px\"><button class=twisty tabindex=-1 aria-label=\"Toggle children\">{}</button><span class=icon>{}</span><span class=name>{}</span><span class=actions><button class=\"lock {}\" aria-label=\"{}\">{}</button><button class=\"eye {}\" aria-label=\"{}\">{}</button></span></div>",if selected{"selected"}else{""},if is_artboard{"artboard"}else{""},if hidden{"hidden-layer"}else{""},if locked{"locked"}else{""},if open{""}else{"collapsed"},esc(&id),depth+1,selected,if kids.is_empty(){String::new()}else{format!("aria-expanded={open}")},6+depth*14,22+depth*14,if kids.is_empty(){""}else{"<span class=chev></span>"},icon(n["type"].as_str().unwrap_or("frame")),esc(&string(&n["name"])),if locked{"on"}else{""},if locked{"Unlock"}else{"Lock"},icon(if locked{"lock"}else{"unlock"}),if hidden{"on"}else{""},if hidden{"Show"}else{"Hide"},icon(if hidden{"eyeOff"}else{"eye"})));
     if open {
         for c in kids {
             layer(c, depth + 1, selection, expanded, out);
@@ -598,6 +634,14 @@ pub fn rename(kind: &str, id: &str) {
                 .iter()
                 .find(|f| f["id"].as_str() == Some(id))
                 .map(|f| string(&f["name"]))
+                .unwrap_or_default()
+        })
+    } else if kind == "page" {
+        state::read(|s| {
+            state::items(&s.file["pages"])
+                .iter()
+                .find(|p| p["id"].as_str() == Some(id))
+                .map(|p| string(&p["name"]))
                 .unwrap_or_default()
         })
     } else {

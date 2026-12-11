@@ -29,7 +29,7 @@
 .menu button:focus-visible { background: var(--hover); color: var(--text); outline: none; }
 .menu button:hover .shortcut { color: var(--muted); }
 .menu button:disabled { opacity: .55; }
-.menu .shortcut { margin-left: auto; font-size: 10px; letter-spacing: .01em; }
+.menu .shortcut, .menu button kbd { margin-left: auto; font-size: 10px; letter-spacing: .01em; }
 .menu .sep { margin: 6px 4px; }
 .menu .menu-label { padding: 9px 10px 5px; font-size: 10px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
 .menu input.menu-search {
@@ -61,8 +61,8 @@ dialog:not(.presentation)::backdrop { background: rgb(0 0 0 / 50%); backdrop-fil
 .dialog-body { padding: 4px 24px 24px; font-size: 13px; line-height: 21px; }
 .dialog-body > p:first-child { color: var(--muted); }
 .dialog-body label { margin: 16px 0 7px; color: var(--text-2); font-size: 12px; font-weight: 550; }
-.dialog-body input[type=text], .dialog-body input[type=number],
-.dialog-body input[type=url], .dialog-body input[type=password],
+.dialog-body label > input, .dialog-body label > select { margin-top: 6px; }
+.dialog-body input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=hidden]):not([type=range]),
 .dialog-body textarea, .dialog-body select {
   width: 100%;
   height: 38px;
@@ -74,6 +74,16 @@ dialog:not(.presentation)::backdrop { background: rgb(0 0 0 / 50%); backdrop-fil
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
+.dialog-body select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 32px;
+  background-image: var(--select-chev);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+.dialog-body select option { background: var(--panel); color: var(--text); }
 .dialog-body textarea { height: 240px; padding: 12px; font: 12px/20px var(--mono); }
 .dialog-body input:focus, .dialog-body textarea:focus, .dialog-body select:focus {
   border-color: var(--line-strong);
@@ -82,7 +92,7 @@ dialog:not(.presentation)::backdrop { background: rgb(0 0 0 / 50%); backdrop-fil
 .dialog-body .hint { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 19px; }
 .dialog-foot { gap: 8px; padding: 16px 24px; background: var(--field); border-color: var(--line); border-radius: 0 0 20px 20px; }
 .dialog-foot .button { min-height: 36px; padding: 0 15px; font-weight: 550; }
-.dialog-foot .button.danger { margin-right: auto; }
+.dialog-foot .button.danger:first-child { margin-right: auto; }
 .dialog-body .steps { margin: 0; padding-left: 22px; }
 .dialog-body .steps li { padding: 4px 0; }
 .copy-box { margin: 7px 0 18px; }
@@ -108,7 +118,7 @@ dialog:not(.presentation)::backdrop { background: rgb(0 0 0 / 50%); backdrop-fil
 .shortcut-grid span:nth-child(even) { font-size: 11px; font-family: var(--mono); }
 .team-form { display: grid; gap: 12px; width: 100%; min-width: 0; }
 .team-form label { display: grid; gap: 6px; margin: 0; }
-.team-form label input, .team-form label select, .team-form label .team-key, .team-form label .team-row { margin-top: 0; }
+.team-form label > input, .team-form label > select, .team-form label .team-key, .team-form label .team-row { margin-top: 0; }
 .team-key { display: flex; gap: 8px; align-items: center; }
 .team-key input { flex: 1; min-width: 0; }
 .team-key .button, .team-row .button { flex-shrink: 0; height: 38px; min-width: 58px; padding: 0 12px; }

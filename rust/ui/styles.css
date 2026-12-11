@@ -184,6 +184,8 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 .layer.selected .icon { color: var(--text); }
 .layer.in-selection { background: var(--row-in-selection); }
 .layer.hidden-layer .name, .layer.hidden-layer .icon { opacity: 0.4; }
+.layer.locked .actions, .layer.hidden-layer .actions { opacity: 1; }
+.layer:not(:hover) .actions button:not(.on) { opacity: 0; pointer-events: none; }
 .layer.locked .actions .lock, .layer.hidden-layer .actions .eye { opacity: 1; }
 .layer.drop-inside { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 4px; }
 .layer.drop-before::before, .layer.drop-after::after { content: ""; position: absolute; left: var(--indent, 0); right: 6px; height: 2px; background: var(--accent); border-radius: 1px; }

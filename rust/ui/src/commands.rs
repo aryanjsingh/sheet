@@ -35,9 +35,26 @@ fn button(action: &str, label: &str) -> String {
         esc(label)
     )
 }
+fn menu_item(action: &str, label: &str, shortcut: &str) -> String {
+    if shortcut.is_empty() {
+        format!(
+            "<button role=menuitem data-action=\"{}\"><span>{}</span></button>",
+            esc(action),
+            esc(label)
+        )
+    } else {
+        format!(
+            "<button role=menuitem data-action=\"{}\"><span>{}</span><span class=shortcut>{}</span></button>",
+            esc(action),
+            esc(label),
+            esc(shortcut)
+        )
+    }
+}
 pub fn init() {
     for (id, act, ico) in [
         ("toggle-ui", "toggle-ui", "sidebar"),
+        ("restore-ui", "toggle-ui", ""),
         ("sidebar-toggle", "sidebar", "sidebar"),
         ("inspector-toggle", "inspector", "tune"),
         ("export-button", "export", "download"),
@@ -61,8 +78,11 @@ pub fn init() {
             }
         }
     }
+    if let Some(e) = el("restore-ui") {
+        e.set_inner_html(&format!("{}<span>Panels</span>", icon("sidebar")));
+    }
     if let Some(e) = query(".command-icon") {
-        e.set_inner_html(&icon("fit"));
+        e.set_inner_html(&icon("search"));
     }
     if let Some(e) = query(".reload-icon") {
         e.set_inner_html(&icon("rotate"));
@@ -81,7 +101,12 @@ pub fn init() {
         ("insert", "Insert", "", "insert"),
         ("comment", "Comment", "C", "comment"),
     ] {
-        rail+=&format!("<button class=tool data-tool={tool} aria-label=\"{label}\" title=\"{label}  {key}\" aria-pressed=false>{}</button>",icon(ico));
+        let tip = if key.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label}  {key}")
+        };
+        rail+=&format!("<button class=tool data-tool={tool} aria-label=\"{label}\" title=\"{tip}\" aria-pressed=false>{}</button>",icon(ico));
     }
     html("rail", &rail);
     listen(document().as_ref(), "click", |e| {
@@ -94,10 +119,10 @@ pub fn init() {
                     r.top(),
                     &format!(
                         "{}{}{}{}",
-                        button("image", "Image…"),
-                        button("html", "HTML or SVG…"),
-                        button("web-page", "Web page…"),
-                        button("artboard", "Artboard…")
+                        menu_item("image", "Image…", "⇧⌘K"),
+                        menu_item("html", "HTML or SVG…", ""),
+                        menu_item("web-page", "Web page…", ""),
+                        menu_item("artboard", "Artboard…", "")
                     ),
                 );
             } else {
@@ -284,12 +309,54 @@ pub fn execute(action: &str) {
 pub async fn dispatch(action: &str) -> Result<(), String> {
     match action{
     "search"=>crate::search::open(),"new-file"=>{api::ui("create_file",json!({"name":"Untitled"})).await?;},"dashboard"=>{api::ui("show_files",json!({})).await?;},"close-tab"=>{if let Some(id)=state::read(|s|s.active_file_id.clone()){api::ui("close_tab",json!({"fileId":id})).await?;}},
-    "toggle-ui"|"sidebar"|"inspector"=>{if let Some(a)=el("app"){let class=match action{"sidebar"=>"nav-open","inspector"=>"inspector-open",_=>"ui-hidden"};let open=a.class_list().toggle(class).unwrap_or(false);if action!="toggle-ui"{let _=a.class_list().remove_1("ui-hidden");if let Some(b)=el(if action=="sidebar"{"sidebar-toggle"}else{"inspector-toggle"}){let _=b.set_attribute("aria-expanded",&open.to_string());}}}},
+    "toggle-ui"|"sidebar"|"inspector"=>{
+        if let Some(a)=el("app"){
+            if action=="toggle-ui"{
+                let hidden=a.class_list().toggle("ui-hidden").unwrap_or(false);
+                let _=a.class_list().remove_2("nav-open","inspector-open");
+                for id in ["sidebar-toggle","inspector-toggle"]{
+                    if let Some(b)=el(id){let _=b.set_attribute("aria-expanded","false");}
+                }
+                let expanded=(!hidden).to_string();
+                let label=if hidden{"Show panels"}else{"Hide panels"};
+                let tip=if hidden{"Show panels  ⌘\\"}else{"Hide panels  ⌘\\"};
+                for id in ["toggle-ui","restore-ui"]{
+                    if let Some(b)=el(id){
+                        let _=b.set_attribute("aria-expanded",&expanded);
+                        let _=b.set_attribute("aria-label",label);
+                        let _=b.set_attribute("title",tip);
+                    }
+                }
+            }else{
+                let (class,other_class,btn_id,other_btn)=if action=="sidebar"{
+                    ("nav-open","inspector-open","sidebar-toggle","inspector-toggle")
+                }else{
+                    ("inspector-open","nav-open","inspector-toggle","sidebar-toggle")
+                };
+                let was_hidden=a.class_list().contains("ui-hidden");
+                let _=a.class_list().remove_1("ui-hidden");
+                let open=if was_hidden{
+                    let _=a.class_list().add_1(class);
+                    true
+                }else{
+                    a.class_list().toggle(class).unwrap_or(false)
+                };
+                if open{
+                    let _=a.class_list().remove_1(other_class);
+                    if let Some(b)=el(other_btn){let _=b.set_attribute("aria-expanded","false");}
+                }
+                if let Some(b)=el(btn_id){let _=b.set_attribute("aria-expanded",&open.to_string());}
+                for id in ["toggle-ui","restore-ui"]{
+                    if let Some(b)=el(id){let _=b.set_attribute("aria-expanded","true");}
+                }
+            }
+        }
+    },
     "undo"|"redo"=>{api::ui(action,json!({})).await?;},"delete"=>{let selected=ids();if !selected.is_empty(){api::ui("delete_nodes",json!({"nodeIds":selected})).await?;crate::select(vec![]);}},"duplicate"=>{if !ids().is_empty(){let r=api::ui("duplicate_nodes",json!({"nodes":ids().iter().map(|id|json!({"id":id})).collect::<Vec<_>>()})).await?;crate::select(array(&r["duplicatedNodes"]).iter().map(|n|string(&n["newId"])).collect());}},
     "group"|"wrap-flex"=>{if !ids().is_empty(){let (width,height)=selection_size();let r=api::ui("group_nodes",json!({"nodeIds":ids(),"name":"Frame","flex":action=="wrap-flex","width":width,"height":height})).await?;crate::select(vec![string(&r["id"])]);}},"ungroup"=>{let r=api::ui("ungroup_nodes",json!({"nodeIds":ids()})).await?;crate::select(strings(&r["nodeIds"]));},"forward"=>reorder(1).await?,"backward"=>reorder(-1).await?,"hide"|"lock"=>{let ns=nodes();if let Some(n)=ns.first(){let flag=if action=="hide"{"hidden"}else{"locked"};let mut args=json!({"nodeIds":ids()});args[flag]=json!(!n[flag].as_bool().unwrap_or(false));api::ui("set_node_flags",args).await?;}},"clip"=>{let ns=nodes();let clipped=ns.iter().all(|n|matches!(n["styles"]["overflow"].as_str(),Some("hidden"|"clip")));api::ui("update_styles",json!({"updates":[{"nodeIds":ids(),"styles":{"overflow":if clipped{"visible"}else{"clip"}}}]})).await?;},
     "select-all"=>{let n=ids().first().and_then(|id|state::node(id));let container=if n.as_ref().map(|n|n["type"]!="artboard").unwrap_or(false){ids().first().and_then(|id|state::parent(id)).unwrap_or_else(|| (*state::page()).clone())}else{(*state::page()).clone()};crate::select(array(&container["children"]).iter().map(|n|string(&n["id"])).collect());},
     "copy"|"cut"=>{copy_selection().await?;if action=="cut"&&!ids().is_empty(){api::ui("delete_nodes",json!({"nodeIds":ids()})).await?;crate::select(vec![]);}},"copy-link"=>{let (origin,file)=state::read(|s|(s.origin.clone(),string(&s.file["id"])));copy(&format!("{origin}/?file={}{}",api::encode(&file),ids().iter().map(|id|format!("&node={}",api::encode(id))).collect::<String>())).await?;},"copy-jsx"|"copy-tailwind"=>{if let Some(id)=ids().first(){let r=api::tool("get_jsx",json!({"nodeId":id,"format":if action=="copy-jsx"{"inline-styles"}else{"tailwind"}})).await?;copy(r.as_str().unwrap_or(&r.to_string())).await?;}},
-    "zoom-menu"=>{if let Some(b)=el("zoom-button"){let r=b.get_bounding_client_rect();menu(r.left()-120.,r.bottom()+4.,&[("zoom-in","Zoom in  ⌘+"),("zoom-out","Zoom out  ⌘−"),("zoom-fit","Zoom to fit  ⇧1"),("zoom-selection","Zoom to selection  ⇧2"),("zoom-half","50%"),("zoom-one","100%"),("zoom-double","200%")].iter().map(|(a,b)|button(a,b)).collect::<String>());}},"zoom-in"=>canvas::set_zoom(canvas::zoom()*1.25),"zoom-out"=>canvas::set_zoom(canvas::zoom()/1.25),"zoom-fit"=>canvas::zoom_to_fit(None),"zoom-selection"=>canvas::zoom_to_fit(Some(ids())),"zoom-half"=>canvas::set_zoom(0.5),"zoom-one"=>canvas::set_zoom(1.),"zoom-double"=>canvas::set_zoom(2.),
+    "zoom-menu"=>{if let Some(b)=el("zoom-button"){let r=b.get_bounding_client_rect();menu(r.left()-120.,r.bottom()+4.,&[("zoom-in","Zoom in","⌘+"),("zoom-out","Zoom out","⌘−"),("zoom-fit","Zoom to fit","⇧1"),("zoom-selection","Zoom to selection","⇧2"),("zoom-half","50%",""),("zoom-one","100%","⌘0"),("zoom-double","200%","")].iter().map(|(a,b,k)|menu_item(a,b,k)).collect::<String>());}},"zoom-in"=>canvas::set_zoom(canvas::zoom()*1.25),"zoom-out"=>canvas::set_zoom(canvas::zoom()/1.25),"zoom-fit"=>canvas::zoom_to_fit(None),"zoom-selection"=>canvas::zoom_to_fit(Some(ids())),"zoom-half"=>canvas::set_zoom(0.5),"zoom-one"=>canvas::set_zoom(1.),"zoom-double"=>canvas::set_zoom(2.),
     "artboard"=>artboard_dialog(),"create-artboard"=>{let width=input("ab-width").parse::<u32>().map_err(|_|"Enter a valid width")?;let height=input("ab-height").parse::<u32>().map_err(|_|"Enter a valid height")?;if width==0||height==0||width>100000||height>100000{return Err("Dimensions must be between 1 and 100000".into());}let r=api::ui("create_artboard",json!({"name":input("ab-name"),"styles":{"width":format!("{width}px"),"height":format!("{height}px"),"backgroundColor":"#FFFFFF"}})).await?;let id=string(&r["id"]);close_dialog();crate::select(vec![id.clone()]);later(0,move||canvas::zoom_to_fit(Some(vec![id])));},
     "html"=>open_dialog("Insert HTML or SVG","<p>HTML and inline CSS become editable layers.</p><textarea id=html-in spellcheck=false placeholder=\"<div style='padding:32px'>Hello</div>\"></textarea>",&format!("<button class=button data-close-dialog>Cancel</button><button class=\"button primary\" data-action=insert-html>Insert</button>")),"insert-html"=>{insert_html(input("html-in")).await?;close_dialog();},"image"=>open_dialog("Add image","<label for=img-url>Image URL</label><input id=img-url type=url placeholder=https://example.com/image.png><p class=hint>Or choose an image up to 8 MB.</p><button class=button data-action=image-file>Choose file…</button>","<button class=button data-close-dialog>Cancel</button><button class=\"button primary\" data-action=insert-image>Add image</button>"),"image-file"=>{if let Some(f)=el("file-input").and_then(|e|e.dyn_into::<HtmlElement>().ok()){f.click();}},"insert-image"=>{let url=input("img-url");if !url.starts_with("https://"){return Err("Use an https:// image URL".into());}insert_image_url(&url).await?;close_dialog();},"web-page"=>web_dialog(),"copy-extension"=>{copy(&state::read(|s|format!("{}/extension",s.root))).await?;},
     "export"=>export_dialog(),"export-go"=>export().await?,"code"=>crate::inspector::toggle_code(),"connect"=>connect_dialog(),"copy-mcp"=>{copy(&state::read(|s|format!("{}/mcp",s.origin))).await?;},"copy-token"=>{copy(&state::read(|s|s.token.clone())).await?;},"shortcuts"=>shortcuts_dialog(),"comments"=>crate::inspector::open_comments(),
@@ -549,7 +616,7 @@ fn artboard_dialog() {
 }
 fn web_dialog() {
     let folder = state::read(|s| format!("{}/extension", s.root));
-    open_dialog("Copy a web page",&format!("<p>Use the Copy to Sheet browser extension to copy a page, its images, and fonts into editable layers.</p><ol class=steps><li>Open chrome://extensions and enable Developer mode.</li><li>Choose Load unpacked and select this folder:<pre>{}</pre>{}</li><li>Choose Copy full page, Copy visible area, or Pick an element.</li><li>Paste into Sheet with ⌘V / Ctrl+V.</li></ol>",esc(&folder),button("copy-extension","Copy folder path")),"<button class=\"button primary\" data-close-dialog>Done</button>");
+    open_dialog("Copy a web page",&format!("<p>Use the Copy to Sheet browser extension to copy a page, its images, and fonts into editable layers.</p><ol class=steps><li>Open chrome://extensions and enable Developer mode.</li><li>Choose Load unpacked and select this folder:<div class=copy-box><pre>{}</pre>{}</div></li><li>Choose Copy full page, Copy visible area, or Pick an element.</li><li>Paste into Sheet with ⌘V / Ctrl+V.</li></ol>",esc(&folder),button("copy-extension","Copy folder path")),"<button class=\"button primary\" data-close-dialog>Done</button>");
 }
 pub fn connect_dialog() {
     let (origin, token) = state::read(|s| (s.origin.clone(), s.token.clone()));
@@ -588,7 +655,8 @@ fn export_dialog() {
         toast("Create an artboard or select a layer to export", false);
         return;
     }
-    open_dialog("Export design",&format!("<label for=ex-format>Format</label><select id=ex-format><option value=png>PNG</option><option value=jpg>JPG</option><option value=webp>WebP</option><option value=avif>AVIF</option><option value=pdf>PDF</option><option value=mp4>MP4 video</option><option value=webm>WebM transparent video</option><option value=html>HTML</option><option value=jsx-inline>JSX, inline styles</option><option value=jsx>React, Tailwind</option><option value=json>Sheet JSON</option></select><label for=ex-scale>Scale</label><select id=ex-scale><option value=1x>1×</option><option value=2x selected>2×</option><option value=3x>3×</option></select><p>{} selected items</p>",targets.len()),"<button class=button data-close-dialog>Cancel</button><button class=\"button primary\" data-action=export-go>Export</button>");
+    let item_word = if targets.len() == 1 { "item" } else { "items" };
+    open_dialog("Export design",&format!("<label for=ex-format>Format</label><select id=ex-format><option value=png>PNG</option><option value=jpg>JPG</option><option value=webp>WebP</option><option value=avif>AVIF</option><option value=pdf>PDF</option><option value=mp4>MP4 video</option><option value=webm>WebM transparent video</option><option value=html>HTML</option><option value=jsx-inline>JSX, inline styles</option><option value=jsx>React, Tailwind</option><option value=json>Sheet JSON</option></select><label for=ex-scale>Scale</label><select id=ex-scale><option value=1x>1×</option><option value=2x selected>2×</option><option value=3x>3×</option></select><p class=hint>{} selected {item_word}</p>",targets.len()),"<button class=button data-close-dialog>Cancel</button><button class=\"button primary\" data-action=export-go>Export</button>");
 }
 async fn export() -> Result<(), String> {
     flush_editors().await?;

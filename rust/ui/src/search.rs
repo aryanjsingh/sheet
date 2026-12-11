@@ -27,9 +27,13 @@ pub fn init() {
     if let Ok(d) = document().create_element("dialog") {
         d.set_id("command-dialog");
         let _ = d.set_attribute("aria-label", "Search commands and files");
-        d.set_inner_html("<div class=command-search><input id=command-input role=combobox aria-label=\"Search commands, files, and layers\" aria-autocomplete=list aria-controls=command-results aria-expanded=true autocomplete=off spellcheck=false placeholder=\"Search commands, files, and layers…\"><button data-search-close aria-label=\"Close search\"><kbd>esc</kbd></button></div><div id=command-results role=listbox aria-label=\"Search results\"></div><div class=command-footer><span><kbd>↑</kbd><kbd>↓</kbd> to navigate <kbd>↵</kbd> to open</span><span>Sheet commands</span></div>");
+        d.set_inner_html(&format!("<div class=command-search>{}<input id=command-input role=combobox aria-label=\"Search commands, files, and layers\" aria-autocomplete=list aria-controls=command-results aria-expanded=true autocomplete=off spellcheck=false placeholder=\"Search commands, files, and layers…\"><button data-search-close aria-label=\"Close search\"><kbd>esc</kbd></button></div><div id=command-results role=listbox aria-label=\"Search results\"></div><div class=command-footer><span><kbd>↑</kbd><kbd>↓</kbd> to navigate <kbd>↵</kbd> to open</span><span>Sheet commands</span></div>", icon("search")));
         let _ = document().body().unwrap().append_child(&d);
         listen(d.as_ref(), "click", |e| {
+            if target(&e).is_some_and(|t| t.id() == "command-dialog") {
+                close();
+                return;
+            }
             if closest(&e, "[data-search-close]").is_some() {
                 close();
             }
@@ -79,8 +83,10 @@ pub fn init() {
                     }
                 }
                 "Enter" => {
-                    e.prevent_default();
-                    activate(SEARCH.with(|s| s.borrow().selected));
+                    if !k.is_composing() && closest(&e, "[data-search-close]").is_none() {
+                        e.prevent_default();
+                        activate(SEARCH.with(|s| s.borrow().selected));
+                    }
                 }
                 _ => {}
             }
@@ -119,6 +125,7 @@ fn candidates(q: &str) -> Vec<Item> {
         ("Canvas", "image", "Insert image", "image"),
         ("Canvas", "html", "Insert HTML or SVG", "code"),
         ("Canvas", "zoom-fit", "Zoom to fit", "fit"),
+        ("Canvas", "toggle-ui", "Toggle panels", "sidebar"),
         ("Canvas", "present", "Present boards", "play"),
         ("Canvas", "share", "Share presentation", "link"),
         ("Canvas", "export", "Export design", "download"),
