@@ -246,4 +246,5 @@ The legacy tests and benchmarks remain available through their existing scripts;
 
 ## License
 
-© aryanjsingh. All rights reserved.
+MIT © aryanjsingh. The Spectrum UI tokens adapted into the interface are
+Apache-2.0; see [third-party/spectrum-ui](/aryanjsingh/sheet/tree/main/third-party/spectrum-ui).
