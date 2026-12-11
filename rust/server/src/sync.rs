@@ -696,6 +696,9 @@ struct Actor {
     events: mpsc::UnboundedSender<SyncEvent>,
     client: reqwest::Client,
     outbox: BTreeMap<String, Vec<Value>>,
+    // Outbox entries waiting to be sent a few at a time, so a large backlog
+    // never blocks the actor from reading acks and heartbeats.
+    replay: std::collections::VecDeque<Value>,
     dirty: BTreeSet<String>,
     state_dirty: bool,
     unacked: BTreeMap<String, usize>,
@@ -722,7 +725,7 @@ struct Actor {
     reconnect_at: Option<Instant>,
     transport: Option<JoinHandle<()>>,
     outgoing: Option<mpsc::Sender<Value>>,
-    network: mpsc::Sender<Network>,
+    network: mpsc::UnboundedSender<Network>,
     stop_requested: Arc<AtomicBool>,
     change_counter: Arc<AtomicU64>,
     remote_fence: BTreeMap<String, u64>,
@@ -734,7 +737,7 @@ pub async fn start(
 ) -> Result<(SyncHandle, mpsc::UnboundedReceiver<SyncEvent>), String> {
     let (commands, rx) = mpsc::unbounded_channel();
     let (events, receiver) = mpsc::unbounded_channel();
-    let (network, network_rx) = mpsc::channel(32);
+    let (network, network_rx) = mpsc::unbounded_channel();
     let mut actor = Actor::load(root.clone(), origin, events, network).await?;
     let stop_requested = actor.stop_requested.clone();
     let change_counter = actor.change_counter.clone();
@@ -756,7 +759,7 @@ impl Actor {
         root: PathBuf,
         origin: String,
         events: mpsc::UnboundedSender<SyncEvent>,
-        network: mpsc::Sender<Network>,
+        network: mpsc::UnboundedSender<Network>,
     ) -> Result<Self, String> {
         let origin_url = Url::parse(&origin).map_err(|_| "Invalid local origin")?;
         if !matches!(origin_url.scheme(), "http" | "https")
@@ -794,6 +797,7 @@ impl Actor {
             events,
             client: client()?,
             outbox: BTreeMap::new(),
+            replay: std::collections::VecDeque::new(),
             dirty: BTreeSet::new(),
             state_dirty: false,
             unacked: BTreeMap::new(),
@@ -903,6 +907,9 @@ impl Actor {
         let file = self.workspace("get", json!({"fileId":id})).await?;
         Ok((!file.is_null()).then_some(file))
     }
+    async fn has(&self, id: &str) -> Result<bool, String> {
+        Ok(self.workspace("has", json!({"fileId":id})).await? == true)
+    }
     async fn save(&mut self) -> Result<(), String> {
         self.state_dirty = true;
         atomic(
@@ -950,6 +957,7 @@ impl Actor {
         Ok(())
     }
     fn disconnect(&mut self) {
+        self.replay.clear();
         self.generation += 1;
         if let Some(task) = self.transport.take() {
             task.abort();
@@ -982,9 +990,7 @@ impl Actor {
                 Duration::from_secs(15),
             )
             .await;
-            let _ = network
-                .send(Network::Closed(generation, result.err()))
-                .await;
+            let _ = network.send(Network::Closed(generation, result.err()));
         }));
     }
     fn fail(&mut self, error: String) {
@@ -1005,7 +1011,14 @@ impl Actor {
     }
     fn settle_soon(&mut self) {
         if self.settle_at.is_none() {
-            self.settle_at = Some(Instant::now() + Duration::from_millis(20));
+            // While actively draining a large replay backlog, coalesce disk rewrites
+            // of the outbox and sync state instead of rewriting every 20 ms.
+            let delay = if self.replay.is_empty() {
+                Duration::from_millis(20)
+            } else {
+                Duration::from_millis(500)
+            };
+            self.settle_at = Some(Instant::now() + delay);
         }
     }
     fn subscription(&self, ids: impl IntoIterator<Item = String>) -> Value {
@@ -1031,7 +1044,7 @@ impl Actor {
     async fn run(
         &mut self,
         mut commands: mpsc::UnboundedReceiver<Command>,
-        mut network: mpsc::Receiver<Network>,
+        mut network: mpsc::UnboundedReceiver<Network>,
     ) {
         let _ = self.events.send(SyncEvent::Identity {
             site: self
@@ -1044,10 +1057,14 @@ impl Actor {
         let mut tick = tokio::time::interval(Duration::from_millis(10));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
+            // A local edit enqueued while its workspace lock was held must
+            // precede remote work that becomes ready at the same time.
+            if let Ok(Command::Call { op, args, reply }) = commands.try_recv() {
+                let result = self.command(op, args).await;
+                let _ = reply.send(result);
+                continue;
+            }
             tokio::select! {
-                // A local edit enqueued while its workspace lock was held must
-                // precede remote work that becomes ready at the same time.
-                biased;
                 command=commands.recv()=>match command {
                     Some(Command::Call {op,args,reply})=>{let result=self.command(op,args).await;let _=reply.send(result);},
                     None=>{self.stopped=true;self.disconnect();let _=self.settle().await;break;}
@@ -1060,6 +1077,7 @@ impl Actor {
                     }
                 },
                 _=tick.tick()=>{
+                    if !self.replay.is_empty() {if let Err(error)=self.replay_batch(16).await {self.fail(error);}}
                     if self.settle_at.is_some_and(|at|at<=Instant::now()) {if let Err(error)=self.settle().await {self.fail(error);}}
                     if self.presence_at.is_some_and(|at|at<=Instant::now()) {
                         self.presence_at=None;
@@ -1297,7 +1315,10 @@ impl Actor {
             }
         }
         // A durable edit remains successful even when the network fails.
-        if let Err(error) = self.transmit(&entry).await {
+        // While a backlog is queued, append instead of jumping ahead of it.
+        if !self.replay.is_empty() {
+            self.replay.push_back(entry);
+        } else if let Err(error) = self.transmit(&entry).await {
             self.fail(error);
         }
         Ok(())
@@ -1370,7 +1391,8 @@ impl Actor {
         }
         Ok(())
     }
-    async fn resend(&mut self, id: &str) -> Result<(), String> {
+    /// Persist pending outbox state and queue that file's entries for sending.
+    async fn queue_resend(&mut self, id: &str) -> Result<(), String> {
         let retry = self.dirty.contains(id);
         if retry {
             self.save_outbox(id).await?;
@@ -1378,8 +1400,32 @@ impl Actor {
         if retry || self.state_dirty {
             self.save().await?;
         }
-        for entry in self.outbox.get(id).cloned().unwrap_or_default() {
+        // Replace any previously queued entries for this file so reconnect + file
+        // snapshot never duplicate the outbox in the replay queue.
+        self.replay.retain(|e| entry_file_id(e) != id);
+        self.replay
+            .extend(self.outbox.get(id).cloned().unwrap_or_default());
+        Ok(())
+    }
+    /// Send a bounded number of queued entries so the actor keeps serving
+    /// incoming messages (acks, pings) between batches.
+    async fn replay_batch(&mut self, limit: usize) -> Result<(), String> {
+        if !self.ready {
+            return Ok(());
+        }
+        for _ in 0..limit {
+            if self
+                .outgoing
+                .as_ref()
+                .is_some_and(|tx| tx.capacity() <= 4)
+            {
+                break;
+            }
+            let Some(entry) = self.replay.front().cloned() else {
+                break;
+            };
             self.transmit(&entry).await?;
+            self.replay.pop_front();
         }
         Ok(())
     }
@@ -1402,7 +1448,7 @@ impl Actor {
     async fn settle(&mut self) -> Result<(), String> {
         self.settle_at = None;
         for (id, acked) in self.reapply.clone() {
-            if self.get(&id).await?.is_some() {
+            if self.has(&id).await? {
                 let mut patches = acked;
                 patches.extend(
                     self.outbox
@@ -1575,12 +1621,19 @@ impl Actor {
                     self.know(id);
                     self.deferred.remove(id);
                     self.starters.remove(id);
+                    if let Some(entries) = self.outbox.get_mut(id) {
+                        let before = entries.len();
+                        entries.retain(|e| e["t"] != "create");
+                        if entries.len() != before {
+                            self.save_outbox(id).await?;
+                        }
+                    }
                 }
                 self.save().await?;
                 self.send(json!({"t":"subscribe","files":self.subscription(local.intersection(&cloud).cloned())})).await?;
                 self.refetch.clear();
                 for id in self.outbox.keys().cloned().collect::<Vec<_>>() {
-                    self.resend(&id).await?;
+                    self.queue_resend(&id).await?;
                 }
                 self.publish();
             }
@@ -1598,6 +1651,21 @@ impl Actor {
                 let fence = self.change_counter.load(AtomicOrdering::Acquire);
                 self.snapshot_fence.insert(id.clone(), fence);
                 self.remote_fence.insert(id.clone(), fence);
+                if let Some(acked) = m["ackedClientSeq"].as_u64() {
+                    if let Some(entries) = self.outbox.get_mut(&id) {
+                        entries.retain(|e| {
+                            !(e["t"] == "patch"
+                                && e["clientSeq"].as_u64().is_some_and(|c| c <= acked))
+                        });
+                        let left = entries.iter().filter(|e| e["t"] == "patch").count();
+                        if left == 0 {
+                            self.unacked.remove(&id);
+                            self.tainted.remove(&id);
+                        } else {
+                            self.unacked.insert(id.clone(), left);
+                        }
+                    }
+                }
                 let pending = self
                     .outbox
                     .get(&id)
@@ -1628,12 +1696,12 @@ impl Actor {
                 self.retire_starters().await?;
                 self.downloads.remove(&id);
                 self.save().await?;
-                self.resend(&id).await?;
+                self.queue_resend(&id).await?;
                 self.publish();
             }
             "patch" => {
                 let id = string(&m["fileId"]).to_owned();
-                if self.get(&id).await?.is_none() {
+                if !self.has(&id).await? {
                     return Ok(());
                 }
                 let seq = m["seq"].as_u64().unwrap_or(0);
@@ -1720,6 +1788,7 @@ impl Actor {
                 };
                 let direct =
                     !tainted && own["interleaved"] != true && seq == behind.saturating_add(1);
+                let floor = self.orders.get(&id).map(|o| o.floor).unwrap_or(0);
                 if !direct {
                     if seq > behind {
                         self.reapply
@@ -1727,18 +1796,20 @@ impl Actor {
                             .or_default()
                             .push(own["patch"].clone());
                     }
-                    self.state
-                        .order_catchup
-                        .entry(id.clone())
-                        .and_modify(|o| {
-                            o.from = o.from.min(seq);
-                            o.through = o.through.max(seq);
-                        })
-                        .or_insert(Catchup {
-                            from: seq,
-                            through: seq,
-                        });
-                    self.catchup = true;
+                    if seq > floor {
+                        self.state
+                            .order_catchup
+                            .entry(id.clone())
+                            .and_modify(|o| {
+                                o.from = o.from.min(seq);
+                                o.through = o.through.max(seq);
+                            })
+                            .or_insert(Catchup {
+                                from: seq,
+                                through: seq,
+                            });
+                        self.catchup = true;
+                    }
                 }
                 self.state.seq.insert(id.clone(), behind.max(seq));
                 self.know(&id);
@@ -1787,7 +1858,7 @@ impl Actor {
                     },
                     directory.display()
                 ));
-                if self.get(&id).await?.is_some() {
+                if self.has(&id).await? {
                     self.refetch.insert(id.clone());
                     self.state.full_fetch.insert(id);
                 }
@@ -1800,7 +1871,7 @@ impl Actor {
                 self.downloads.remove(&id);
                 self.starters.remove(&id);
                 self.deferred.remove(&id);
-                if self.get(&id).await?.is_some() {
+                if self.has(&id).await? {
                     self.workspace("remove", json!({"fileId":id,"trash":true}))
                         .await?;
                 }
@@ -1847,6 +1918,14 @@ impl Actor {
     }
 }
 
+fn entry_file_id(entry: &Value) -> &str {
+    if entry["t"] == "create" {
+        string(&entry["file"]["id"])
+    } else {
+        string(&entry["fileId"])
+    }
+}
+
 fn asset_references(value: &Value) -> BTreeSet<(String, String)> {
     fn visit(value: &Value, refs: &mut BTreeSet<(String, String)>) {
         match value {
@@ -1885,7 +1964,7 @@ fn asset_references(value: &Value) -> BTreeSet<(String, String)> {
 async fn transport(
     config: CloudConfig,
     generation: u64,
-    events: mpsc::Sender<Network>,
+    events: mpsc::UnboundedSender<Network>,
     mut outgoing: mpsc::Receiver<Value>,
     heartbeat: Duration,
 ) -> Result<(), String> {
@@ -1930,7 +2009,7 @@ async fn transport(
     let (mut writer, mut reader) = socket.split();
     let last_seen = Arc::new(Mutex::new(Instant::now()));
     let reader_seen = last_seen.clone();
-    let (control, mut controls) = mpsc::channel(8);
+    let (control, mut controls) = mpsc::channel(32);
     let read = async move {
         while let Some(message) = reader.next().await {
             let message = message.map_err(|_| "Cloud connection interrupted".to_owned())?;
@@ -1956,7 +2035,6 @@ async fn transport(
             }
             events
                 .send(Network::Message(generation, value))
-                .await
                 .map_err(|_| "Team sync stopped")?;
         }
         Ok::<(), String>(())
@@ -1967,9 +2045,10 @@ async fn transport(
         pulse.tick().await;
         loop {
             let message = tokio::select! {
-                message=outgoing.recv()=>match message {Some(value)=>{let text=value.to_string();if text.len()>MAX_MESSAGE{return Err("Sync message is too large".to_owned());}Message::Text(text.into())},None=>return Ok::<(),String>(())},
+                biased;
                 control=controls.recv()=>match control {Some(message)=>message,None=>return Ok(())},
-                _=pulse.tick()=>{if last_seen.lock().unwrap_or_else(|e|e.into_inner()).elapsed()>heartbeat*3{return Err("Cloud connection timed out".into());}Message::Ping(Vec::new().into())}
+                _=pulse.tick()=>{if last_seen.lock().unwrap_or_else(|e|e.into_inner()).elapsed()>heartbeat*3{return Err("Cloud connection timed out".into());}Message::Ping(Vec::new().into())},
+                message=outgoing.recv()=>match message {Some(value)=>{let text=value.to_string();if text.len()>MAX_MESSAGE{return Err("Sync message is too large".to_owned());}Message::Text(text.into())},None=>return Ok::<(),String>(())}
             };
             timeout(Duration::from_secs(15), writer.send(message))
                 .await
@@ -2012,7 +2091,7 @@ mod tests {
         .await
         .unwrap();
         let (events, mut received) = mpsc::unbounded_channel();
-        let (network, _) = mpsc::channel(32);
+        let (network, _) = mpsc::unbounded_channel();
         let mut actor = Actor::load(
             dir.path().into(),
             "http://127.0.0.1:4317".into(),
@@ -2041,6 +2120,7 @@ mod tests {
                                 .unwrap()
                                 .values()
                                 .collect::<Vec<_>>())),
+                            "has" => Ok(json!(consumer_files.lock().unwrap().contains_key(id))),
                             "get" => Ok(consumer_files
                                 .lock()
                                 .unwrap()
@@ -2113,6 +2193,8 @@ mod tests {
             .receive(json!({"t":"welcome","files":files,"deleted":deleted,"peers":[]}))
             .await
             .unwrap();
+        // The actor sends its backlog in batches from its tick; run them all here.
+        h.actor.replay_batch(usize::MAX).await.unwrap();
     }
     async fn edit(h: &mut Harness, patch: Value) {
         let file = {
@@ -2335,7 +2417,7 @@ mod tests {
             .await
             .unwrap();
         let (events, _) = mpsc::unbounded_channel();
-        let (network, _) = mpsc::channel(32);
+        let (network, _) = mpsc::unbounded_channel();
         let recovered = Actor::load(
             h.dir.path().into(),
             "http://127.0.0.1:4317".into(),
@@ -2355,7 +2437,7 @@ mod tests {
             .await
             .unwrap();
         let (events, _) = mpsc::unbounded_channel();
-        let (network, _) = mpsc::channel(32);
+        let (network, _) = mpsc::unbounded_channel();
         assert!(Actor::load(
             h.dir.path().into(),
             "http://127.0.0.1:4317".into(),
@@ -2437,7 +2519,7 @@ mod tests {
                     && array(&m["files"]).iter().any(|f| f["full"] == true))
         );
         let (events, _) = mpsc::unbounded_channel();
-        let (network, _) = mpsc::channel(32);
+        let (network, _) = mpsc::unbounded_channel();
         let restarted = Actor::load(
             h.dir.path().into(),
             "http://127.0.0.1:4317".into(),
@@ -2493,7 +2575,7 @@ mod tests {
         });
         let mut cfg: CloudConfig = serde_json::from_value(config()).unwrap();
         cfg.server = format!("http://{address}");
-        let (events, mut incoming) = mpsc::channel(8);
+        let (events, mut incoming) = mpsc::unbounded_channel();
         let (send, outgoing) = mpsc::channel(8);
         let transport = tokio::spawn(transport(
             cfg,
@@ -2635,7 +2717,7 @@ mod tests {
             });
             let mut cfg: CloudConfig = serde_json::from_value(config()).unwrap();
             cfg.server = format!("http://{address}");
-            let (events, mut incoming) = mpsc::channel(8);
+            let (events, mut incoming) = mpsc::unbounded_channel();
             let (_send, outgoing) = mpsc::channel(8);
             let transport = tokio::spawn(transport(
                 cfg,
@@ -2664,5 +2746,101 @@ mod tests {
             }
             server.abort();
         }
+    }
+    #[tokio::test]
+    async fn snapshot_with_acked_client_seq_prunes_outbox_and_welcome_drops_obsolete_create() {
+        let mut h = harness().await;
+        h.actor.outbox.insert(
+            "file".into(),
+            vec![
+                json!({"t":"create","file":fixture("file")}),
+                json!({"t":"patch","fileId":"file","clientSeq":1,"patch":{"file":{"name":"One"}}}),
+                json!({"t":"patch","fileId":"file","clientSeq":2,"patch":{"file":{"name":"Two"}}}),
+                json!({"t":"patch","fileId":"file","clientSeq":3,"patch":{"file":{"name":"Three"}}}),
+            ],
+        );
+        h.actor.unacked.insert("file".into(), 3);
+        h.actor.tainted.insert("file".into());
+        // Cloud already has "file", so welcome strips the obsolete create entry.
+        welcome(&mut h, json!([{"id":"file","seq":10}]), json!([])).await;
+        let sent = drain(&mut h.sent);
+        assert!(!sent.iter().any(|m| m["t"] == "create"));
+        assert_eq!(sent.iter().filter(|m| m["t"] == "patch").count(), 3);
+
+        // Snapshot reports server already accepted through clientSeq 2: only clientSeq 3 remains.
+        let mut snap = fixture("file");
+        snap["name"] = json!("Server Two");
+        h.actor
+            .receive(json!({"t":"file","file":snap,"seq":10,"ackedClientSeq":2}))
+            .await
+            .unwrap();
+        assert_eq!(h.actor.team()["pending"], 1);
+        assert_eq!(h.files.lock().unwrap()["file"]["name"], "Three");
+        assert_eq!(h.actor.replay.len(), 1);
+        assert_eq!(h.actor.replay[0]["clientSeq"], 3);
+
+        // A duplicate ack at seq <= snapshot floor does not trigger order_catchup.
+        h.actor
+            .receive(json!({"t":"ack","fileId":"file","clientSeq":3,"seq":10}))
+            .await
+            .unwrap();
+        assert!(h.actor.state.order_catchup.is_empty());
+        assert_eq!(h.actor.team()["pending"], 0);
+    }
+    #[tokio::test]
+    async fn transport_answers_pings_even_when_actor_is_not_draining_messages() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (ponged_tx, ponged) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            socket
+                .send(Message::Text(
+                    json!({"t":"welcome","files":[],"deleted":[],"peers":[]})
+                        .to_string()
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            // Flood more than the old bounded channel (32) without the receiver draining it.
+            for i in 0..64 {
+                socket
+                    .send(Message::Text(
+                        json!({"t":"peer","deviceId":format!("p_{i}"),"name":"P","color":"#112233","online":true})
+                            .to_string()
+                            .into(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+            socket.send(Message::Ping(b"alive".to_vec().into())).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if let Message::Pong(bytes) = message {
+                    if bytes.as_ref() == b"alive" {
+                        let _ = ponged_tx.send(());
+                        break;
+                    }
+                }
+            }
+        });
+        let mut cfg: CloudConfig = serde_json::from_value(config()).unwrap();
+        cfg.server = format!("http://{address}");
+        let (events, _incoming_not_drained) = mpsc::unbounded_channel();
+        let (_send, outgoing) = mpsc::channel(8);
+        let transport = tokio::spawn(transport(
+            cfg,
+            1,
+            events,
+            outgoing,
+            Duration::from_secs(15),
+        ));
+        timeout(Duration::from_secs(5), ponged)
+            .await
+            .expect("pong arrived despite undrained incoming queue")
+            .unwrap();
+        transport.abort();
+        server.abort();
     }
 }

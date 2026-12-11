@@ -146,14 +146,23 @@ pub fn prepare(archive: &Path, expected_version: &str, work: &Path) -> Result<Pa
         }
     }
     #[cfg(target_os = "macos")]
-    if !Command::new("codesign")
-        .args(["--verify", "--deep", "--strict"])
-        .arg(&staged)
-        .status()
-        .map_err(|e| e.to_string())?
-        .success()
     {
-        return Err("The downloaded app's code signature is invalid".into());
+        if !Command::new("codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&staged)
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+        {
+            return Err("The downloaded app's code signature is invalid".into());
+        }
+        // An ad-hoc signature also verifies, so an update that replaces a Developer ID
+        // build must come from the same team. Ad-hoc installs keep their old behavior.
+        if let Some(team) = team_identifier(&app) {
+            if team_identifier(&staged).as_deref() != Some(team.as_str()) {
+                return Err("The update was not signed by the same developer as this app".into());
+            }
+        }
     }
     // Stage beside the target so the final swap is atomic, even if downloads are on another volume.
     let parent = app.parent().ok_or("No application parent")?;
@@ -256,6 +265,24 @@ fn info_path_for(app: &Path) -> PathBuf {
     } else {
         "resources/app/BUILD-INFO.json"
     })
+}
+/// The Developer ID team of a signed app, or None for an ad-hoc build.
+#[cfg(target_os = "macos")]
+fn team_identifier(app: &Path) -> Option<String> {
+    let output = Command::new("codesign")
+        .args(["-dv", "--verbose=4"])
+        .arg(app)
+        .output()
+        .ok()?;
+    // codesign prints its details on stderr.
+    parse_team_identifier(&String::from_utf8_lossy(&output.stderr))
+}
+#[cfg(target_os = "macos")]
+fn parse_team_identifier(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("TeamIdentifier="))
+        .filter(|team| *team != "not set")
+        .map(str::to_owned)
 }
 fn app_executable(app: &Path) -> PathBuf {
     app.join(if cfg!(target_os = "macos") {
@@ -381,6 +408,15 @@ fn copy_tree(source: &Path, dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ad_hoc_signatures_have_no_team_to_pin() {
+        let ad_hoc = "Identifier=dev.sheet.desktop\nTeamIdentifier=not set\n";
+        assert_eq!(parse_team_identifier(ad_hoc), None);
+        let developer = "Identifier=dev.sheet.desktop\nTeamIdentifier=ABCDE12345\n";
+        assert_eq!(parse_team_identifier(developer).as_deref(), Some("ABCDE12345"));
+        assert_eq!(parse_team_identifier("no signing info"), None);
+    }
     #[test]
     fn archive_paths_cannot_escape_the_stage() {
         for unsafe_path in [

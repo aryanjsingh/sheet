@@ -79,6 +79,21 @@ test('pins keep pin order, survive restarts, ignore repeats and drop deleted fil
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(paths.system, 'workspace.json'))).pinnedFileIds, [a]);
 });
 
+test('a rename to a different name removes the old design file', async t => {
+  const { ws, paths } = await workspace(t);
+  const file = await ws.createFile('Old Name');
+  assert.equal((await fs.readdir(paths.designs)).filter(n => n.includes(file.id)).length, 1);
+  // Windows reports inode 0 for every file, so identity by dev/ino cannot tell the old
+  // design from the new save there; what matters is the name, which is not case-only.
+  const stat = fs.stat;
+  t.mock.method(fs, 'stat', async (target, ...args) => Object.assign(Object.create(await stat(target, ...args)), { ino: 0 }));
+  await ws.apply(file.id, 'rename_file', { name: 'New Name' });
+  const names = (await fs.readdir(paths.designs)).filter(n => n.includes(file.id));
+  assert.equal(names.length, 1, 'exactly one design file remains');
+  assert.match(names[0], /^New Name /);
+  assert.equal(JSON.parse(await fs.readFile(path.join(paths.designs, names[0]), 'utf8')).name, 'New Name');
+});
+
 test('case-only file renames keep the saved design on case-insensitive filesystems', async t => {
   const { ws, paths } = await workspace(t);
   const file = await ws.createFile('Mixed Case');

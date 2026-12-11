@@ -50,13 +50,14 @@ User=sheet
 Group=sheet
 WorkingDirectory=/srv/sheet/app/cloud
 EnvironmentFile=/srv/sheet/sheet.env
+Environment=NODE_OPTIONS=--max-old-space-size=2048
 ExecStart=/srv/sheet/node/bin/node /srv/sheet/app/cloud/server.mjs
 ProtectSystem=strict
 ReadWritePaths=/srv/sheet/data
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
-MemoryMax=1G
+MemoryMax=3G
 Restart=always
 RestartSec=3
 [Install]

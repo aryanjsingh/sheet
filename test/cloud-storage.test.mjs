@@ -121,6 +121,10 @@ test('cloud log recovery, compaction, catch-up, duplicate acknowledgments and tr
   d.write({ t: 'subscribe', files: [{ id: file.id, seq: 0 }] });
   await waitFor(() => d.messages.some(m => m.t === 'file'));
   assert.equal(d.messages.find(m => m.t === 'file').seq, 2002);
+  d.messages.length = 0; d.write({ t: 'subscribe', files: [{ id: file.id, seq: 1900 }] });
+  await waitFor(() => d.messages.some(m => m.t === 'file'));
+  assert.equal(d.messages.find(m => m.t === 'file').seq, 2002);
+  assert.equal(d.messages.filter(m => m.t === 'patch').length, 0);
   d.messages.length = 0; d.write({ t: 'subscribe', files: [{ id: file.id, seq: 2000 }] });
   await waitFor(() => d.messages.filter(m => m.t === 'patch').length === 2);
   assert.deepEqual(d.messages.filter(m => m.t === 'patch').map(m => m.seq), [2001, 2002]);

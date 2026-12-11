@@ -1,9 +1,9 @@
 {
   "name": "sheet",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "A local design canvas built on real HTML and CSS, where AI agents design through MCP and you refine what they make.",
   "author": "aryanjsingh",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "homepage": "https://github.com/aryanjsingh/sheet#readme",
   "repository": {
     "type": "git",

@@ -456,6 +456,7 @@ async fn sync_events(
                 let id = string(&args["fileId"]);
                 let result = match op {
                     "list" => Ok(json!(ws.list())),
+                    "has" => Ok(json!(ws.has(id))),
                     "get" => {
                         if ws.has(id) {
                             ws.get_file(Some(id))

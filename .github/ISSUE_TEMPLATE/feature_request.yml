@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an improvement or a new capability for Sheet.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please check the roadmap in the README and existing issues before filing.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow or limitation behind the request.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What you would like Sheet to do.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you have tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Editor / canvas
+        - MCP tools / agent workflow
+        - Export
+        - Team sync / Sheet Cloud
+        - Browser extension
+        - Packaging / updates
+        - Other
+    validations:
+      required: true

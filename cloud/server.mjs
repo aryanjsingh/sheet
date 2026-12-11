@@ -94,6 +94,11 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
     return supplied.length === expected.length && timingSafeEqual(supplied, expected);
   };
   const send = (socket, m) => { if (socket.readyState === 1) socket.send(JSON.stringify(m)); };
+  const sendFile = (socket, s) => {
+    const receipt = socket.peer && s.receipts?.[socket.peer.deviceId];
+    send(socket, receipt ? { t: 'file', file: s.file, seq: s.seq, ackedClientSeq: receipt.clientSeq } : { t: 'file', file: s.file, seq: s.seq });
+  };
+  const MAX_LOG_REPLAY = 64;
   const broadcast = (m, except) => { for (const socket of sockets) if (socket !== except && socket.peer) send(socket, m); };
   const identity = socket => ({ deviceId: socket.peer.deviceId, name: socket.peer.name, color: socket.peer.color });
   const peers = () => [...sockets].filter(s => s.peer).map(identity);
@@ -136,9 +141,9 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
   });
   wss.on('connection', socket => {
     log('connection opened'); sockets.add(socket); socket.alive = true;
-    socket.on('pong', () => { socket.alive = true; });
+    socket.on('pong', () => { socket.alive = true; socket.missed = 0; });
     socket.on('error', e => log(`error ${e.message}`));
-    socket.on('close', () => { sockets.delete(socket); if (socket.peer) broadcast({ t: 'peer', ...identity(socket), online: false }); log('connection closed'); });
+    socket.on('close', (code, reason) => { sockets.delete(socket); if (socket.peer) broadcast({ t: 'peer', ...identity(socket), online: false }); log(`connection closed code=${code} reason=${String(reason).slice(0, 200)}`); });
     socket.on('message', bytes => {
       let m;
       try { m = JSON.parse(bytes.toString()); } catch { socket.close(1008, 'Invalid sync message'); return; }
@@ -163,12 +168,15 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
           // An up-to-date device needs nothing, so don't read the file into memory.
           if (!full && catalog.get(id)?.seq === seq) continue;
           const s = await load(id); if (!s) continue;
-          if (full) { send(socket, { t: 'file', file: s.file, seq: s.seq }); continue; }
+          if (full) { sendFile(socket, s); continue; }
           if (s.seq === seq) continue;
-          if (seq < s.seq && s.log.length && seq >= s.log[0].seq - 1) for (const entry of s.log) { if (entry.seq > seq) send(socket, { t: 'patch', fileId: id, ...entry }); }
-          else send(socket, { t: 'file', file: s.file, seq: s.seq });
+          // Replay small gaps incrementally; larger gaps (or a client ahead of a restored
+          // server) get a single snapshot instead of flooding hundreds of per-patch writes.
+          if (seq < s.seq && s.seq - seq <= MAX_LOG_REPLAY && s.log.length && seq >= s.log[0].seq - 1) {
+            for (const entry of s.log) { if (entry.seq > seq) send(socket, { t: 'patch', fileId: id, ...entry }); }
+          } else sendFile(socket, s);
         }
-        for (const id of catalog.keys()) if (!listed.has(id)) { const s = await load(id); send(socket, { t: 'file', file: s.file, seq: s.seq }); }
+        for (const id of catalog.keys()) if (!listed.has(id)) { const s = await load(id); sendFile(socket, s); }
       } else if (m.t === 'create') {
         let s = await load(m.file.id);
         if (!s) {
@@ -177,7 +185,7 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
           deleted.delete(m.file.id); await saveDeleted();
           broadcast({ t: 'file', file: s.file, seq: 0 }, socket);
         }
-        send(socket, { t: 'file', file: s.file, seq: s.seq });
+        sendFile(socket, s);
       } else if (m.t === 'patch') {
         const s = await load(m.fileId);
         if (!s) { send(socket, { t: 'deleted', fileId: m.fileId }); return; }
@@ -216,14 +224,24 @@ export async function startCloud({ port = Number(process.env.SHEET_CLOUD_PORT ||
         }
         broadcast({ t: 'deleted', fileId: m.fileId });
       }
-    }).catch(() => { socket.close(1008, 'Invalid sync message'); });
+    }).catch(error => { log(`error handler failed: ${error?.message}`); socket.close(1008, 'Invalid sync message'); });
   });
   // Files that are saved and unused go back to disk; load() reads the snapshot and log again.
   const evict = setInterval(() => serial(async () => {
     for (const [id, s] of loaded) if (!s.dirty && !s.timer && Date.now() - s.used >= idleMs) loaded.delete(id);
   }), Math.max(50, Math.min(60000, idleMs)));
   evict.unref?.();
-  const heartbeat = setInterval(() => { for (const s of sockets) { if (!s.alive || !s.peer) s.terminate(); else { s.alive = false; s.ping(); } } }, 20000);
+  // A client busy applying a snapshot or replaying a backlog may not answer a single
+  // ping within 20 s, so drop a socket only after three missed pongs (~80 s).
+  const heartbeat = setInterval(() => {
+    for (const s of sockets) {
+      if (!s.peer) { s.terminate(); continue; }
+      if (s.alive) { s.alive = false; s.missed = 0; s.ping(); continue; }
+      s.missed = (s.missed || 0) + 1;
+      if (s.missed >= 3) { log(`heartbeat terminating: no pong for ${s.missed} intervals`); s.terminate(); }
+      else s.ping();
+    }
+  }, 20000);
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); }); }
   catch (e) { clearInterval(heartbeat); clearInterval(evict); await new Promise(r => wss.close(r)); throw e; }
   let stopped;

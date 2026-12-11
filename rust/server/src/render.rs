@@ -30,7 +30,27 @@ use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, Web
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_PIXELS: f64 = 64_000_000.0;
-static RENDER_SLOTS: Semaphore = Semaphore::const_new(2);
+// Each render is a full headless browser, so running several at once is what
+// heats a small machine. Two stays the ceiling; machines with four cores or
+// fewer render one at a time. SHEET_RENDER_SLOTS overrides both for tuning.
+static RENDER_SLOTS: std::sync::OnceLock<Semaphore> = std::sync::OnceLock::new();
+fn render_slot_count(cores: usize) -> usize {
+    if cores <= 4 {
+        1
+    } else {
+        2
+    }
+}
+fn render_slots() -> &'static Semaphore {
+    RENDER_SLOTS.get_or_init(|| {
+        let configured = std::env::var("SHEET_RENDER_SLOTS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|value| (1..=4).contains(value));
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        Semaphore::new(configured.unwrap_or_else(|| render_slot_count(cores)))
+    })
+}
 // Browsers still owned by a render. kill_on_drop never runs when the process
 // exits, so quitting kills these explicitly instead of orphaning them.
 static LIVE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
@@ -660,7 +680,7 @@ async fn read_asset(root: &Path, url_path: &str) -> Result<(Vec<u8>, &'static st
 /// unrotated CSS width/height, matching the editor's geometry API.
 pub async fn layout(file: &Value, node_id: &str, assets_dir: &Path) -> Result<Value, String> {
     let (_, board, _) = locate(file, node_id)?;
-    let _permit = RENDER_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = render_slots().acquire().await.map_err(|e| e.to_string())?;
     let mut browser = Browser::launch(assets_dir).await?;
     let result = async {
         browser.open(file, board, 1.0, None).await?;
@@ -694,7 +714,7 @@ pub async fn page_preview(
     let css = format!("{}\n{}\n{BASE_CSS}html,body{{margin:0;width:{width}px;height:{height}px;overflow:hidden}}#preview-plane{{position:absolute;left:0;top:0;transform-origin:0 0}}.preview-board{{position:absolute;display:inline-block}}",font_face_css(file),token_css(file)).replace('<', "\\3c ");
     let html = format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>{css}</style></head><body><div id=\"preview-plane\">{plane}</div></body></html>");
     let fonts = web_font_css(file, page, assets_dir).await;
-    let _permit = RENDER_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = render_slots().acquire().await.map_err(|e| e.to_string())?;
     let mut browser = Browser::launch(assets_dir).await?;
     let result = async {
         browser.emulate(width, height, 1.0).await?;
@@ -757,7 +777,7 @@ pub async fn export(
     } else {
         None
     };
-    let _permit = RENDER_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = render_slots().acquire().await.map_err(|e| e.to_string())?;
     let mut browser = Browser::launch(assets_dir).await?;
     let result = async {
         browser
@@ -1063,7 +1083,7 @@ pub async fn export_video(
     }
     let (_, board, page) = locate(file, node_id)?;
     let binary = ffmpeg_executable(assets_dir, format).await?;
-    let _permit = RENDER_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = render_slots().acquire().await.map_err(|e| e.to_string())?;
     let mut browser = Browser::launch(assets_dir).await?;
     let result=async{
         let background=if format=="mp4"{Some(page.get("background").and_then(Value::as_str).unwrap_or("#FFFFFF"))}else{None};
@@ -1413,6 +1433,14 @@ mod tests {
         assert!(chromium_at(temp.path(), Some(temp.path().join("missing")))
             .unwrap_err()
             .contains("SHEET_CHROMIUM"));
+    }
+    #[test]
+    fn small_machines_render_one_at_a_time() {
+        assert_eq!(render_slot_count(1), 1);
+        assert_eq!(render_slot_count(2), 1);
+        assert_eq!(render_slot_count(4), 1);
+        assert_eq!(render_slot_count(6), 2);
+        assert_eq!(render_slot_count(12), 2);
     }
     #[test]
     fn discovery_and_encoding_are_not_shell_commands() {

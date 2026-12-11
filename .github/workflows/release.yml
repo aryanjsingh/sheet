@@ -65,8 +65,37 @@ jobs:
       - run: cargo test --locked --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p xtask -p sheet-ui
       - run: cargo test --locked
         working-directory: desktop
+      # Developer ID signing and notarization are skipped when the secrets are absent,
+      # so forks still build an ad-hoc app that runs locally.
+      - name: Import the Developer ID certificate
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then echo "No certificate configured; the app stays ad-hoc signed."; exit 0; fi
+          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          security create-keychain -p actions build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions build.keychain
+          rm certificate.p12
+      - name: Store notarization credentials
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ]; then echo "No notarization credentials configured; skipping."; exit 0; fi
+          xcrun notarytool store-credentials sheet --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD"
       # The Rust app: native shell and service, the WASM editor, Chromium and ffmpeg.
       - run: cargo run --locked --manifest-path rust/Cargo.toml -p xtask -- package
+        env:
+          SHEET_CODESIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SHEET_NOTARY_PROFILE: ${{ secrets.APPLE_SIGNING_IDENTITY != '' && 'sheet' || '' }}
+          SHEET_ENTITLEMENTS: desktop/entitlements/helper.plist
       - name: End-to-end checks (API, MCP, rendering, WASM editor in Chromium)
         if: runner.os == 'macOS'
         run: python3 rust/verify/run.py --server rust/target/release/sheet-server --assets rust/ui/dist
