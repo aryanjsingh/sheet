@@ -68,7 +68,7 @@ pub fn init() {
         e.set_inner_html(&icon("rotate"));
     }
     if let Some(e) = query(".update-icon") {
-        e.set_inner_html(&icon("rotate"));
+        e.set_inner_html(&icon("download"));
     }
     let mut rail = String::new();
     for (tool, label, key, ico) in [

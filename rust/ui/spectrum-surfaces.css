@@ -106,14 +106,16 @@ dialog:not(.presentation)::backdrop { background: rgb(0 0 0 / 50%); backdrop-fil
 .shortcut-grid span { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
 .shortcut-grid span:nth-last-child(-n+2) { border-bottom: 0; }
 .shortcut-grid span:nth-child(even) { font-size: 11px; font-family: var(--mono); }
-.team-form > label:first-child { margin-top: 0; }
-.team-form label input, .team-form label .team-key { margin-top: 7px; }
-.team-key { display: flex; gap: 8px; }
-.team-key .button { flex-shrink: 0; min-width: 58px; }
-.team-colors { display: flex; gap: 10px; margin: 18px 0 8px; }
+.team-form { display: grid; gap: 12px; width: 100%; min-width: 0; }
+.team-form label { display: grid; gap: 6px; margin: 0; }
+.team-form label input, .team-form label select, .team-form label .team-key, .team-form label .team-row { margin-top: 0; }
+.team-key { display: flex; gap: 8px; align-items: center; }
+.team-key input { flex: 1; min-width: 0; }
+.team-key .button, .team-row .button { flex-shrink: 0; height: 38px; min-width: 58px; padding: 0 12px; }
+.team-colors { display: flex; gap: 10px; margin: 4px 0 0; }
 .team-colors button { width: 25px; height: 25px; border-radius: 50%; background: var(--swatch); border: 3px solid var(--menu-bg); }
 .team-colors button[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--text); }
-.team-error { color: var(--danger); font-size: 12px; }
+.team-error { color: var(--danger); font-size: 12px; margin: 0; }
 .team-error:empty { display: none; }
 
 .tip {

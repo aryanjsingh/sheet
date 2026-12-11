@@ -121,10 +121,15 @@ pub fn init() {
                 "team-login" => {
                     let _ = b.set_attribute("disabled", "");
                     crate::run(async move {
-                        let server = input("cloud-server");
+                        let raw = input("team-server");
+                        let server = if raw.trim().is_empty() {
+                            "https://sheet.cernan.co".to_owned()
+                        } else {
+                            raw.trim().to_owned()
+                        };
                         let result = api::post(
                             "/api/team/login-start",
-                            json!({"server": server.trim()}),
+                            json!({"server": server}),
                         )
                         .await;
                         let _ = b.remove_attribute("disabled");
@@ -533,27 +538,36 @@ pub async fn open_team() -> Result<(), String> {
     } else {
         string(&c["server"])
     };
-    let key_open = if c.is_null() { "" } else { " open" };
+    let legacy_hint = if c.is_null() {
+        String::new()
+    } else {
+        format!(
+            "<p class=team-hint>Currently synced via team key on <strong>{}</strong>.</p>",
+            esc(&default_server)
+        )
+    };
+    let gh_svg = "<svg width=15 height=15 viewBox=\"0 0 24 24\" fill=currentColor aria-hidden=true><path d=\"M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z\"/></svg>";
     let body = format!(
         "<div class=team-form>\
         <div class=team-card>\
-          <p class=team-section-title>Sheet Cloud (GitHub)</p>\
-          <label>Cloud server<input id=cloud-server type=url placeholder=https://sheet.cernan.co value=\"{}\" autocomplete=url></label>\
-          <button type=button class=\"button primary\" data-service=team-login>Continue with GitHub in browser</button>\
+          <p class=team-section-title>Sheet Cloud</p>\
+          <button type=button class=\"button primary team-github-btn\" data-service=team-login>{gh_svg}<span>Continue with GitHub</span></button>\
+          <p class=team-hint>Create a team or join one with a Team ID &amp; one-time passcode.</p>\
+          {legacy_hint}\
         </div>\
-        <details class=team-details{key_open}><summary>Self-hosted / shared team key</summary>\
+        <details class=team-details><summary>Self-hosted server or team key</summary>\
           <div class=team-form>\
-            <label>Server address<input id=team-server type=url placeholder=https://sheet.example value=\"{}\" autocomplete=url></label>\
-            <label>Team key<div class=team-key><input id=team-key type=password autocomplete=off placeholder=\"{}\"><button class=button data-service=team-show>Show</button></div></label>\
+            <label>Server address<input id=team-server type=url placeholder=https://sheet.cernan.co value=\"{}\" autocomplete=url></label>\
+            <label>Team key<div class=team-key><input id=team-key type=password autocomplete=off placeholder=\"{}\"><button type=button class=button data-service=team-show>Show</button></div></label>\
             <label>Your name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label>\
             <input id=team-color type=hidden value=\"{}\">\
             <div class=team-colors role=group aria-label=\"Your colour\">{swatches}</div>\
+            <button type=button class=button data-service=team-save>{}</button>\
           </div>\
         </details>\
         <p class=team-error>{}</p>\
         </div>",
         esc(&default_server),
-        esc(&string(&c["server"])),
         if c.is_null() {
             "Shared team key"
         } else {
@@ -561,18 +575,18 @@ pub async fn open_team() -> Result<(), String> {
         },
         esc(&string(&c["name"])),
         esc(current),
+        if c.is_null() { "Connect with key" } else { "Save key settings" },
         esc(&string(&data["error"]))
     );
     let actions = format!(
-        "<button class=button data-close-dialog>Cancel</button>{}<button class=\"button primary\" data-service=team-save>{}</button>",
+        "{}<button class=button data-close-dialog>Close</button>",
         if c.is_null() {
             ""
         } else {
             "<button class=\"button danger\" data-service=team-leave>Leave team</button>"
-        },
-        if c.is_null() { "Join with key" } else { "Save" }
+        }
     );
-    open_dialog("Team settings", &body, &actions);
+    open_dialog("Team", &body, &actions);
     Ok(())
 }
 pub fn presence(v: Value) {
