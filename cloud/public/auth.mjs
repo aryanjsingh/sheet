@@ -1,7 +1,6 @@
 const params = new URLSearchParams(location.search);
 const callbackUrl = params.get('callback') || '';
 const stateNonce = params.get('state') || '';
-const inviteToken = params.get('invite') || '';
 
 const el = id => document.getElementById(id);
 const show = (id, visible) => el(id).classList.toggle('hidden', !visible);
@@ -21,6 +20,7 @@ el('theme-toggle').addEventListener('click', () => {
 
 let session = null;
 let teams = [];
+let createdTeam = null;
 
 function setError(msg) {
   el('error').textContent = msg || '';
@@ -47,11 +47,22 @@ async function api(url, body, token) {
   return data;
 }
 
+function setTeamTab(tab) {
+  el('tab-create').classList.toggle('active', tab === 'create');
+  el('tab-join').classList.toggle('active', tab === 'join');
+  el('tab-create').setAttribute('aria-selected', String(tab === 'create'));
+  el('tab-join').setAttribute('aria-selected', String(tab === 'join'));
+  show('create-team-form', tab === 'create');
+  show('join-team-form', tab === 'join');
+  setError('');
+}
+el('tab-create').addEventListener('click', () => setTeamTab('create'));
+el('tab-join').addEventListener('click', () => setTeamTab('join'));
+
 el('github-btn').addEventListener('click', () => {
   const target = new URL('/api/auth/oauth/github', location.origin);
   if (callbackUrl) target.searchParams.set('callback', callbackUrl);
   if (stateNonce) target.searchParams.set('state', stateNonce);
-  if (inviteToken) target.searchParams.set('invite', inviteToken);
   setStatus('Redirecting…');
   location.href = target.toString();
 });
@@ -75,38 +86,40 @@ async function finishToDesktop(team) {
   }
   show('view-auth', false);
   show('view-teams', false);
+  show('view-created', false);
   show('view-done', true);
   setStatus('Connected');
   el('heading').textContent = `Welcome to ${team.name}`;
-  el('subtitle').textContent = 'Your team membership is active.';
+  el('subtitle').textContent = team.teamCode ? `Team ID: ${team.teamCode}` : 'Your team membership is active.';
   el('done-text').textContent = `You're in "${team.name}" as ${session.user.email || session.user.name}. Open the Sheet app and click "Sign in" in Team settings to start syncing.`;
 }
 
 function renderTeams() {
   show('view-auth', false);
   show('view-teams', true);
+  show('view-created', false);
   show('view-done', false);
   setStatus('Signed in');
-  el('kicker').textContent = 'STEP 2 · CHOOSE TEAM';
-  el('heading').textContent = teams.length ? 'Select a workspace' : 'Create your first team';
-  el('subtitle').textContent = teams.length
-    ? 'Pick a team to sync with Sheet, or create a new one.'
-    : 'Give your team a name. You can invite teammates right inside Sheet.';
+  el('kicker').textContent = 'STEP 2 · TEAM';
+  el('heading').textContent = teams.length ? 'Select, create, or join a team' : 'Create or join a team';
+  el('subtitle').textContent = 'Create a new team for a Team ID & passcode, or join with one from your team owner.';
   el('whoami').textContent = session.user.email
     ? `${session.user.name} · ${session.user.email}`
     : session.user.name;
+
   const list = el('teams-list');
   list.innerHTML = '';
+  show('teams-list-wrap', teams.length > 0);
   for (const team of teams) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'team-btn';
-    const nameSpan = document.createElement('span');
-    nameSpan.textContent = team.name;
+    const left = document.createElement('span');
+    left.textContent = team.teamCode ? `${team.name} (${team.teamCode})` : team.name;
     const roleSpan = document.createElement('span');
     roleSpan.className = 'team-role';
     roleSpan.textContent = team.role;
-    btn.append(nameSpan, roleSpan);
+    btn.append(left, roleSpan);
     btn.addEventListener('click', async () => {
       setError('');
       try { await finishToDesktop(team); } catch (e) { setError(e.message); }
@@ -118,25 +131,41 @@ function renderTeams() {
   }
 }
 
+function renderCreated(team) {
+  createdTeam = team;
+  show('view-auth', false);
+  show('view-teams', false);
+  show('view-created', true);
+  show('view-done', false);
+  setStatus('Team created');
+  el('kicker').textContent = 'TEAM READY';
+  el('heading').textContent = team.name;
+  el('subtitle').textContent = 'Your Team ID and first one-time passcode are ready.';
+  el('created-team-code').textContent = team.teamCode || '';
+  el('created-passcode').textContent = team.passcode || '';
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const prev = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = prev; }, 1400);
+  } catch {}
+}
+
+el('copy-team-code').addEventListener('click', e => copyText(el('created-team-code').textContent, e.currentTarget));
+el('copy-passcode').addEventListener('click', e => copyText(el('created-passcode').textContent, e.currentTarget));
+el('created-continue-btn').addEventListener('click', async () => {
+  if (!createdTeam) return;
+  setError('');
+  try { await finishToDesktop(createdTeam); } catch (e) { setError(e.message); }
+});
+
 async function afterAuth() {
-  if (inviteToken) {
-    try {
-      const accepted = await api('/api/cloud/invites/accept', { token: inviteToken }, session.accessToken);
-      if (accepted.team) {
-        await finishToDesktop(accepted.team);
-        return;
-      }
-    } catch (e) {
-      setError(e.message);
-    }
-  }
   const me = await api('/api/cloud/me', undefined, session.accessToken);
   session.user = me.user || session.user;
   teams = me.teams || [];
-  if (teams.length === 1 && callbackUrl && !inviteToken) {
-    await finishToDesktop(teams[0]);
-    return;
-  }
   renderTeams();
 }
 
@@ -149,6 +178,23 @@ el('create-team-form').addEventListener('submit', async e => {
     const name = el('input-team-name').value.trim();
     const { team } = await api('/api/cloud/teams', { name }, session.accessToken);
     teams.push(team);
+    renderCreated(team);
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+el('join-team-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  setError('');
+  const btn = el('join-team-btn');
+  btn.disabled = true;
+  try {
+    const teamCode = el('input-join-code').value.trim();
+    const passcode = el('input-join-passcode').value.trim();
+    const { team } = await api('/api/cloud/teams/join', { teamCode, passcode }, session.accessToken);
     await finishToDesktop(team);
   } catch (err) {
     setError(err.message);
@@ -160,7 +206,9 @@ el('create-team-form').addEventListener('submit', async e => {
 el('signout-btn').addEventListener('click', () => {
   session = null;
   teams = [];
+  createdTeam = null;
   show('view-teams', false);
+  show('view-created', false);
   show('view-auth', true);
   el('kicker').textContent = 'AUTH · WORKSPACE';
   el('heading').textContent = 'Sign in to Sheet';
@@ -194,19 +242,3 @@ el('signout-btn').addEventListener('click', () => {
     setError(err.message);
   }
 })();
-
-if (inviteToken) {
-  api(`/api/auth/invite-info?token=${encodeURIComponent(inviteToken)}`).then(info => {
-    if (!info || info.error) return;
-    const banner = el('invite-banner');
-    if (info.expired) banner.textContent = 'This team invite link has expired.';
-    else if (info.accepted) banner.textContent = 'This team invite link has already been used.';
-    else {
-      banner.textContent = info.email
-        ? `You've been invited to join "${info.teamName}" (${info.email}).`
-        : `You've been invited to join "${info.teamName}". Continue with GitHub to join.`;
-      setStatus(`Invited · ${info.teamName}`);
-    }
-    show('invite-banner', true);
-  }).catch(() => {});
-}

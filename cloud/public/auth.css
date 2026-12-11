@@ -329,6 +329,44 @@ input:focus {
   border-color: var(--line);
 }
 .btn.secondary:hover:not(:disabled) { background: var(--btn-sec-hover); color: var(--ink); }
+.btn.secondary.compact { width: auto; height: 30px; padding: 0 10px; font-size: 12px; }
+
+.mono-input {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cred-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--recess);
+  border: 1px solid var(--line);
+}
+
+.cred-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cred-label {
+  display: block;
+  font: 500 10.5px/1.2 var(--font-mono);
+  letter-spacing: 0.05em;
+  color: var(--ink-faint);
+  margin-bottom: 4px;
+}
+
+.cred-value {
+  font: 600 16px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
 
 .btn.github {
   width: 100%;

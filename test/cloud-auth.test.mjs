@@ -75,10 +75,29 @@ function createMockSupabase() {
     },
     async createTeam(user, name) {
       const id = randomUUID();
-      const team = { id, name: name.trim(), slug: `${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${id.slice(0, 6)}`, createdAt: new Date().toISOString() };
+      const teamCode = `TM-${id.replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+      const passcode = `${id.replace(/-/g, '').slice(6, 10).toUpperCase()}-${id.replace(/-/g, '').slice(10, 14).toUpperCase()}`;
+      const team = { id, name: name.trim(), slug: `${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${id.slice(0, 6)}`, teamCode, passcode, createdAt: new Date().toISOString() };
       teams.set(id, team);
       members.set(id, new Map([[user.id, { userId: user.id, email: user.email, name: user.name, role: 'owner', joinedAt: team.createdAt }]]));
       return { ...team, role: 'owner' };
+    },
+    async regeneratePasscode(teamId, actorId) {
+      const actor = await this.getMembership(teamId, actorId);
+      if (!actor || (actor.role !== 'owner' && actor.role !== 'admin')) throw Object.assign(Error('Forbidden'), { status: 403 });
+      const t = teams.get(teamId);
+      const r = randomUUID().replace(/-/g, '').toUpperCase();
+      t.passcode = `${r.slice(0, 4)}-${r.slice(4, 8)}`;
+      return { teamId: t.id, teamCode: t.teamCode, passcode: t.passcode };
+    },
+    async joinTeamWithPasscode(user, { teamCode, passcode }) {
+      const code = String(teamCode || '').trim().toUpperCase();
+      const pass = String(passcode || '').trim().toUpperCase();
+      const t = [...teams.values()].find(x => x.teamCode === code && x.passcode && x.passcode === pass);
+      if (!t) throw Object.assign(Error('Invalid Team ID or passcode'), { status: 401 });
+      t.passcode = null; // one-time use!
+      members.get(t.id).set(user.id, { userId: user.id, email: user.email, name: user.name, role: 'member', joinedAt: new Date().toISOString() });
+      return { id: t.id, name: t.name, slug: t.slug, teamCode: t.teamCode, role: 'member' };
     },
     async listTeamMembers(teamId, actorId) {
       const actor = await this.getMembership(teamId, actorId);
@@ -197,13 +216,23 @@ test('Supabase multi-tenant auth, team invites, isolation, member removal, and s
   const denied = await jsonApi(base, `/api/cloud/teams/${teamAlpha.id}/members`, { token: bob.accessToken });
   assert.equal(denied.status, 403);
 
-  // 3. Alice invites Bob to Team Alpha, Bob accepts via full invite URL.
-  const invRes = await jsonApi(base, `/api/cloud/teams/${teamAlpha.id}/invites`, { method: 'POST', token: alice.accessToken, body: { email: 'bob@example.com', role: 'member' } });
-  assert.equal(invRes.status, 201);
-  assert.ok(invRes.data.url.includes('/invite/'));
-  const accRes = await jsonApi(base, '/api/cloud/invites/accept', { method: 'POST', token: bob.accessToken, body: { token: invRes.data.url } });
-  assert.equal(accRes.status, 200);
-  assert.equal(accRes.data.team.id, teamAlpha.id);
+  // 3. Bob joins Team Alpha using Team ID + one-time passcode; Carol is rejected on reuse until Alice regenerates it.
+  assert.ok(teamAlpha.teamCode.startsWith('TM-'));
+  assert.ok(teamAlpha.passcode);
+  const joinBob = await jsonApi(base, '/api/cloud/teams/join', { method: 'POST', token: bob.accessToken, body: { teamCode: teamAlpha.teamCode, passcode: teamAlpha.passcode } });
+  assert.equal(joinBob.status, 200);
+  assert.equal(joinBob.data.team.id, teamAlpha.id);
+
+  const carol = await sb.signUp('carol@example.com', 'github', 'Carol');
+  const reuse = await jsonApi(base, '/api/cloud/teams/join', { method: 'POST', token: carol.accessToken, body: { teamCode: teamAlpha.teamCode, passcode: teamAlpha.passcode } });
+  assert.equal(reuse.status, 401, 'passcode must be strictly one-time use');
+
+  const regen = await jsonApi(base, `/api/cloud/teams/${teamAlpha.id}/passcode`, { method: 'POST', token: alice.accessToken, body: {} });
+  assert.equal(regen.status, 200);
+  assert.notEqual(regen.data.passcode, teamAlpha.passcode);
+  const joinCarol = await jsonApi(base, '/api/cloud/teams/join', { method: 'POST', token: carol.accessToken, body: { teamCode: teamAlpha.teamCode, passcode: regen.data.passcode } });
+  assert.equal(joinCarol.status, 200);
+  assert.equal(joinCarol.data.team.id, teamAlpha.id);
 
   // 4. Alice and Bob sync a design and asset inside Team Alpha; Team Beta cannot see it.
   const wsAlice = await connectWs(base, alice.accessToken, teamAlpha.id, 'd_alice');

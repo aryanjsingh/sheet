@@ -11,6 +11,26 @@ export const validTeamName = v => typeof v === 'string' && v.trim().length >= 1 
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const randomChars = len => {
+  const bytes = randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
+  return out;
+};
+const generateTeamCode = () => `TM-${randomChars(6)}`;
+const generatePasscode = () => `${randomChars(4)}-${randomChars(4)}`;
+const normalizeTeamCode = v => {
+  const raw = String(v || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!raw) return '';
+  return raw.startsWith('TM-') ? raw : `TM-${raw.replace(/^TM/, '')}`;
+};
+const normalizePasscode = v => {
+  const raw = String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (raw.length !== 8) return '';
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+};
+
 const slugify = name => {
   const base = String(name || 'team')
     .toLowerCase()
@@ -254,7 +274,7 @@ export function createSupabase({
   async function listUserTeams(userId) {
     if (!validUuid(userId)) return [];
     const rows = await rest(
-      `team_members?user_id=eq.${encodeURIComponent(userId)}&select=role,joined_at,team:teams(id,name,slug,created_at)&order=joined_at.asc`
+      `team_members?user_id=eq.${encodeURIComponent(userId)}&select=role,joined_at,team:teams(id,name,slug,team_code,created_at)&order=joined_at.asc`
     );
     return (rows || [])
       .filter(r => r.team)
@@ -262,6 +282,7 @@ export function createSupabase({
         id: r.team.id,
         name: r.team.name,
         slug: r.team.slug,
+        teamCode: r.team.team_code,
         role: r.role,
         createdAt: r.team.created_at,
         joinedAt: r.joined_at,
@@ -274,7 +295,7 @@ export function createSupabase({
     const cached = membershipCache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
     const rows = await rest(
-      `team_members?team_id=eq.${encodeURIComponent(teamId)}&user_id=eq.${encodeURIComponent(userId)}&select=team_id,user_id,role,email,display_name,team:teams(id,name,slug)&limit=1`
+      `team_members?team_id=eq.${encodeURIComponent(teamId)}&user_id=eq.${encodeURIComponent(userId)}&select=team_id,user_id,role,email,display_name,team:teams(id,name,slug,team_code,passcode)&limit=1`
     );
     const row = rows?.[0];
     const value = row && row.team ? {
@@ -285,6 +306,7 @@ export function createSupabase({
       displayName: row.display_name,
       teamName: row.team.name,
       teamSlug: row.team.slug,
+      teamCode: row.team.team_code,
     } : null;
     if (membershipCache.size > 4000) membershipCache.clear();
     membershipCache.set(key, { value, expires: Date.now() + MEMBER_TTL });
@@ -292,12 +314,21 @@ export function createSupabase({
   }
 
   async function createTeam(user, name) {
-    if (!validTeamName(name)) throw fail('Team name must be 1–80 characters', 400);
-    const cleanName = name.trim();
+    const cleanName = typeof name === 'string' && name.trim() ? name.trim() : `${user.name || 'My'}'s Team`;
+    if (!validTeamName(cleanName)) throw fail('Team name must be 1–80 characters', 400);
+    const teamCode = generateTeamCode();
+    const passcode = generatePasscode();
     const created = await rest('teams', {
       method: 'POST',
       prefer: 'return=representation',
-      body: { name: cleanName, slug: slugify(cleanName), created_by: user.id },
+      body: {
+        name: cleanName,
+        slug: slugify(cleanName),
+        team_code: teamCode,
+        passcode,
+        passcode_created_at: new Date().toISOString(),
+        created_by: user.id,
+      },
     });
     const team = created?.[0];
     if (!team?.id) throw fail('Failed to create team', 502);
@@ -313,18 +344,36 @@ export function createSupabase({
       },
     });
     invalidateMembership(team.id, user.id);
-    return { id: team.id, name: team.name, slug: team.slug, role: 'owner', createdAt: team.created_at };
+    return {
+      id: team.id,
+      name: team.name,
+      slug: team.slug,
+      teamCode: team.team_code,
+      passcode: team.passcode,
+      role: 'owner',
+      createdAt: team.created_at,
+    };
   }
 
   async function listTeamMembers(teamId, actorId) {
     const actor = await getMembership(teamId, actorId);
     if (!actor) throw fail('Not a member of this team', 403);
-    const [members, invites] = await Promise.all([
+    const canManage = actor.role === 'owner' || actor.role === 'admin';
+    const [teamRows, members, invites] = await Promise.all([
+      rest(`teams?id=eq.${encodeURIComponent(teamId)}&select=id,name,slug,team_code,passcode,passcode_used_at&limit=1`),
       rest(`team_members?team_id=eq.${encodeURIComponent(teamId)}&select=user_id,email,display_name,role,joined_at&order=joined_at.asc`),
       rest(`team_invites?team_id=eq.${encodeURIComponent(teamId)}&accepted_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=id,email,token,role,created_at,expires_at&order=created_at.desc`),
     ]);
+    const teamRow = teamRows?.[0];
     return {
-      team: { id: actor.teamId, name: actor.teamName, slug: actor.teamSlug },
+      team: {
+        id: actor.teamId,
+        name: teamRow?.name || actor.teamName,
+        slug: teamRow?.slug || actor.teamSlug,
+        teamCode: teamRow?.team_code || actor.teamCode || '',
+      },
+      passcode: canManage ? (teamRow?.passcode || null) : null,
+      passcodeUsedAt: canManage ? (teamRow?.passcode_used_at || null) : null,
       role: actor.role,
       members: (members || []).map(m => ({
         userId: m.user_id,
@@ -341,6 +390,68 @@ export function createSupabase({
         createdAt: i.created_at,
         expiresAt: i.expires_at,
       })),
+    };
+  }
+
+  async function regeneratePasscode(teamId, actorId) {
+    const actor = await getMembership(teamId, actorId);
+    if (!actor || (actor.role !== 'owner' && actor.role !== 'admin')) {
+      throw fail('Only team owners and admins can regenerate the passcode', 403);
+    }
+    const passcode = generatePasscode();
+    const updated = await rest(`teams?id=eq.${encodeURIComponent(teamId)}`, {
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: {
+        passcode,
+        passcode_created_at: new Date().toISOString(),
+        passcode_used_at: null,
+      },
+    });
+    const row = updated?.[0];
+    if (!row?.id) throw fail('Team not found', 404);
+    return { teamId: row.id, teamCode: row.team_code, passcode: row.passcode };
+  }
+
+  async function joinTeamWithPasscode(user, { teamCode, passcode }) {
+    const code = normalizeTeamCode(teamCode);
+    const pass = normalizePasscode(passcode);
+    if (!/^TM-[A-Z0-9]{6}$/.test(code)) throw fail('Enter a valid Team ID (e.g. TM-XXXXXX)', 400);
+    if (!pass) throw fail('Enter a valid 8-character Team Passcode', 400);
+    // Atomically consume the one-time passcode so at most one member can join per passcode.
+    const consumed = await rest(
+      `teams?team_code=eq.${encodeURIComponent(code)}&passcode=eq.${encodeURIComponent(pass)}&passcode=not.is.null`,
+      {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { passcode: null, passcode_used_at: new Date().toISOString() },
+      }
+    );
+    const team = consumed?.[0];
+    if (!team?.id) {
+      throw fail('Invalid Team ID or passcode. Passcodes are one-time use — ask your team owner to regenerate one.', 401);
+    }
+    const existing = await getMembership(team.id, user.id);
+    if (!existing) {
+      await rest('team_members', {
+        method: 'POST',
+        prefer: 'return=minimal',
+        body: {
+          team_id: team.id,
+          user_id: user.id,
+          email: user.email || '',
+          display_name: user.name || '',
+          role: 'member',
+        },
+      });
+    }
+    invalidateMembership(team.id, user.id);
+    return {
+      id: team.id,
+      name: team.name,
+      slug: team.slug,
+      teamCode: team.team_code,
+      role: existing?.role || 'member',
     };
   }
 
@@ -553,6 +664,8 @@ export function createSupabase({
     getMembership,
     createTeam,
     listTeamMembers,
+    regeneratePasscode,
+    joinTeamWithPasscode,
     createInvite,
     getInviteInfo,
     acceptInvite,

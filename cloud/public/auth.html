@@ -36,7 +36,6 @@
           <p class="subtitle" id="subtitle">Sync designs, live cursors, and team workspaces across every device.</p>
         </div>
 
-        <div id="invite-banner" class="banner hidden"></div>
         <div id="error" class="alert error hidden" role="alert"></div>
         <div id="notice" class="alert notice hidden"></div>
 
@@ -49,30 +48,84 @@
             <span>Continue with GitHub</span>
             <span class="arrow" aria-hidden="true">→</span>
           </button>
-          <p class="hint">Sign in with your GitHub account to create or join a Sheet team.</p>
+          <p class="hint">Sign in with GitHub to create a team or join one with a Team ID &amp; passcode.</p>
         </div>
 
-        <!-- View 2: Team selection / creation -->
+        <!-- View 2: Create or Join a team -->
         <div id="view-teams" class="stack hidden">
           <div class="account-chip" id="whoami"></div>
-          <div id="teams-list" class="teams-list"></div>
+          <div id="teams-list-wrap" class="stack hidden">
+            <span class="field-label">Your teams</span>
+            <div id="teams-list" class="teams-list"></div>
+            <div class="divider"></div>
+          </div>
+
+          <div class="segmented" role="tablist" aria-label="Team action">
+            <button type="button" class="seg active" id="tab-create" role="tab" aria-selected="true">Create team</button>
+            <button type="button" class="seg" id="tab-join" role="tab" aria-selected="false">Join team</button>
+          </div>
+
           <form id="create-team-form" class="stack">
             <label class="field">
-              <span class="field-label">Create a new team</span>
-              <div class="input-row">
-                <input id="input-team-name" type="text" maxlength="80" placeholder="Design Team" required>
-                <button type="submit" class="btn primary compact" id="create-team-btn">Create</button>
-              </div>
+              <span class="field-label">Team name</span>
+              <input id="input-team-name" type="text" maxlength="80" placeholder="Design Team" required>
             </label>
+            <button type="submit" class="btn primary" id="create-team-btn">
+              <span>Create team</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+            <p class="hint">Generates your Team ID and a one-time Team Passcode.</p>
           </form>
+
+          <form id="join-team-form" class="stack hidden">
+            <label class="field">
+              <span class="field-label">Team ID</span>
+              <input id="input-join-code" type="text" maxlength="16" placeholder="TM-A8F2K9" class="mono-input" required>
+            </label>
+            <label class="field">
+              <span class="field-label">Team passcode</span>
+              <input id="input-join-passcode" type="text" maxlength="16" placeholder="XXXX-XXXX" class="mono-input" required>
+            </label>
+            <button type="submit" class="btn primary" id="join-team-btn">
+              <span>Join team</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+            <p class="hint">Each passcode is one-time use for a single member.</p>
+          </form>
+
           <div class="divider"></div>
           <button type="button" class="btn secondary" id="signout-btn">Use a different GitHub account</button>
         </div>
 
-        <!-- View 3: Done (no desktop callback) -->
+        <!-- View 3: Newly created team credentials (Team ID + One-time Passcode) -->
+        <div id="view-created" class="stack hidden">
+          <div class="cred-box">
+            <div class="cred-row">
+              <div>
+                <span class="cred-label">TEAM ID</span>
+                <div class="cred-value" id="created-team-code"></div>
+              </div>
+              <button type="button" class="btn secondary compact" id="copy-team-code">Copy</button>
+            </div>
+            <div class="divider"></div>
+            <div class="cred-row">
+              <div>
+                <span class="cred-label">ONE-TIME PASSCODE</span>
+                <div class="cred-value" id="created-passcode"></div>
+              </div>
+              <button type="button" class="btn secondary compact" id="copy-passcode">Copy</button>
+            </div>
+          </div>
+          <p class="hint">Share both with 1 teammate to let them join. You can regenerate a new passcode anytime inside Sheet.</p>
+          <button type="button" class="btn primary" id="created-continue-btn">
+            <span>Continue to Sheet</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+
+        <!-- View 4: Done (no desktop callback) -->
         <div id="view-done" class="stack hidden">
           <p class="done-text" id="done-text"></p>
-          <div class="stack" id="done-actions"></div>
         </div>
       </section>
 

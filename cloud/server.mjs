@@ -530,6 +530,18 @@ export async function startCloud({
           sendJson(res, 201, { team });
           return;
         }
+        if (req.method === 'POST' && url.pathname === '/api/cloud/teams/join') {
+          const body = await readJsonBody(req);
+          const team = await sb.joinTeamWithPasscode(user, { teamCode: body.teamCode, passcode: body.passcode });
+          sendJson(res, 200, { team });
+          return;
+        }
+        const regenPasscodeRoute = /^\/api\/cloud\/teams\/([^/]+)\/passcode$/.exec(url.pathname);
+        if (req.method === 'POST' && regenPasscodeRoute) {
+          const result = await sb.regeneratePasscode(regenPasscodeRoute[1], user.id);
+          sendJson(res, 200, result);
+          return;
+        }
         if (req.method === 'POST' && url.pathname === '/api/cloud/invites/accept') {
           const body = await readJsonBody(req);
           let token = String(body.token || '').trim();

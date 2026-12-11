@@ -122,10 +122,9 @@ pub fn init() {
                     let _ = b.set_attribute("disabled", "");
                     crate::run(async move {
                         let server = input("cloud-server");
-                        let invite = input("cloud-invite");
                         let result = api::post(
                             "/api/team/login-start",
-                            json!({"server": server.trim(), "invite": invite.trim()}),
+                            json!({"server": server.trim()}),
                         )
                         .await;
                         let _ = b.remove_attribute("disabled");
@@ -135,7 +134,7 @@ pub fn init() {
                             return Err("Could not start sign-in".into());
                         }
                         let _ = window().open_with_url_and_target(&url, "_blank");
-                        toast("Finish sign-in in your browser, then return to Sheet", false);
+                        toast("Finish GitHub sign-in in your browser, then return to Sheet", false);
                         Ok(())
                     });
                 }
@@ -171,58 +170,18 @@ pub fn init() {
                         state::update(|s| s.team = res["status"].clone());
                         render();
                         open_team().await?;
-                        toast("Created and switched to new team", false);
+                        toast("Created team with new Team ID & passcode", false);
                         Ok(())
                     });
                 }
-                "team-invite-create" => {
+                "team-join-passcode" => {
                     let _ = b.set_attribute("disabled", "");
                     crate::run(async move {
-                        let email = input("team-invite-email");
-                        let role = input("team-invite-role");
+                        let team_code = input("team-join-code");
+                        let passcode = input("team-join-passcode");
                         let result = api::post(
                             "/api/team/cloud",
-                            json!({"op": "invite", "email": email.trim(), "role": role}),
-                        )
-                        .await;
-                        let _ = b.remove_attribute("disabled");
-                        let res = result?;
-                        let url = string(&res["url"]);
-                        if !url.is_empty() {
-                            let _ = copy(&url).await;
-                        }
-                        open_team().await?;
-                        toast("Invite created & link copied to clipboard", false);
-                        Ok(())
-                    });
-                }
-                "team-invite-copy" => {
-                    let url = b.get_attribute("data-url").unwrap_or_default();
-                    crate::run(async move { copy(&url).await });
-                }
-                "team-invite-revoke" => {
-                    let invite_id = b.get_attribute("data-invite").unwrap_or_default();
-                    let _ = b.set_attribute("disabled", "");
-                    crate::run(async move {
-                        let result = api::post(
-                            "/api/team/cloud",
-                            json!({"op": "revoke_invite", "inviteId": invite_id}),
-                        )
-                        .await;
-                        let _ = b.remove_attribute("disabled");
-                        result?;
-                        open_team().await?;
-                        toast("Invite revoked", false);
-                        Ok(())
-                    });
-                }
-                "team-invite-accept" => {
-                    let _ = b.set_attribute("disabled", "");
-                    crate::run(async move {
-                        let token = input("team-join-token");
-                        let result = api::post(
-                            "/api/team/cloud",
-                            json!({"op": "accept_invite", "token": token.trim()}),
+                            json!({"op": "join_team", "teamCode": team_code.trim(), "passcode": passcode.trim()}),
                         )
                         .await;
                         let _ = b.remove_attribute("disabled");
@@ -233,6 +192,29 @@ pub fn init() {
                         toast("Joined team!", false);
                         Ok(())
                     });
+                }
+                "team-passcode-regen" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "regenerate_passcode"}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        let pass = string(&res["passcode"]);
+                        if !pass.is_empty() {
+                            let _ = copy(&pass).await;
+                        }
+                        open_team().await?;
+                        toast("New one-time passcode generated & copied", false);
+                        Ok(())
+                    });
+                }
+                "team-copy-value" => {
+                    let value = b.get_attribute("data-copy").unwrap_or_default();
+                    crate::run(async move { copy(&value).await });
                 }
                 "team-member-remove" => {
                     let user_id = b.get_attribute("data-user").unwrap_or_default();
@@ -466,44 +448,41 @@ pub async fn open_team() -> Result<(), String> {
             })
             .unwrap_or_default();
 
-        let invites_html = acct
+        let team_code = acct
             .as_ref()
-            .map(|a| {
-                array(&a["invites"])
-                    .iter()
-                    .map(|inv| {
-                        let iid = string(&inv["id"]);
-                        let iemail = inv["email"].as_str().unwrap_or("Anyone with link");
-                        let irole = string(&inv["role"]);
-                        let iurl = string(&inv["url"]);
-                        let revoke = if can_manage {
-                            format!(
-                                "<button type=button class=\"button danger\" data-service=team-invite-revoke data-invite=\"{}\">Revoke</button>",
-                                esc(&iid)
-                            )
-                        } else {
-                            String::new()
-                        };
-                        format!(
-                            "<div class=team-member-row><div class=team-member-info><strong>{}</strong><span>Pending {} invite</span></div><div class=team-member-actions><button type=button class=button data-service=team-invite-copy data-url=\"{}\">Copy link</button>{}</div></div>",
-                            esc(iemail),
-                            esc(&irole),
-                            esc(&iurl),
-                            revoke
-                        )
-                    })
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
+            .and_then(|a| a["teamCode"].as_str())
+            .unwrap_or("");
+        let passcode = acct
+            .as_ref()
+            .and_then(|a| a["passcode"].as_str())
+            .filter(|s| !s.is_empty());
 
-        let invite_section = if can_manage {
+        let access_section = if can_manage {
+            let pass_display = match passcode {
+                Some(p) => format!(
+                    "<code>{}</code></div><div class=team-cred-actions><button type=button class=button data-service=team-copy-value data-copy=\"{}\">Copy</button><button type=button class=\"button primary\" data-service=team-passcode-regen>Regenerate</button></div>",
+                    esc(p),
+                    esc(p)
+                ),
+                None => "<code>Used — regenerate</code></div><div class=team-cred-actions><button type=button class=\"button primary\" data-service=team-passcode-regen>Regenerate</button></div>".to_owned(),
+            };
             format!(
-                "<div class=team-card><p class=team-section-title>Add someone to your team</p><div class=team-row><input id=team-invite-email type=email placeholder=\"teammate@example.com (optional)\"><select id=team-invite-role class=team-role-select><option value=member selected>Member</option><option value=admin>Admin</option></select><button type=button class=\"button primary\" data-service=team-invite-create>Invite</button></div><p class=team-hint>Creates a shareable invite link and copies it to your clipboard.</p>{}</div>",
-                if invites_html.is_empty() {
-                    String::new()
-                } else {
-                    format!("<div class=team-list>{invites_html}</div>")
-                }
+                "<div class=team-card>\
+                  <p class=team-section-title>Add a teammate (one-time passcode)</p>\
+                  <div class=team-cred-row><div class=team-cred-meta><span>Team ID</span><code>{}</code></div><div class=team-cred-actions><button type=button class=button data-service=team-copy-value data-copy=\"{}\">Copy</button></div></div>\
+                  <div class=team-cred-row><div class=team-cred-meta><span>Team Passcode</span>{pass_display}</div>\
+                  <p class=team-hint>Passcode works once for 1 member. Click Regenerate to invite the next person.</p>\
+                </div>",
+                esc(team_code),
+                esc(team_code)
+            )
+        } else if !team_code.is_empty() {
+            format!(
+                "<div class=team-card>\
+                  <div class=team-cred-row><div class=team-cred-meta><span>Team ID</span><code>{}</code></div><div class=team-cred-actions><button type=button class=button data-service=team-copy-value data-copy=\"{}\">Copy</button></div></div>\
+                </div>",
+                esc(team_code),
+                esc(team_code)
             )
         } else {
             String::new()
@@ -512,19 +491,19 @@ pub async fn open_team() -> Result<(), String> {
         let body = format!(
             "<div class=team-form>\
             <div class=team-account-bar><span>Signed in as <strong>{}</strong></span><span>{}</span></div>\
+            {access_section}\
             <div class=team-card>\
               <p class=team-section-title>Active team</p>\
               <div class=team-row><select id=team-switch>{team_options}</select><button type=button class=button data-service=team-switch-go>Switch</button></div>\
-              <div class=team-row><input id=team-new-name type=text maxlength=80 placeholder=\"New team name…\"><button type=button class=button data-service=team-create>Create team</button></div>\
             </div>\
             <div class=team-card>\
               <p class=team-section-title>Members</p>\
               <div class=team-list>{}</div>\
             </div>\
-            {invite_section}\
-            <details class=team-details><summary>Join another team or edit profile</summary>\
+            <details class=team-details><summary>Create or join another team · Profile</summary>\
               <div class=team-form>\
-                <label>Join with invite link<div class=team-row><input id=team-join-token type=text placeholder=\"https://sheet.cernan.co/invite/…\"><button type=button class=button data-service=team-invite-accept>Join</button></div></label>\
+                <label>Create team<div class=team-row><input id=team-new-name type=text maxlength=80 placeholder=\"New team name…\"><button type=button class=button data-service=team-create>Create</button></div></label>\
+                <label>Join team<div class=team-row><input id=team-join-code type=text maxlength=16 placeholder=\"TM-XXXXXX\"><input id=team-join-passcode type=text maxlength=16 placeholder=\"XXXX-XXXX\"><button type=button class=button data-service=team-join-passcode>Join</button></div></label>\
                 <label>Your display name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label>\
                 <input id=team-color type=hidden value=\"{}\">\
                 <div class=team-colors role=group aria-label=\"Your colour\">{swatches}</div>\
@@ -558,10 +537,9 @@ pub async fn open_team() -> Result<(), String> {
     let body = format!(
         "<div class=team-form>\
         <div class=team-card>\
-          <p class=team-section-title>Sheet Cloud account</p>\
+          <p class=team-section-title>Sheet Cloud (GitHub)</p>\
           <label>Cloud server<input id=cloud-server type=url placeholder=https://sheet.cernan.co value=\"{}\" autocomplete=url></label>\
-          <label>Invite link (optional)<input id=cloud-invite type=text placeholder=\"Paste a team invite link if you have one\"></label>\
-          <button type=button class=\"button primary\" data-service=team-login>Sign in / Create account in browser</button>\
+          <button type=button class=\"button primary\" data-service=team-login>Continue with GitHub in browser</button>\
         </div>\
         <details class=team-details{key_open}><summary>Self-hosted / shared team key</summary>\
           <div class=team-form>\

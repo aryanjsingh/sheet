@@ -1540,6 +1540,8 @@ impl Actor {
                     "user": me["user"],
                     "teams": me["teams"],
                     "activeTeamId": active_id,
+                    "teamCode": details.as_ref().map(|d| d["team"]["teamCode"].clone()).unwrap_or(Value::Null),
+                    "passcode": details.as_ref().map(|d| d["passcode"].clone()).unwrap_or(Value::Null),
                     "role": details.as_ref().map(|d| d["role"].clone()).unwrap_or(Value::Null),
                     "members": details.as_ref().map(|d| d["members"].clone()).unwrap_or_else(|| json!([])),
                     "invites": details.as_ref().map(|d| d["invites"].clone()).unwrap_or_else(|| json!([])),
@@ -1558,6 +1560,37 @@ impl Actor {
                 let name = string(&team["name"]).to_owned();
                 let status = self.switch_active_team(id, name).await?;
                 Ok(json!({"team": team, "status": status}))
+            }
+            "join_team" => {
+                let joined = self
+                    .cloud_request(
+                        reqwest::Method::POST,
+                        "/api/cloud/teams/join",
+                        Some(json!({
+                            "teamCode": string(&args["teamCode"]),
+                            "passcode": string(&args["passcode"]),
+                        })),
+                    )
+                    .await?;
+                let team = &joined["team"];
+                let id = string(&team["id"]).to_owned();
+                let name = string(&team["name"]).to_owned();
+                let status = self.switch_active_team(id, name).await?;
+                Ok(json!({"team": team, "status": status}))
+            }
+            "regenerate_passcode" => {
+                let team_id = self
+                    .config
+                    .as_ref()
+                    .filter(|c| c.is_account())
+                    .map(|c| c.team_id.clone())
+                    .ok_or("Sign in to a Sheet Cloud account first")?;
+                self.cloud_request(
+                    reqwest::Method::POST,
+                    &format!("/api/cloud/teams/{team_id}/passcode"),
+                    Some(json!({})),
+                )
+                .await
             }
             "switch_team" => {
                 let target_id = string(&args["teamId"]).to_owned();

@@ -588,3 +588,8 @@ details.p-section:not([open]) .p-title { color: var(--muted); }
 .team-details summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
 .team-details[open] summary { margin-bottom: 12px; }
 .team-hint { margin: 0; font-size: 12px; color: var(--muted); }
+.team-cred-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--field); }
+.team-cred-meta { display: grid; gap: 2px; min-width: 0; }
+.team-cred-meta span { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.team-cred-meta code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 600; letter-spacing: .04em; color: var(--text); }
+.team-cred-actions { display: flex; gap: 6px; flex: none; }
