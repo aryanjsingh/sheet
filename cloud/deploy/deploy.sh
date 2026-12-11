@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-# An SSH alias (aryan) locally, or a configured host name in CI.
-target="${SHEET_DEPLOY_TARGET:-aryan}"
+# An SSH alias locally, or a configured host name in CI.
+target="${SHEET_DEPLOY_TARGET:-sheet-vps}"
 printf '%s\n' 'Deploying Sheet Cloud and shared document modules'
 ssh "$target" 'sudo install -d -o ubuntu -g ubuntu /srv/sheet/app/cloud /srv/sheet/app/src/core && sudo chown -R ubuntu:ubuntu /srv/sheet/app && sudo chmod -R u+w /srv/sheet/app'
 rsync -az --delete --exclude=node_modules --exclude=data "$repo_dir/cloud/" "$target:/srv/sheet/app/cloud/"

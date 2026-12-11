@@ -114,9 +114,9 @@ asset to `PUT /assets/<fileId>/<name>` before sending the patch that uses it. Wh
 the local server for an asset it doesn't have, the local server fetches it from the cloud, caches it
 in `~/Sheet/Assets` and serves it.
 
-## Server layout (`ssh aryan`)
+## Server layout
 
-Each product on the shared server is isolated so they never interfere:
+Each product on a shared host can be isolated under `/srv`:
 
 ```
 /srv/<product>/            owned by system user <product>, no login shell
@@ -129,6 +129,4 @@ Each product on the shared server is isolated so they never interfere:
 /srv/PORTS.md              which internal port each product uses
 ```
 
-Sheet Cloud: user `sheet`, internal port `7101` on 127.0.0.1, public at
-`https://sheet.cernan.co` (the previous `https://sheet.152-67-10-79.sslip.io`
-address remains available for existing clients). A daily timer copies `data/` to `data-backups/` (14 days).
+Sheet Cloud runs as user `sheet` on `127.0.0.1:7101` behind Caddy on port 443. A daily systemd timer copies `data/` to `data-backups/` (14-day retention).

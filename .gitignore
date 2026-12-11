@@ -13,8 +13,14 @@ test-results/
 .sheet/
 .DS_Store
 *.log
+*.bak
 .env
+.env.*
+!.env.example
 .sync-stress-*/
+.claude/
+.codex/
+.opencode/
 
 # Rust desktop shell build output
 desktop/target/

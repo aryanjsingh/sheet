@@ -174,7 +174,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .p-body details > summary:hover { color: var(--text); }
 .p-field:hover, .p-dropdown:hover { background: var(--field-hover); box-shadow: inset 0 0 0 1px var(--line); }
 .p-field:focus-within, .p-color:focus-within { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2px var(--accent-soft); }
-.p-label { font-size: 10px; width: 25px; }
+.p-label { font-size: 10px; min-width: 25px; width: auto; padding: 0 6px 0 8px; white-space: nowrap; }
+.p-label:empty { min-width: 8px; width: 8px; padding: 0; }
+.p-row .button { height: 29px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
 .p-field input, .p-hex, .p-alpha { font-size: 11px; }
 .p-icon { width: 24px; height: 27px; border-radius: 6px; }
 .p-iconset .p-icon { width: 21px; }

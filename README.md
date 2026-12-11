@@ -2,37 +2,35 @@
 
 # Sheet
 
-The Rust desktop implementation and build instructions are in [rust/README.md](rust/README.md). It uses a Rust/WASM editor and native Rust service; the legacy JavaScript code below remains as a migration reference.
+**A local-first design canvas where AI agents design in real HTML & CSS, and you refine what they make.**
 
+Sheet is a native Rust + WebAssembly desktop app for macOS and Windows. AI agents build directly on your canvas through a built-in [MCP](https://modelcontextprotocol.io) server with 35 design tools while you watch every layer appear live—then you polish the layout visually, collaborate with your team in real time, and export production-ready React, Tailwind, PNG, PDF, or video.
 
-**A design canvas where AI agents design in real HTML and CSS, and you refine what they make.**
-
-Sheet runs on macOS and Windows. Agents work through an [MCP](https://modelcontextprotocol.io) server with 35 design tools, and you watch every layer appear live. Then you polish the result in a full visual editor and export production-ready React code.
-
+[![License: MIT](https://img.shields.io/badge/license-MIT-2C2C2C.svg)](LICENSE)
 ![Platform: macOS and Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-2C2C2C.svg)
 ![Rust + WASM](https://img.shields.io/badge/Rust%20%2B%20WASM-2C2C2C.svg)
 ![MCP tools: 35](https://img.shields.io/badge/MCP%20tools-35-0C8CE9.svg)
 
-<img src="docs/images/editor.png" alt="The Sheet editor: pages and layers on the left beside the tool rail, a mobile screen and a landing page on the canvas, and the design panel on the right" width="100%">
+<br>
+
+<img src="docs/images/editor.png" alt="Sheet editor: layers and pages on the left, Tidepool mobile screen and Ledgerline landing page on the canvas, floating tool dock at the bottom, and the properties inspector on the right" width="100%">
 
 </div>
 
+---
+
 ## Why Sheet
 
-Most AI design output looks generic because the agent never sees what it made and has nothing to push it toward taste. Sheet fixes both:
+Most AI design output feels generic because agents never see what they built and have no visual feedback loop. Sheet solves both:
 
-- **The canvas is the code.** Every layer is real HTML and CSS rendered by the system web view, with Chromium used for exports. What the agent writes is what you see, and what you export is what you ship.
-- **The agent sees its work.** Agents take screenshots, read exact computed styles and measure layouts, so they review their own design the way a designer would.
-- **A built-in design playbook.** Before building, the agent reads a guide that teaches good practice:
-  - a design brief first, then real fonts and small visible steps;
-  - palettes derived from a "mood";
-  - aligned lanes in repeated rows;
-  - a screenshot review against a checklist after every section.
-- **You stay in control.** Everything an agent makes is editable by hand. You get auto layout, typography, fills, borders, effects, tokens, comments, undo and export.
+- **The canvas is the code.** Every layer is real HTML and CSS rendered natively by the system WebView, with bundled headless Chromium used for pixel-exact exports. What the agent writes is what you see, and what you export is what you ship.
+- **The agent sees its work.** Agents take screenshots, read exact computed styles, and inspect layout geometry—reviewing and iterating on their own work like a designer.
+- **Built-in design playbook.** Agents read an included guide covering visual briefs, real typography, mood-driven palettes, aligned lanes, and section-by-section screenshot reviews.
+- **You stay in full control.** Everything an agent creates is immediately editable by hand with auto layout, typography, fills, gradients, borders, shadows, design tokens, comments, shared undo/redo, and one-click code export.
 
-## Designed through the MCP
+## Designed through MCP
 
-Both screens were built by a script that calls Sheet's MCP tools exactly as an agent would ([`scripts/demo.mjs`](scripts/demo.mjs)).
+Both screens below were built end-to-end by calling Sheet's MCP tools ([`scripts/demo.mjs`](scripts/demo.mjs)):
 
 <table>
 <tr>
@@ -41,65 +39,45 @@ Both screens were built by a script that calls Sheet's MCP tools exactly as an a
 </tr>
 </table>
 
-## Copy any web page
+## Workspace Dashboard
 
-Sheet comes with **Copy to Sheet**, a browser extension that copies a live web page, or one part of it, and pastes it into Sheet as editable layers.
+Manage every design in one fast, local-first workspace with live rendered previews, search, pinning, sorting, and grid or list views:
 
-- **Copy full page**, **Copy visible area**, or **Pick an element** (hover and click, <kbd>⌥⇧S</kbd>), then press <kbd>⌘V</kbd> in Sheet.
-- **Layout:** positions and sizes come from the rendered page. Flex rows and columns stay auto layout; everything else is pinned in place.
-- **Text:** text keeps its fonts, including the page's own web fonts, which are stored with your file. Mixed styles (bold words, colored links) stay exact.
-- **Images, SVG icons and gradients** come along. WebGL canvases, videos and embeds are copied as images with their transparency.
-
-**Install:** open `chrome://extensions` in Chrome, Edge, Arc or Brave. Turn on **Developer mode**, then **Load unpacked** and choose the `extension/` folder. In Sheet, **Insert → Web page…** shows the same steps.
-
-How close the copy is (the original page vs. Sheet's render of the pasted artboard, 1280px wide, pixel diff):
-
-| Page | Layers | Pixels that differ |
-|---|---|---|
-| Landing page fixture (`bench/web/landing.html`) | 84 | 0.41% |
-| Dashboard fixture (`bench/web/dashboard.html`) | 62 | 0.17% |
-| example.com | 11 | 0.29% |
-| news.ycombinator.com | 368 | 0.74% |
-| en.wikipedia.org/wiki/Typography | 1,379 | 4.6% |
-| github.com | 740 | 7.9% |
-| stripe.com | 1,351 | 10.8% |
-
-Most of the difference on the last two comes from animations (WebGL art and carousels caught at a different moment). Run `npm run bench:web -- --url https://…` to measure any page.
+<img src="docs/images/dashboard.png" alt="Sheet Dashboard showing live preview cards for Solstice Brand Kit, Pulse Analytics, and Sheet demo" width="100%">
 
 ## Features
 
 **Editor**
-- **Spectrum UI redesign:** a dark-only workspace, floating tool dock, refreshed layers and properties panels, and consistent menus, dialogs, and presentation controls.
-- **Command search:** press `⌘K` / `Ctrl+K` to find commands, open files, or locate layers on the current page. The Dashboard supports file search, pinned filters, sorting, and grid/list views. See [component sources and attribution](docs/spectrum-ui.md).
-- A canvas between docked panels, with a tool rail: move, hand, frame, rectangle, pen, text, insert and comment.
-- Paste a copied web page (see above) and it becomes an artboard at the page's exact size.
-- Click selects, double-click drills into groups, ⌘-click selects the deepest layer. Drag to move or reorder; resize with handles.
-- **Layers panel:** collapsible tree with drag-to-nest, inline rename, and hide and lock toggles.
-- **Copy link:** right-click a selected board or layer (or several selections) to copy an exact reference. Open it while Sheet is running to select and zoom to those layers, or give it to an agent: `open_file` accepts the entire URL and returns the referenced nodes. Links use existing IDs, survive renames and moves within a file, and require the file locally or through team sync; they are not public sharing links.
-- **Present boards:** use the play button in the design toolbar, **View → Present Boards**, or `⌘Enter` / `Ctrl+Enter` to review one screen at a time. Start from the selected artboard or frame, choose the current page, all pages, frames inside a board, or selected screens, and navigate with `←` / `→` or the screen list. Screens follow page and layer order; hidden screens are skipped. Selecting a frame inside an overview board starts with that board's direct frames; select a subset to leave out headers or alternate versions. Fit the whole screen, inspect at actual size with scrolling, or enter fullscreen. `Esc` leaves fullscreen first; outside fullscreen it returns to the editor with its selection and canvas position preserved.
-- **Share presentation:** click **Share** beside the play button, or use **Share** inside presentation mode. Choose screens, a title, and an expiry, then create a view-only link anyone can open. Sharing from presentation mode starts with its current screen set. Links contain a fixed image snapshot; later edits, hidden layers, source files, and team credentials are not included. Copy or open a link, or stop sharing it from the same dialog. The MCP section also provides sharing controls. Requires an updated Sheet Cloud server. See [sharing and security details](docs/presentation-sharing.md).
-- **Design panel sections:**
-  - Layout (Fixed / Fit / Fill sizing, rotation, flip);
-  - Flex (a 3×3 alignment grid, gap, padding);
-  - Radius, Blending, Fill (solid / gradient / image);
-  - Text (live font picker), Underline, Border, Shadow, Inner shadow, Filters;
-  - Selection colors and Export presets.
-- **Canvas feedback:** a dashed parent outline, gap and padding marks, and a size badge that shows sizing ("358 × Fill 1006.5").
-- **More:** design tokens in the Theme tab, comment threads, undo and redo across your edits and the agent's, and a live code view.
+- **Native Rust + WASM speed:** Tauri desktop shell, in-process Rust HTTP/MCP server, and a WebAssembly editor with no Node or Electron runtime overhead.
+- **Dark Spectrum UI:** Floating bottom tool dock, collapsible panels (`⌘\` with an instant on-canvas restore pill), refreshed layers/pages tree, and a full properties inspector.
+- **Command search (`⌘K` / `Ctrl+K`):** Jump to any command, file, or nested layer on the current page.
+- **Direct manipulation:** Click to select, double-click to drill into frames, `⌘`-click to pick the deepest layer, drag to move or reorder in flex containers, and resize with live dimension badges.
+- **Properties inspector:** Layout (Fixed / Fit / Fill, rotation, flip, min/max constraints), Auto Layout (3×3 alignment grid, gap, padding, wrap), Radius, Blending, Fills (solid / gradient / image), Typography with live Google Fonts picker, Borders, Shadows, Filters, Design Tokens, Comments, and live Code view.
+- **Present & share:** Press `⌘Enter` / `Ctrl+Enter` to present artboards or frames with keyboard navigation, fit/100% toggle, and fullscreen. Click **Share** to publish view-only snapshot links with configurable expiry and instant revocation ([details](docs/presentation-sharing.md)).
+- **Copy link:** Right-click any layer or selection to copy a direct link that opens Sheet straight to those nodes—or hand the link to an agent via `open_file`.
 
-**For agents (MCP)**
-- **35 tools** over streamable HTTP at `http://127.0.0.1:4317/mcp`, plus the native `sheet-mcp` stdio bridge.
-- A **working indicator** shows which boards an agent is editing, and recent agent calls appear in the panel.
-- Images from local paths, remote URLs or data URLs are copied into your files, so designs never break when links change.
+**For AI agents (MCP)**
+- **35 design tools** served over streamable HTTP at `http://127.0.0.1:4317/mcp`, plus a native `sheet-mcp` stdio bridge.
+- Live **working indicators** on boards an agent is actively editing and an activity log in the panel.
+- Local, remote, and data-URL images are copied directly into `~/Sheet/Assets/` so designs stay self-contained.
 
 **Export**
-- React JSX with **inline styles** or **Tailwind v4** classes (`pt-6.75`, `text-sm/4.5`, `rounded-md` and so on).
-- PNG, JPG, WebP, AVIF, PDF and SVG, plus **MP4 / WebM** video (frame-exact, encoded with a bundled ffmpeg).
-- Multi-board PDFs, and export presets saved per layer.
+- **Code:** React JSX with inline styles or Tailwind v4 classes, HTML, and CSS.
+- **Media:** PNG, JPG, WebP, AVIF, SVG, single or multi-board PDF, and frame-exact MP4 / WebM video via bundled ffmpeg.
+
+## Copy any web page
+
+Sheet includes **Copy to Sheet**, a Chrome/Arc/Brave/Edge extension that copies any live web page—or a single element—and pastes it directly into Sheet as editable layers.
+
+- **Copy full page**, **Copy visible area**, or **Pick an element** (<kbd>⌥⇧S</kbd>), then paste with <kbd>⌘V</kbd> in Sheet.
+- Preserves flex layouts, rendered geometry, web fonts, mixed text runs, images, SVGs, and gradients.
+- **Install:** open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the [`extension/`](extension/) folder.
 
 ## Quick start
 
-Build the Rust desktop app with the instructions in [rust/README.md](rust/README.md). The new app uses a Rust/WASM editor and an in-process Rust service. Its standalone bundle includes Chromium and ffmpeg for exports and does not require Node or Electron.
+### Build & install the desktop app
+
+Install Rust with the WebAssembly target and `wasm-bindgen-cli`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -107,20 +85,20 @@ cargo install wasm-bindgen-cli --version 0.2.128 --locked
 cargo run --manifest-path rust/Cargo.toml -p xtask -- package --install
 ```
 
-Set `SHEET_CHROMIUM` and `SHEET_FFMPEG` to existing rendering executables if the repository's cached engines are absent. Then open **Sheet** in `~/Applications`. Opening the app starts the editor and MCP service; quitting flushes changes and stops both.
+Set `SHEET_CHROMIUM` and `SHEET_FFMPEG` if you want to bundle existing local Chromium/ffmpeg binaries. See [rust/README.md](rust/README.md) for full build options and [docs/release-signing.md](docs/release-signing.md) for macOS Developer ID signing and notarization.
 
-For browser development, build the editor assets and run the native service:
+### Run in browser (development)
 
 ```sh
 cargo run --manifest-path rust/Cargo.toml -p xtask -- assets
 cargo run --manifest-path rust/Cargo.toml -p sheet-server -- --assets-dir rust/ui/dist
 ```
 
-Open <http://127.0.0.1:4317>. Current verification results and remaining parity checks are recorded in [rust/verify/PARITY.md](rust/verify/PARITY.md). Existing GitHub release downloads predate this rewrite.
+Then open <http://127.0.0.1:4317>.
 
-## Connect an agent
+## Connect an AI agent
 
-Sheet's MCP server is live while the app is open.
+Sheet's MCP server runs automatically while the app is open (`http://127.0.0.1:4317/mcp`).
 
 **Claude Code**
 ```bash
@@ -133,58 +111,50 @@ claude mcp add --transport http --scope user sheet http://127.0.0.1:4317/mcp
 url = "http://127.0.0.1:4317/mcp"
 ```
 
-**Cursor, Windsurf and other clients**
+**Cursor, Windsurf, and other MCP clients**
 ```json
-{ "mcpServers": { "sheet": { "type": "http", "url": "http://127.0.0.1:4317/mcp" } } }
+{
+  "mcpServers": {
+    "sheet": {
+      "type": "http",
+      "url": "http://127.0.0.1:4317/mcp"
+    }
+  }
+}
 ```
 
-Clients that only launch stdio servers can run the bundled `Contents/MacOS/sheet-mcp` executable.
+Clients that only support stdio can launch the bundled `sheet-mcp` binary (`Contents/MacOS/sheet-mcp` on macOS).
 
-Then ask your agent something like:
+Try asking your agent:
+> Read the Sheet guide, then design a mobile home screen for a neighborhood coffee roaster.
 
-> Read the Sheet guide, then design the home screen of a mobile app for a neighborhood bakery.
+## Team sync & Sheet Cloud
 
-## Team sync
+Collaborate in real time across multiple machines—manual edits and MCP agent edits sync automatically with live teammate cursors and offline-first durability:
 
-Several people can work in the same files at once, each in their own Sheet: every change, made by hand or by an agent through MCP, reaches everyone's canvas within a moment, and each person's cursor shows on the others' screens with their name.
+- **GitHub sign-in & teams:** Open **Team** from the status pill (bottom-left of the editor or top of the Dashboard) and sign in with GitHub via Sheet Cloud (backed by Supabase Auth & Storage).
+- **Team ID + one-time passcode:** Creating a team generates a **Team ID** and a one-time **Team Passcode**. Share both with a teammate to let them join; passcodes are consumed on use and can be regenerated anytime by team owners/admins.
+- **Local-first & offline-ready:** Every machine keeps a full local copy in `~/Sheet`. Edits made offline replay automatically on reconnect, undo reverts only your own changes, and deleted files remain in cloud trash for 30 days.
+- **Self-hosted mode:** You can also point Sheet at your own `cloud/` instance using either Supabase or a simple shared team key. See [`cloud/README.md`](cloud/README.md), [`docs/team-sync.md`](docs/team-sync.md), and [`docs/networking.md`](docs/networking.md).
 
-- Each laptop keeps a full copy in `~/Sheet`, so agents stay fast and work done offline is sent when the connection returns.
-- A small server, **Sheet Cloud** (`cloud/`), orders the changes and stores the files. Access is one shared team key; there are no accounts.
-- Undo only reverts your own changes. Deleted files stay in the server's trash for 30 days.
-
-**Join a team:** open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel (on any system), enter the server address, the team key and your name, and pick a colour. Your files are shared with the team and theirs appear in your Dashboard.
-
-**Run your own server:** see [`cloud/README.md`](cloud/README.md) and [`docs/team-sync.md`](docs/team-sync.md). `cloud/deploy/setup-server.sh` prepares an Ubuntu server (Caddy for HTTPS, a hardened service, daily backups) and `cloud/deploy/deploy.sh` ships updates.
-
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
-    A[AI agent] -- MCP over HTTP --> S[Sheet server<br/>127.0.0.1:4317]
-    E[Editor<br/>Sheet.app window] -- edits + live updates --> S
-    S -- layout, screenshots, exports --> C[Headless Chromium]
-    S -- JSON + images --> D[(~/Sheet)]
+    A[AI Agent] -- MCP over HTTP / stdio --> S[Sheet Server<br/>127.0.0.1:4317]
+    E[Sheet Desktop<br/>Tauri + Rust/WASM UI] -- edits + live SSE --> S
+    S -- screenshots & exports --> C[Headless Chromium + ffmpeg]
+    S -- JSON + Assets --> D[(~/Sheet)]
+    S -- optional WSS / HTTPS --> CL[Sheet Cloud + Supabase]
 ```
 
-- **One document model, one renderer.** The editor, screenshots and exports all render layers with the same function (`rust/core/src/render.rs`), so the canvas, the agent's screenshots and your exports always agree.
-- **HTML goes in, layers come out.** `write_html` parses an agent's HTML into editable layers: frames, text, rectangles and SVGs. Styles are normalized into a clean stored form, for example gradients in `oklab`, hex colors, and padding folded into the smallest set of properties.
-- **Pixel-accurate text.** Text baselines and hug widths are snapped the way a design tool expects, not left to browser rounding.
-
-## Your files
-
-Everything Sheet saves lives in one folder, `~/Sheet` (File → Show Files in Finder):
-
-| Folder | What's inside |
-|---|---|
-| `Designs/` | one `.json` per design, named `<design name> (<id>).json` |
-| `Assets/` | images used in your designs |
-| `Exports/` | everything exported, from the editor or by agents |
-| `Backups/` | a daily copy of `Designs/`, kept for 14 days |
+- **One document model, one renderer.** The canvas, agent screenshots, presentation viewer, and image/PDF/JSX exports all render from [`rust/core/src/render.rs`](rust/core/src/render.rs), so what you see always matches what exports.
+- **Local storage (`~/Sheet`):** `Designs/` (one JSON file per design), `Assets/` (embedded images), `Exports/`, and `Backups/` (14-day rolling daily backups).
 
 ## MCP tools
 
 | Area | Tools |
-|---|---|
+| --- | --- |
 | Files & pages | `list_files` `open_file` `create_file` `create_page` `rename_pages` |
 | Reading | `get_basic_info` `get_selection` `get_node_info` `get_children` `get_tree_summary` `get_computed_styles` `find_nodes` `get_fill_image` `get_font_family_info` `get_guide` |
 | Seeing | `get_screenshot` `get_jsx` |
@@ -193,58 +163,48 @@ Everything Sheet saves lives in one folder, `~/Sheet` (File → Show Files in Fi
 | Comments | `list_comment_threads` `get_comment_thread` `list_comment_thread_authors` `set_comment_thread_status` |
 | Export | `export` `export_combined_pdf` |
 
-Guides for agents (`get_guide`): `sheet-mcp-instructions`, `mobile-status-bar`, `figma-import`, `image-generation`.
-
 ## Keyboard shortcuts
 
 | Keys | Action | Keys | Action |
-|---|---|---|---|
-| `V` `H` | Move, hand | `⌘D` | Duplicate |
-| `F` `R` `P` `T` | Frame, rectangle, pen, text | `⌘G` / `⇧⌘G` | Group / ungroup |
-| `C` | Comment | `⇧A` | Wrap in flex |
-| `⇧1` / `⇧2` | Zoom to fit / to selection | `⌥C` | Clip content |
-| `⌘Z` / `⇧⌘Z` | Undo / redo | `⌘⌥C` | Code view |
-| `⌘\` | Hide panels | `⇧⌘K` | Add image |
-| `⌘Enter` / `Ctrl+Enter` | Present boards | `←` / `→` | Previous / next screen in presentation |
-| `Home` / `End` | First / last presented screen | `Esc` | Exit presentation |
+| --- | --- | --- | --- |
+| `V` `H` | Move, Hand | `⌘K` | Command search |
+| `F` `R` `P` `T` | Frame, Rectangle, Pen, Text | `⌘T` / `⌘W` | New file / Close tab |
+| `C` | Comment | `⌘D` | Duplicate |
+| `⇧1` / `⇧2` / `⌘0` | Fit all / Fit selection / 100% | `⌘G` / `⇧⌘G` | Group / Ungroup |
+| `⌘Z` / `⇧⌘Z` | Undo / Redo | `⇧A` | Wrap in auto layout |
+| `⌘\` | Hide / show panels | `⌘⌥C` | Toggle code view |
+| `⌘Enter` | Present boards | `Esc` | Exit presentation / select parent |
 
-On Windows, the app's menu commands use shortcuts: `Ctrl+T` new file, `Ctrl+W` close tab, `Ctrl+Shift+W` close window, `Ctrl+R` reload Sheet, `Ctrl+Shift+O` show files in Explorer, `F11` fullscreen, `Ctrl+Shift+I` developer tools.
+Use `Ctrl` in place of `⌘` on Windows.
 
 ## Development
 
-See [Rust build, packaging and verification instructions](rust/README.md). The npm commands `start`, `app`, `build:app`, `package`, `setup`, and `mcp` invoke Cargo for convenience. Rust builds do not require npm.
-
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p xtask
+cargo test --manifest-path rust/Cargo.toml -p sheet-core -p sheet-server -p sheet-mcp -p sheet-ui -p xtask
 cargo check --manifest-path rust/Cargo.toml -p sheet-ui --target wasm32-unknown-unknown
-python3 rust/verify/run.py
+npm test
 ```
 
 ### Project layout
 
 ```
-rust/core/    document model, HTML/CSS/SVG import, rendering and JSX export
-rust/server/  native HTTP/MCP, persistence, undo, assets, sync and rendering
-rust/ui/      Rust/WASM editor, canvas, inspector, dashboard and dialogs
-rust/mcp/     native stdio MCP bridge
-rust/xtask/   Rust build and standalone packaging tool
-rust/verify/ isolated API and browser verification harness
-desktop/     Tauri native window, menu, in-process server and updater
-public/       shared styles, icons and legacy editor reference
-extension/    optional browser extension (retained separately)
-src/, app/    legacy JavaScript implementation retained for parity comparisons
+rust/core/      Document model, HTML/CSS/SVG import, rendering, and JSX/Tailwind export
+rust/server/    Native HTTP/MCP server, persistence, undo, assets, team sync, and rendering
+rust/ui/        Rust/WASM editor, canvas, inspector, dashboard, and presentation UI
+rust/mcp/       Native stdio-to-HTTP MCP bridge
+rust/xtask/     Build, asset bundling, signing, notarization, and packaging CLI
+desktop/        Tauri native shell, menus, window chrome, and auto-updater
+cloud/          Sheet Cloud real-time sync, GitHub/Supabase auth, and presentation server
+supabase/       Database schema and RLS migrations for multi-tenant teams & storage
+extension/      "Copy to Sheet" browser extension
+docs/           Architecture, sync, networking, signing, and rendering documentation
 ```
 
-The legacy tests and benchmarks remain available through their existing scripts; the previous application commands are prefixed with `legacy:`. Their earlier benchmark figures above describe the reference implementation and have not yet been re-established for the Rust rewrite. The optional browser extension and separately hosted Sheet Cloud server remain separate projects.
+## Contributing & Security
 
-## Roadmap
-
-- Components and instances
-- Editing pen paths point by point
-- Sharing beyond the team
-- Linux builds
+- Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT © aryanjsingh. The Spectrum UI tokens adapted into the interface are
-Apache-2.0; see [third-party/spectrum-ui](/aryanjsingh/sheet/tree/main/third-party/spectrum-ui).
+MIT © [aryanjsingh](https://github.com/aryanjsingh). The Spectrum UI tokens adapted into the interface are Apache-2.0; see [third-party/spectrum-ui](third-party/spectrum-ui).

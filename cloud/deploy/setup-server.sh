@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' 'Configuring Sheet Cloud on aryan'
-ssh aryan 'sudo bash -s' <<'REMOTE'
+target="${SHEET_DEPLOY_TARGET:?Set SHEET_DEPLOY_TARGET to your SSH host or alias}"
+domain="${SHEET_DOMAIN:?Set SHEET_DOMAIN to your public hostname (e.g. sheet.example.com)}"
+printf 'Configuring Sheet Cloud on %s (%s)\n' "$target" "$domain"
+ssh "$target" "SHEET_DOMAIN=$(printf '%q' "$domain") sudo -E bash -s" <<'REMOTE'
 set -euo pipefail
+domain="${SHEET_DOMAIN}"
 printf '%s\n' 'Writing the shared Caddy imports and Sheet site'
 install -d -m 0755 /etc/caddy/sites
 cat > /etc/caddy/Caddyfile <<'CADDY'
 import /etc/caddy/sites/*.caddy
 CADDY
-cat > /etc/caddy/sites/sheet.caddy <<'CADDY'
-sheet.cernan.co, sheet.152-67-10-79.sslip.io {
+cat > /etc/caddy/sites/sheet.caddy <<CADDY
+${domain} {
     encode gzip zstd
     reverse_proxy 127.0.0.1:7101
     log {
@@ -26,7 +29,7 @@ printf '%s\n' 'Recording the internal port'
 touch /srv/PORTS.md
 if ! grep -q 'Sheet Cloud' /srv/PORTS.md; then
     if [[ ! -s /srv/PORTS.md ]]; then printf '| Product | Internal address | Public host |\n| --- | --- | --- |\n' > /srv/PORTS.md; fi
-    printf '| Sheet Cloud | 127.0.0.1:7101 | sheet.cernan.co (legacy: sheet.152-67-10-79.sslip.io) |\n' >> /srv/PORTS.md
+    printf '| Sheet Cloud | 127.0.0.1:7101 | %s |\n' "$domain" >> /srv/PORTS.md
 fi
 printf '%s\n' 'Preparing private environment and data directories'
 install -d -o sheet -g sheet -m 0750 /srv/sheet/data /srv/sheet/data-backups
@@ -96,5 +99,5 @@ systemctl enable sheet-cloud.service
 systemctl enable --now sheet-cloud-backup.timer
 if [[ -f /srv/sheet/app/cloud/server.mjs ]]; then systemctl restart sheet-cloud.service; fi
 printf 'Team key: %s\n' "$(sed -n 's/^SHEET_TEAM_KEY=//p' /srv/sheet/sheet.env | tail -n 1)"
-printf '%s\n' 'Public URL: https://sheet.cernan.co'
+printf 'Public URL: https://%s\n' "$domain"
 REMOTE

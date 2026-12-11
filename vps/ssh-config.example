@@ -1,9 +1,0 @@
-# Optional local SSH configuration. This file has not been installed.
-# Existing repository deploy scripts use a separate alias, aryan.
-Host sheet-vps
-    HostName 152.67.10.79
-    User ubuntu
-    Port 22
-    IdentityFile ~/.ssh/agni-rsi
-    IdentitiesOnly yes
-    StrictHostKeyChecking yes
