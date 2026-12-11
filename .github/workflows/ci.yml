@@ -23,6 +23,22 @@ jobs:
       - run: npx playwright install --only-shell chromium
       # Match release checks: platform/process integration tests need isolated timing.
       - run: node --test --test-concurrency=1 "test/*.test.mjs"
+  # Known advisories in npm and cargo dependencies fail the build instead of waiting for a user to find them.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm ci --ignore-scripts && npm audit --audit-level=high
+        working-directory: cloud
+      - uses: taiki-e/install-action@cargo-audit
+      - run: cargo audit --file rust/Cargo.lock
+      - run: cargo audit --file desktop/Cargo.lock
   # The Rust app on each platform: unit tests, the WASM editor, a packaged standalone build,
   # then the real window on a throwaway data folder.
   desktop:

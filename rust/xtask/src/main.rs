@@ -186,11 +186,15 @@ fn package(root: &Path, debug: bool) -> Result<PathBuf> {
         fs::write(app.join("Contents/PkgInfo"), "APPL????")?;
         let icon = root.join("dist/release-icon/Sheet.icns");
         if icon.is_file() { fs::copy(icon, resources.join("Sheet.icns"))?; }
-        execute(Command::new("codesign").args(["--force", "--deep", "-s", "-"]).arg(&app))?;
-        execute(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&app))?;
+        sign_macos(&app)?;
         let zip = out.join(archive_name(version, env::consts::OS, env::consts::ARCH)?);
         if zip.exists() { fs::remove_file(&zip)?; }
         execute(Command::new("ditto").args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip))?;
+        // Notarization needs a Developer ID signature; it is skipped without credentials.
+        if notarize_macos(&zip, &app)? {
+            if zip.exists() { fs::remove_file(&zip)?; }
+            execute(Command::new("ditto").args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip))?;
+        }
         println!("Archive: {}", zip.display());
     } else if cfg!(windows) {
         let zip = out.join(archive_name(version, env::consts::OS, env::consts::ARCH)?);
@@ -204,6 +208,118 @@ fn package(root: &Path, debug: bool) -> Result<PathBuf> {
     println!("Standalone Rust app: {}", app.display());
     Ok(app)
 }
+/// Sign the app for macOS. The default stays ad-hoc (`-`), which needs nothing.
+/// With SHEET_CODESIGN_IDENTITY set to a Developer ID Application identity the
+/// nested code is signed first with the hardened runtime, then the bundle, so
+/// notarization can accept it. SHEET_ENTITLEMENTS may point at a plist for the
+/// nested helpers (Chromium needs JIT entitlements).
+fn sign_macos(app: &Path) -> Result<()> {
+    let identity = env::var("SHEET_CODESIGN_IDENTITY").unwrap_or_else(|_| "-".into());
+    if identity.is_empty() || identity == "-" {
+        execute(Command::new("codesign").args(["--force", "--deep", "-s", "-"]).arg(app))?;
+        execute(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(app))?;
+        return Ok(());
+    }
+    let entitlements = env::var_os("SHEET_ENTITLEMENTS").map(PathBuf::from).filter(|p| p.is_file());
+    for item in code_items(app)? {
+        let mut command = Command::new("codesign");
+        command
+            .args(["--force", "--timestamp", "--options", "runtime", "-s"])
+            .arg(&identity);
+        if item.is_file() {
+            if let Some(entitlements) = &entitlements {
+                command.arg("--entitlements").arg(entitlements);
+            }
+        }
+        execute(command.arg(&item))?;
+    }
+    execute(
+        Command::new("codesign")
+            .args(["--force", "--timestamp", "--options", "runtime", "-s"])
+            .arg(&identity)
+            .arg(app),
+    )?;
+    execute(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(app))?;
+    Ok(())
+}
+
+/// Notarize the zipped app and staple the ticket, when credentials are present.
+/// Returns whether the archive must be rebuilt afterwards.
+fn notarize_macos(zip: &Path, app: &Path) -> Result<bool> {
+    let profile = env::var_os("SHEET_NOTARY_PROFILE").filter(|p| !p.is_empty());
+    let apple = ["APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_SPECIFIC_PASSWORD"].map(env::var_os);
+    if profile.is_none() && apple.iter().any(Option::is_none) {
+        return Ok(false);
+    }
+    if env::var("SHEET_CODESIGN_IDENTITY").map_or(true, |i| i.is_empty() || i == "-") {
+        return Err("Notarization needs SHEET_CODESIGN_IDENTITY set to a Developer ID Application identity.".into());
+    }
+    let mut command = Command::new("xcrun");
+    command.args(["notarytool", "submit"]).arg(zip).arg("--wait");
+    if let Some(profile) = profile {
+        command.args(["--keychain-profile"]).arg(profile);
+    } else if let [Some(id), Some(team), Some(password)] = apple {
+        command
+            .arg("--apple-id").arg(id)
+            .arg("--team-id").arg(team)
+            .arg("--password").arg(password);
+    }
+    execute(&mut command)?;
+    execute(Command::new("xcrun").args(["stapler", "staple"]).arg(app))?;
+    execute(Command::new("xcrun").args(["stapler", "validate"]).arg(app))?;
+    Ok(true)
+}
+
+/// Every nested bundle and Mach-O executable inside an app, deepest first, so a
+/// signature is never invalidated by signing something it contains.
+fn code_items(app: &Path) -> Result<Vec<PathBuf>> {
+    let mut items = Vec::new();
+    let mut stack = vec![app.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                let bundle = matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("app" | "framework" | "bundle" | "xpc" | "dylib")
+                );
+                stack.push(path.clone());
+                if bundle && path != app {
+                    items.push(path);
+                }
+            } else if kind.is_file() && is_mach_o(&path) {
+                items.push(path);
+            }
+        }
+    }
+    items.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+    items.dedup();
+    Ok(items)
+}
+
+fn is_mach_o(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = fs::File::open(path) else { return false };
+    let mut magic = [0u8; 4];
+    if file.read_exact(&mut magic).is_err() {
+        return false;
+    }
+    matches!(
+        magic,
+        [0xce, 0xfa, 0xed, 0xfe]
+            | [0xfe, 0xed, 0xfa, 0xce]
+            | [0xcf, 0xfa, 0xed, 0xfe]
+            | [0xfe, 0xed, 0xfa, 0xcf]
+            | [0xca, 0xfe, 0xba, 0xbe]
+            | [0xca, 0xfe, 0xba, 0xbf]
+    )
+}
+
 fn node_target<'a>(os: &'a str, arch: &'a str) -> (&'a str, &'a str) {
     let platform = match os { "macos" => "darwin", "windows" => "win32", other => other };
     let arch = match arch { "aarch64" => "arm64", "x86_64" => "x64", other => other };
@@ -260,6 +376,46 @@ mod tests {
         assert!(archive_name("1.2.0", "windows", "aarch64").is_err());
         assert_eq!(node_target("macos", "aarch64"), ("darwin", "arm64"));
         assert_eq!(node_target("windows", "x86_64"), ("win32", "x64"));
+    }
+    fn scratch_dir() -> PathBuf {
+        let dir = env::temp_dir().join(format!("sheet-xtask-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    #[test]
+    fn signing_finds_nested_macho_innermost_first() {
+        let temp = scratch_dir();
+        let app = temp.join("Sheet.app/Contents");
+        let helper = app.join("Frameworks/Helper.app/Contents/MacOS/Helper");
+        let main = app.join("MacOS/Sheet");
+        for path in [&helper, &main] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // 64-bit Mach-O little endian.
+            fs::write(path, [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]).unwrap();
+        }
+        fs::create_dir_all(app.join("Resources")).unwrap();
+        fs::write(app.join("Resources/data.json"), b"{}").unwrap();
+        let items = code_items(&temp.join("Sheet.app")).unwrap();
+        let helper_at = items.iter().position(|p| p == &helper).unwrap();
+        let main_at = items.iter().position(|p| p == &main).unwrap();
+        assert!(helper_at < main_at, "nested code is signed before its container");
+        assert!(items.contains(&app.join("Frameworks/Helper.app")));
+        assert!(!items.iter().any(|p| p.ends_with("data.json")));
+        fs::remove_dir_all(temp).unwrap();
+    }
+    #[test]
+    fn mach_o_magics_are_recognized() {
+        let temp = scratch_dir();
+        for magic in [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]] {
+            let path = temp.join("binary");
+            fs::write(&path, magic).unwrap();
+            assert!(is_mach_o(&path));
+        }
+        let text = temp.join("text");
+        fs::write(&text, b"#!/bin/sh\n").unwrap();
+        assert!(!is_mach_o(&text));
+        assert!(!is_mach_o(&temp.join("missing")));
+        fs::remove_dir_all(temp).unwrap();
     }
     #[test]
     fn app_metadata_does_not_depend_on_node_or_electron() {

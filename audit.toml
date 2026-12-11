@@ -1,0 +1,6 @@
+# RustSec configuration for `cargo audit`, which CI runs against rust/ and desktop/.
+[advisories]
+# glib 0.18 (RUSTSEC-2024-0429) arrives through Tauri's Linux GTK stack. Sheet
+# ships macOS and Windows builds only, and the fix needs a newer gtk-rs than the
+# current Tauri release allows. Re-check this when Tauri updates.
+ignore = ["RUSTSEC-2024-0429"]

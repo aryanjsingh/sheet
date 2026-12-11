@@ -117,8 +117,12 @@ export async function createWorkspace(paths, { origin = 'http://127.0.0.1:4317',
       const saved = await fs.stat(path.join(filesDir, name));
       if (previous && previous !== name) {
         const old = await fs.stat(path.join(filesDir, previous)).catch(() => null);
-        // Case-only renames can refer to the same file on Windows and Mac; don't delete the new save.
-        if (old && (old.dev !== saved.dev || old.ino !== saved.ino)) await fs.rm(path.join(filesDir, previous), { force: true });
+        // Only a case-only rename can make the old name refer to the new save (Windows and
+        // the default Mac volume are case-insensitive). Comparing dev/ino cannot tell them
+        // apart there: Windows reports ino 0 for every file. Any other rename leaves a
+        // distinct old file that must go, or it shadows the fresh save.
+        const sameFile = previous.toLowerCase() === name.toLowerCase();
+        if (old && !sameFile) await fs.rm(path.join(filesDir, previous), { force: true });
       }
       fileNames.set(file.id, name);
       stamps.set(file.id, { name, size: saved.size, mtimeMs: saved.mtimeMs, summary: fileSummary(file) });

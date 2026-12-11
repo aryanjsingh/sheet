@@ -1,21 +1,19 @@
-# Sheet 2.0.1
+# Sheet 2.1.0
 
-**A cool, quiet Dashboard.** Sheet 2.0.0 could keep your Mac busy and warm, and use close to a gigabyte of memory, just from showing the Dashboard. This update fixes that.
+**Smaller machines stay cool, and the public repo is ready to build on.**
 
-- **Thumbnails without the heat.** Each Dashboard thumbnail started a hidden browser twice for every artboard in the file, about two launches a second while the Dashboard was open. That kept macOS system services such as `tccd` and `fontd` near full CPU even though Sheet itself looked idle. A thumbnail now uses one browser and a single capture, however many artboards the file has. On a 333-artboard design, its thumbnail went from 666 browser launches over several minutes to one launch and under 3 seconds.
-- **Thumbnails are remembered.** Thumbnails are saved in your Sheet folder (`.sheet/cache/file-previews`) and drawn again only after that file changes. Reopening Sheet shows them instantly, with no rendering at all: 52 thumbnails load in 0.3 seconds.
-- **Scrolling away stops the work.** A thumbnail that is no longer needed, because you scrolled past it or opened a file, stops rendering straight away instead of finishing in the background. Only one thumbnail renders at a time.
-- **Quitting is quick and leaves nothing behind.** Quitting no longer waits for thumbnails or exports in progress, and it ends any rendering browser or video encoder it started. Before, quitting while a thumbnail was rendering could wait a long time, and could leave hidden browsers running and holding memory after the app closed.
-
-The first time you open the Dashboard after updating, each file's thumbnail is drawn once.
-
-**Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over. Versions 1.1.4 and earlier need a manual install once.
+- **One render at a time on small machines.** Every render (screenshots, exports, video, Dashboard previews) is a full headless browser. Sheet now allows one at a time on machines with four cores or fewer, and keeps the previous two on larger ones. Set `SHEET_RENDER_SLOTS=1..4` to choose yourself.
+- **Updates come only from the same developer.** On macOS, an update that would replace a Developer ID-signed Sheet must carry the same Team ID, so a valid-but-foreign signature cannot install itself. Ad-hoc builds keep working as before.
+- **A rename no longer leaves the old design behind on Windows.** The old design file was kept when the filesystem reported inode 0 for every file, which Windows does. Only a case-only rename keeps the old name now.
+- **Dependency fixes.** The PDF library used to merge exports was updated past a stack-overflow advisory, the `ws` WebSocket library on the team server was updated past an unbounded-pong advisory, and npm and cargo dependencies were refreshed. CI now runs `npm audit` and `cargo audit` so a known advisory fails the build.
 
 ## Install
 
-- **Mac:** download the arm64 zip for Apple silicon or x64 for an Intel Mac. Unzip, move Sheet.app to Applications, then right-click → Open the first time. The app is ad-hoc signed and is not notarized.
-- **Windows:** unzip the Windows x64 download and run Sheet.exe inside the extracted folder. If SmartScreen appears, choose More info → Run anyway. Keep the extracted files together. Sheet uses the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 normally include; if Sheet says it is missing, install it from Microsoft and open Sheet again.
+- **Mac:** download the arm64 zip for Apple silicon or x64 for an Intel Mac. Unzip, move Sheet.app to Applications, then right-click → Open the first time.
+- **Windows:** unzip the Windows x64 download and run Sheet.exe inside the extracted folder. If SmartScreen appears, choose More info → Run anyway. Keep the extracted files together.
+
+**Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over.
 
 ## Join a team
 
-Open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel. Enter the server address and shared team key from your teammate, your name, and a colour. Your files are shared with the team and theirs appear in Dashboard. Work stays in your local Sheet folder and syncs when you reconnect.
+The team server now uses WebSocket and HTTPS on port 443 only; it never opens SSH, SCP, FTP or UDP to your computer. Open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel, and enter the server address and shared team key.

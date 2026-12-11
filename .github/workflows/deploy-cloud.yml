@@ -1,0 +1,52 @@
+name: Deploy Cloud
+
+# Deploys Sheet Cloud from GitHub's runners, so a machine on a restricted
+# network (a campus that blocks SSH) never needs to reach the server itself.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "cloud/**"
+      - "src/core/**"
+      - ".github/workflows/deploy-cloud.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloud
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH and deploy
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.SHEET_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.SHEET_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.SHEET_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.SHEET_DEPLOY_USER }}
+          SHEET_DEPLOY_TARGET: sheet-vps
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ] || [ -z "$DEPLOY_HOST" ]; then
+            echo "Deployment secrets are not configured; skipping."
+            exit 0
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          {
+            echo "Host sheet-vps"
+            echo "  HostName $DEPLOY_HOST"
+            echo "  User ${DEPLOY_USER:-ubuntu}"
+            echo "  IdentityFile ~/.ssh/id_deploy"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+          } > ~/.ssh/config
+          bash cloud/deploy/deploy.sh
