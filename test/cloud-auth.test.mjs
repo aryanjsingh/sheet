@@ -121,6 +121,8 @@ function createMockSupabase() {
       if (target.role === 'owner') throw Object.assign(Error('Cannot remove owner'), { status: 403 });
       members.get(teamId).delete(targetUserId);
     },
+    async getAuthSettings() { return { github: true, email: false }; },
+    oauthUrl(provider, redirectTo) { return `https://supabase.test/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(redirectTo)}`; },
     async ping() {},
     storage: {
       async putObject(key, bytes) { objects.set(key, Buffer.from(bytes)); },
@@ -174,8 +176,13 @@ test('Supabase multi-tenant auth, team invites, isolation, member removal, and s
   t.after(() => cloud?.stop());
   const base = `http://127.0.0.1:${cloud.port}`;
 
-  // 1. Alice signs up, creates Team Alpha, and exchanges a one-time desktop handoff code.
-  const alice = (await jsonApi(base, '/api/auth/signup', { method: 'POST', body: { email: 'alice@example.com', password: 'password123', name: 'Alice' } })).data;
+  // 1. Alice signs in via GitHub OAuth, creates Team Alpha, and exchanges a one-time desktop handoff code.
+  const oauthRes = await fetch(`${base}/api/auth/oauth/github?callback=http://127.0.0.1:4317/auth/callback&state=abc`, { redirect: 'manual' });
+  assert.equal(oauthRes.status, 302);
+  assert.ok(oauthRes.headers.get('location').includes('provider=github'));
+  assert.equal((await jsonApi(base, '/api/auth/signup', { method: 'POST', body: { email: 'x@example.com', password: 'password123' } })).status, 401);
+
+  const alice = await sb.signUp('alice@example.com', 'github', 'Alice');
   const teamAlpha = (await jsonApi(base, '/api/cloud/teams', { method: 'POST', token: alice.accessToken, body: { name: 'Team Alpha' } })).data.team;
   const { data: codeRes } = await jsonApi(base, '/api/auth/code', { method: 'POST', token: alice.accessToken, body: { accessToken: alice.accessToken, refreshToken: alice.refreshToken, expiresAt: alice.expiresAt, teamId: teamAlpha.id } });
   const ex1 = await jsonApi(base, '/api/auth/exchange', { method: 'POST', body: { code: codeRes.code } });
@@ -184,17 +191,8 @@ test('Supabase multi-tenant auth, team invites, isolation, member removal, and s
   const ex2 = await jsonApi(base, '/api/auth/exchange', { method: 'POST', body: { code: codeRes.code } });
   assert.equal(ex2.status, 401, 'exchange code must be single-use');
 
-  // 1b. Email OTP send + verify works end-to-end.
-  const otpSent = await jsonApi(base, '/api/auth/otp/send', { method: 'POST', body: { email: 'carol@example.com' } });
-  assert.equal(otpSent.status, 200);
-  const otpBad = await jsonApi(base, '/api/auth/otp/verify', { method: 'POST', body: { email: 'carol@example.com', token: '000000' } });
-  assert.equal(otpBad.status, 401);
-  const otpOk = await jsonApi(base, '/api/auth/otp/verify', { method: 'POST', body: { email: 'carol@example.com', token: '123456' } });
-  assert.equal(otpOk.status, 200);
-  assert.equal(otpOk.data.user.email, 'carol@example.com');
-
-  // 2. Bob signs up and creates his own Team Beta (cannot access Team Alpha).
-  const bob = (await jsonApi(base, '/api/auth/signup', { method: 'POST', body: { email: 'bob@example.com', password: 'password123', name: 'Bob' } })).data;
+  // 2. Bob signs in via GitHub OAuth and creates his own Team Beta (cannot access Team Alpha).
+  const bob = await sb.signUp('bob@example.com', 'github', 'Bob');
   const teamBeta = (await jsonApi(base, '/api/cloud/teams', { method: 'POST', token: bob.accessToken, body: { name: 'Team Beta' } })).data.team;
   const denied = await jsonApi(base, `/api/cloud/teams/${teamAlpha.id}/members`, { token: bob.accessToken });
   assert.equal(denied.status, 403);

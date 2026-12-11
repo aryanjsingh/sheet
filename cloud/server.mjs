@@ -465,30 +465,6 @@ export async function startCloud({
           res.end();
           return;
         }
-        if (req.method === 'POST' && url.pathname === '/api/auth/signup') {
-          const body = await readJsonBody(req);
-          const session = await sb.signUp(body.email, body.password, body.name);
-          sendJson(res, 200, session);
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/auth/login') {
-          const body = await readJsonBody(req);
-          const session = await sb.signInWithPassword(body.email, body.password);
-          sendJson(res, 200, session);
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/auth/otp/send') {
-          const body = await readJsonBody(req);
-          const result = await sb.sendEmailOtp(body.email, body.name);
-          sendJson(res, 200, result);
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/auth/otp/verify') {
-          const body = await readJsonBody(req);
-          const session = await sb.verifyEmailOtp(body.email, body.token);
-          sendJson(res, 200, session);
-          return;
-        }
         if (req.method === 'POST' && url.pathname === '/api/auth/refresh') {
           const body = await readJsonBody(req);
           const session = await sb.refreshSession(body.refreshToken);

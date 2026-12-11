@@ -19,7 +19,6 @@ el('theme-toggle').addEventListener('click', () => {
   }
 });
 
-let pwMode = 'login';
 let session = null;
 let teams = [];
 
@@ -48,50 +47,13 @@ async function api(url, body, token) {
   return data;
 }
 
-function setPwMode(next) {
-  pwMode = next;
-  el('tab-login').classList.toggle('active', pwMode === 'login');
-  el('tab-signup').classList.toggle('active', pwMode === 'signup');
-  el('tab-login').setAttribute('aria-selected', String(pwMode === 'login'));
-  el('tab-signup').setAttribute('aria-selected', String(pwMode === 'signup'));
-  show('pw-name-wrap', pwMode === 'signup');
-  el('pw-password').setAttribute('autocomplete', pwMode === 'signup' ? 'new-password' : 'current-password');
-  el('pw-submit-label').textContent = pwMode === 'signup' ? 'Create account' : 'Sign in';
-  setError('');
-}
-
-el('tab-login').addEventListener('click', () => setPwMode('login'));
-el('tab-signup').addEventListener('click', () => setPwMode('signup'));
-
 el('github-btn').addEventListener('click', () => {
   const target = new URL('/api/auth/oauth/github', location.origin);
   if (callbackUrl) target.searchParams.set('callback', callbackUrl);
   if (stateNonce) target.searchParams.set('state', stateNonce);
   if (inviteToken) target.searchParams.set('invite', inviteToken);
+  setStatus('Redirecting…');
   location.href = target.toString();
-});
-
-el('password-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  setError('');
-  setNotice('');
-  const btn = el('pw-submit');
-  btn.disabled = true;
-  setStatus(pwMode === 'signup' ? 'Creating…' : 'Signing in…');
-  try {
-    const email = el('pw-email').value.trim();
-    const password = el('pw-password').value;
-    const name = el('pw-name').value.trim();
-    session = pwMode === 'signup'
-      ? await api('/api/auth/signup', { email, password, name })
-      : await api('/api/auth/login', { email, password });
-    await afterAuth();
-  } catch (err) {
-    setStatus('Ready');
-    setError(err.message);
-  } finally {
-    btn.disabled = false;
-  }
 });
 
 async function finishToDesktop(team) {
@@ -117,7 +79,7 @@ async function finishToDesktop(team) {
   setStatus('Connected');
   el('heading').textContent = `Welcome to ${team.name}`;
   el('subtitle').textContent = 'Your team membership is active.';
-  el('done-text').textContent = `You're in "${team.name}" as ${session.user.email}. Open the Sheet app and click "Sign in" in Team settings to start syncing.`;
+  el('done-text').textContent = `You're in "${team.name}" as ${session.user.email || session.user.name}. Open the Sheet app and click "Sign in" in Team settings to start syncing.`;
 }
 
 function renderTeams() {
@@ -130,7 +92,9 @@ function renderTeams() {
   el('subtitle').textContent = teams.length
     ? 'Pick a team to sync with Sheet, or create a new one.'
     : 'Give your team a name. You can invite teammates right inside Sheet.';
-  el('whoami').textContent = `${session.user.name} · ${session.user.email}`;
+  el('whoami').textContent = session.user.email
+    ? `${session.user.name} · ${session.user.email}`
+    : session.user.name;
   const list = el('teams-list');
   list.innerHTML = '';
   for (const team of teams) {
@@ -200,16 +164,11 @@ el('signout-btn').addEventListener('click', () => {
   show('view-auth', true);
   el('kicker').textContent = 'AUTH · WORKSPACE';
   el('heading').textContent = 'Sign in to Sheet';
-  el('subtitle').textContent = 'Sync designs, live cursors, and team files across every device.';
+  el('subtitle').textContent = 'Sync designs, live cursors, and team workspaces across every device.';
   setStatus('Ready');
   setError('');
   setNotice('');
 });
-
-// Check enabled OAuth providers (shows GitHub button automatically once enabled in Supabase)
-api('/api/auth/providers').then(p => {
-  if (p?.github) show('github-wrap', true);
-}).catch(() => {});
 
 // Handle Supabase OAuth return hash (#access_token=...&refresh_token=...)
 (async function handleOAuthReturn() {
@@ -244,10 +203,9 @@ if (inviteToken) {
     else if (info.accepted) banner.textContent = 'This team invite link has already been used.';
     else {
       banner.textContent = info.email
-        ? `You've been invited to join "${info.teamName}" as ${info.email}.`
-        : `You've been invited to join "${info.teamName}". Sign in to join.`;
+        ? `You've been invited to join "${info.teamName}" (${info.email}).`
+        : `You've been invited to join "${info.teamName}". Continue with GitHub to join.`;
       setStatus(`Invited · ${info.teamName}`);
-      if (info.email) el('pw-email').value = info.email;
     }
     show('invite-banner', true);
   }).catch(() => {});
