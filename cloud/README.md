@@ -14,7 +14,12 @@ Environment variables:
 
 | Variable | Default |
 | --- | --- |
-| `SHEET_TEAM_KEY` | Required; at least 32 characters |
+| `SHEET_TEAM_KEY` | Optional if Supabase is configured; at least 32 characters for single-team key mode |
+| `SUPABASE_URL` | Supabase project URL for multi-tenant accounts, teams, and Storage |
+| `SUPABASE_ANON_KEY` | Supabase anon/public key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-only) |
+| `SUPABASE_STORAGE_BUCKET` | `sheet-designs` |
+| `SHEET_PUBLIC_URL` | Public origin used in invite links (e.g. `https://sheet.cernan.co`) |
 | `SHEET_CLOUD_PORT` | `7101` |
 | `SHEET_CLOUD_HOST` | `127.0.0.1` |
 | `SHEET_CLOUD_DATA` | `./data` |

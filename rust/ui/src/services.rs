@@ -101,6 +101,155 @@ pub fn init() {
                         Ok(())
                     });
                 }
+                "team-profile-save" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let server = state::read(|s| string(&s.team["config"]["server"]));
+                        let result = api::post(
+                            "/api/team",
+                            json!({"server":server,"name":input("team-name"),"color":input("team-color")}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let team = result?;
+                        state::update(|s| s.team = team);
+                        toast("Profile saved", false);
+                        render();
+                        Ok(())
+                    });
+                }
+                "team-login" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let server = input("cloud-server");
+                        let invite = input("cloud-invite");
+                        let result = api::post(
+                            "/api/team/login-start",
+                            json!({"server": server.trim(), "invite": invite.trim()}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        let url = string(&res["url"]);
+                        if url.is_empty() {
+                            return Err("Could not start sign-in".into());
+                        }
+                        let _ = window().open_with_url_and_target(&url, "_blank");
+                        toast("Finish sign-in in your browser, then return to Sheet", false);
+                        Ok(())
+                    });
+                }
+                "team-switch-go" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let team_id = input("team-switch");
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "switch_team", "teamId": team_id}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        state::update(|s| s.team = res["status"].clone());
+                        render();
+                        open_team().await?;
+                        toast("Switched team", false);
+                        Ok(())
+                    });
+                }
+                "team-create" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let name = input("team-new-name");
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "create_team", "name": name.trim()}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        state::update(|s| s.team = res["status"].clone());
+                        render();
+                        open_team().await?;
+                        toast("Created and switched to new team", false);
+                        Ok(())
+                    });
+                }
+                "team-invite-create" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let email = input("team-invite-email");
+                        let role = input("team-invite-role");
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "invite", "email": email.trim(), "role": role}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        let url = string(&res["url"]);
+                        if !url.is_empty() {
+                            let _ = copy(&url).await;
+                        }
+                        open_team().await?;
+                        toast("Invite created & link copied to clipboard", false);
+                        Ok(())
+                    });
+                }
+                "team-invite-copy" => {
+                    let url = b.get_attribute("data-url").unwrap_or_default();
+                    crate::run(async move { copy(&url).await });
+                }
+                "team-invite-revoke" => {
+                    let invite_id = b.get_attribute("data-invite").unwrap_or_default();
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "revoke_invite", "inviteId": invite_id}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        result?;
+                        open_team().await?;
+                        toast("Invite revoked", false);
+                        Ok(())
+                    });
+                }
+                "team-invite-accept" => {
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let token = input("team-join-token");
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "accept_invite", "token": token.trim()}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        let res = result?;
+                        state::update(|s| s.team = res["status"].clone());
+                        render();
+                        open_team().await?;
+                        toast("Joined team!", false);
+                        Ok(())
+                    });
+                }
+                "team-member-remove" => {
+                    let user_id = b.get_attribute("data-user").unwrap_or_default();
+                    let _ = b.set_attribute("disabled", "");
+                    crate::run(async move {
+                        let result = api::post(
+                            "/api/team/cloud",
+                            json!({"op": "remove_member", "userId": user_id}),
+                        )
+                        .await;
+                        let _ = b.remove_attribute("disabled");
+                        result?;
+                        open_team().await?;
+                        toast("Member removed", false);
+                        Ok(())
+                    });
+                }
                 "team-leave" => crate::run(async {
                     let team = api::post("/api/team/leave", json!({})).await?;
                     state::update(|s| s.team = team);
@@ -201,10 +350,13 @@ pub fn render() {
         let _ = e.set_attribute("title", s.team["error"].as_str().unwrap_or("Team settings"));
     }
     text("files-team-status-label", &label);
+    let team_name = string(&s.team["config"]["teamName"]);
     text(
         "files-workspace-label",
         if status == "off" {
             "Personal workspace"
+        } else if !team_name.is_empty() {
+            &team_name
         } else {
             "Team workspace"
         },
@@ -237,8 +389,211 @@ pub async fn open_team() -> Result<(), String> {
     let data = api::get("/api/team").await?;
     let c = &data["config"];
     let current = c["color"].as_str().unwrap_or(COLORS[0]);
-    let body=format!("<div class=team-form><label>Server address<input id=team-server type=url placeholder=https://sheet.example value=\"{}\" autocomplete=url></label><label>Team key<div class=team-key><input id=team-key type=password autocomplete=off placeholder=\"{}\"><button class=button data-service=team-show>Show</button></div></label><label>Your name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label><input id=team-color type=hidden value=\"{}\"><div class=team-colors role=group aria-label=\"Your colour\">{}</div><p class=team-error>{}</p></div>",esc(&string(&c["server"])),if c.is_null(){"Shared team key"}else{"Leave blank to keep current key"},esc(&string(&c["name"])),esc(current),COLORS.iter().map(|c|format!("<button type=button data-service=team-color data-color=\"{c}\" aria-label=\"{c}\" aria-pressed={} style=\"--swatch:{c}\"></button>",*c==current)).collect::<String>(),esc(&string(&data["error"])));
-    let actions=format!("<button class=button data-close-dialog>Cancel</button>{}<button class=\"button primary\" data-service=team-save>{}</button>",if c.is_null(){""}else{"<button class=\"button danger\" data-service=team-leave>Leave team</button>"},if c.is_null(){"Join"}else{"Save"});
+    let swatches = COLORS
+        .iter()
+        .map(|col| {
+            format!(
+                "<button type=button data-service=team-color data-color=\"{col}\" aria-label=\"{col}\" aria-pressed={} style=\"--swatch:{col}\"></button>",
+                *col == current
+            )
+        })
+        .collect::<String>();
+
+    if c["mode"] == "account" {
+        let acct = api::post("/api/team/cloud", json!({"op": "account"})).await.ok();
+        let active_id = string(&c["teamId"]);
+        let my_uid = string(&c["userId"]);
+        let my_role = acct
+            .as_ref()
+            .and_then(|a| a["role"].as_str())
+            .unwrap_or("member");
+        let can_manage = my_role == "owner" || my_role == "admin";
+
+        let team_options = acct
+            .as_ref()
+            .map(|a| {
+                array(&a["teams"])
+                    .iter()
+                    .map(|t| {
+                        let id = string(&t["id"]);
+                        let name = string(&t["name"]);
+                        let role = string(&t["role"]);
+                        format!(
+                            "<option value=\"{}\"{}>{} ({})</option>",
+                            esc(&id),
+                            if id == active_id { " selected" } else { "" },
+                            esc(&name),
+                            esc(&role)
+                        )
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "<option value=\"{}\" selected>{}</option>",
+                    esc(&active_id),
+                    esc(&string(&c["teamName"]))
+                )
+            });
+
+        let members_html = acct
+            .as_ref()
+            .map(|a| {
+                array(&a["members"])
+                    .iter()
+                    .map(|m| {
+                        let uid = string(&m["userId"]);
+                        let mname = string(&m["name"]);
+                        let memail = string(&m["email"]);
+                        let mrole = string(&m["role"]);
+                        let rm = if can_manage && mrole != "owner" && uid != my_uid {
+                            format!(
+                                "<button type=button class=\"button danger\" data-service=team-member-remove data-user=\"{}\">Remove</button>",
+                                esc(&uid)
+                            )
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            "<div class=team-member-row><div class=team-member-info><strong>{}</strong><span>{}</span></div><div class=team-member-actions><span class=team-badge>{}</span>{}</div></div>",
+                            esc(&mname),
+                            esc(&memail),
+                            esc(&mrole),
+                            rm
+                        )
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+
+        let invites_html = acct
+            .as_ref()
+            .map(|a| {
+                array(&a["invites"])
+                    .iter()
+                    .map(|inv| {
+                        let iid = string(&inv["id"]);
+                        let iemail = inv["email"].as_str().unwrap_or("Anyone with link");
+                        let irole = string(&inv["role"]);
+                        let iurl = string(&inv["url"]);
+                        let revoke = if can_manage {
+                            format!(
+                                "<button type=button class=\"button danger\" data-service=team-invite-revoke data-invite=\"{}\">Revoke</button>",
+                                esc(&iid)
+                            )
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            "<div class=team-member-row><div class=team-member-info><strong>{}</strong><span>Pending {} invite</span></div><div class=team-member-actions><button type=button class=button data-service=team-invite-copy data-url=\"{}\">Copy link</button>{}</div></div>",
+                            esc(iemail),
+                            esc(&irole),
+                            esc(&iurl),
+                            revoke
+                        )
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+
+        let invite_section = if can_manage {
+            format!(
+                "<div class=team-card><p class=team-section-title>Add someone to your team</p><div class=team-row><input id=team-invite-email type=email placeholder=\"teammate@example.com (optional)\"><select id=team-invite-role class=team-role-select><option value=member selected>Member</option><option value=admin>Admin</option></select><button type=button class=\"button primary\" data-service=team-invite-create>Invite</button></div><p class=team-hint>Creates a shareable invite link and copies it to your clipboard.</p>{}</div>",
+                if invites_html.is_empty() {
+                    String::new()
+                } else {
+                    format!("<div class=team-list>{invites_html}</div>")
+                }
+            )
+        } else {
+            String::new()
+        };
+
+        let body = format!(
+            "<div class=team-form>\
+            <div class=team-account-bar><span>Signed in as <strong>{}</strong></span><span>{}</span></div>\
+            <div class=team-card>\
+              <p class=team-section-title>Active team</p>\
+              <div class=team-row><select id=team-switch>{team_options}</select><button type=button class=button data-service=team-switch-go>Switch</button></div>\
+              <div class=team-row><input id=team-new-name type=text maxlength=80 placeholder=\"New team name…\"><button type=button class=button data-service=team-create>Create team</button></div>\
+            </div>\
+            <div class=team-card>\
+              <p class=team-section-title>Members</p>\
+              <div class=team-list>{}</div>\
+            </div>\
+            {invite_section}\
+            <details class=team-details><summary>Join another team or edit profile</summary>\
+              <div class=team-form>\
+                <label>Join with invite link<div class=team-row><input id=team-join-token type=text placeholder=\"https://sheet.cernan.co/invite/…\"><button type=button class=button data-service=team-invite-accept>Join</button></div></label>\
+                <label>Your display name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label>\
+                <input id=team-color type=hidden value=\"{}\">\
+                <div class=team-colors role=group aria-label=\"Your colour\">{swatches}</div>\
+                <button type=button class=button data-service=team-profile-save>Save profile</button>\
+              </div>\
+            </details>\
+            <p class=team-error>{}</p>\
+            </div>",
+            esc(&string(&c["userEmail"])),
+            esc(&string(&c["server"])),
+            if members_html.is_empty() {
+                "<p class=team-hint>Could not load team members right now.</p>".to_owned()
+            } else {
+                members_html
+            },
+            esc(&string(&c["name"])),
+            esc(current),
+            esc(&string(&data["error"])),
+        );
+        let actions = "<button class=button data-close-dialog>Close</button><button class=\"button danger\" data-service=team-leave>Sign out</button>";
+        open_dialog("Team", &body, actions);
+        return Ok(());
+    }
+
+    let default_server = if c.is_null() {
+        "https://sheet.cernan.co".to_owned()
+    } else {
+        string(&c["server"])
+    };
+    let key_open = if c.is_null() { "" } else { " open" };
+    let body = format!(
+        "<div class=team-form>\
+        <div class=team-card>\
+          <p class=team-section-title>Sheet Cloud account</p>\
+          <label>Cloud server<input id=cloud-server type=url placeholder=https://sheet.cernan.co value=\"{}\" autocomplete=url></label>\
+          <label>Invite link (optional)<input id=cloud-invite type=text placeholder=\"Paste a team invite link if you have one\"></label>\
+          <button type=button class=\"button primary\" data-service=team-login>Sign in / Create account in browser</button>\
+        </div>\
+        <details class=team-details{key_open}><summary>Self-hosted / shared team key</summary>\
+          <div class=team-form>\
+            <label>Server address<input id=team-server type=url placeholder=https://sheet.example value=\"{}\" autocomplete=url></label>\
+            <label>Team key<div class=team-key><input id=team-key type=password autocomplete=off placeholder=\"{}\"><button class=button data-service=team-show>Show</button></div></label>\
+            <label>Your name<input id=team-name maxlength=100 value=\"{}\" autocomplete=name></label>\
+            <input id=team-color type=hidden value=\"{}\">\
+            <div class=team-colors role=group aria-label=\"Your colour\">{swatches}</div>\
+          </div>\
+        </details>\
+        <p class=team-error>{}</p>\
+        </div>",
+        esc(&default_server),
+        esc(&string(&c["server"])),
+        if c.is_null() {
+            "Shared team key"
+        } else {
+            "Leave blank to keep current key"
+        },
+        esc(&string(&c["name"])),
+        esc(current),
+        esc(&string(&data["error"]))
+    );
+    let actions = format!(
+        "<button class=button data-close-dialog>Cancel</button>{}<button class=\"button primary\" data-service=team-save>{}</button>",
+        if c.is_null() {
+            ""
+        } else {
+            "<button class=\"button danger\" data-service=team-leave>Leave team</button>"
+        },
+        if c.is_null() { "Join with key" } else { "Save" }
+    );
     open_dialog("Team settings", &body, &actions);
     Ok(())
 }

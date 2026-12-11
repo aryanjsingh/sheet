@@ -283,11 +283,72 @@ pub async fn read_cloud_config(root: &Path) -> Result<Option<Value>, String> {
 #[serde(rename_all = "camelCase")]
 struct CloudConfig {
     server: String,
+    #[serde(default)]
     team_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    access_token: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    refresh_token: String,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    expires_at: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    team_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    team_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    user_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    user_email: String,
     name: String,
     color: String,
     device_id: String,
     site: String,
+}
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+impl CloudConfig {
+    fn is_account(&self) -> bool {
+        !self.access_token.is_empty() && !self.team_id.is_empty()
+    }
+    fn bearer(&self) -> &str {
+        if !self.access_token.is_empty() {
+            &self.access_token
+        } else {
+            &self.team_key
+        }
+    }
+    fn valid_auth(&self) -> bool {
+        if self.is_account() {
+            !self.access_token.chars().any(char::is_control)
+                && !self.team_id.chars().any(char::is_control)
+        } else {
+            self.team_key.encode_utf16().count() >= 32
+                && !self.team_key.chars().any(char::is_control)
+        }
+    }
+}
+pub fn cloud_auth_from_value(config: &Value) -> Result<(String, String, Option<String>), String> {
+    let server = validate_server(string(&config["server"]))?;
+    let access = config["accessToken"].as_str().unwrap_or_default();
+    let team_id = config["teamId"].as_str().unwrap_or_default();
+    if !access.is_empty() && !team_id.is_empty() {
+        if access.chars().any(char::is_control) || team_id.chars().any(char::is_control) {
+            return Err("Invalid team configuration".into());
+        }
+        return Ok((server, access.to_owned(), Some(team_id.to_owned())));
+    }
+    let key = config["teamKey"]
+        .as_str()
+        .filter(|k| k.encode_utf16().count() >= 32 && !k.chars().any(char::is_control))
+        .ok_or("Invalid team configuration")?;
+    Ok((server, key.to_owned(), None))
+}
+fn now_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,19 +394,103 @@ fn configuration(
     identity: Option<&Identity>,
 ) -> Result<CloudConfig, String> {
     let server = validate_server(string(&input["server"]))?;
-    let key = input["teamKey"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            old.filter(|old| old.server == server)
-                .map(|old| old.team_key.as_str())
-        })
-        .unwrap_or_default();
-    if key.encode_utf16().count() < 32 || key.chars().any(char::is_control) {
-        return Err("Team key must contain at least 32 characters".into());
-    }
-    let name = string(&input["name"]);
-    let color = string(&input["color"]);
+    let explicit_key = input["teamKey"].as_str().filter(|s| !s.is_empty());
+    let explicit_access = input["accessToken"].as_str().filter(|s| !s.is_empty());
+    let keep_account = explicit_key.is_none()
+        && (explicit_access.is_some()
+            || old.is_some_and(|o| o.server == server && o.is_account()));
+
+    let (team_key, access_token, refresh_token, expires_at, team_id, team_name, user_id, user_email) =
+        if keep_account {
+            let access = explicit_access
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.access_token.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            let refresh = input["refreshToken"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.refresh_token.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            let exp = input["expiresAt"]
+                .as_u64()
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.expires_at))
+                .unwrap_or(0);
+            let tid = input["teamId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.team_id.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            let tname = input["teamName"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.team_name.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            let uid = input["userId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.user_id.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            let uemail = input["userEmail"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| old.filter(|o| o.server == server).map(|o| o.user_email.as_str()))
+                .unwrap_or_default()
+                .to_owned();
+            if access.is_empty()
+                || tid.is_empty()
+                || access.chars().any(char::is_control)
+                || tid.chars().any(char::is_control)
+            {
+                return Err("Invalid team sign-in credentials".into());
+            }
+            (String::new(), access, refresh, exp, tid, tname, uid, uemail)
+        } else {
+            let key = explicit_key
+                .or_else(|| {
+                    old.filter(|old| old.server == server && !old.is_account())
+                        .map(|old| old.team_key.as_str())
+                })
+                .unwrap_or_default();
+            if key.encode_utf16().count() < 32 || key.chars().any(char::is_control) {
+                return Err("Team key must contain at least 32 characters".into());
+            }
+            (
+                key.to_owned(),
+                String::new(),
+                String::new(),
+                0,
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            )
+        };
+    let raw_name = string(&input["name"]);
+    let name = if !raw_name.trim().is_empty() {
+        raw_name.trim().to_owned()
+    } else if keep_account {
+        old.map(|o| o.name.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| user_email.split('@').next())
+            .unwrap_or("User")
+            .to_owned()
+    } else {
+        String::new()
+    };
+    let raw_color = string(&input["color"]);
+    let color = if !raw_color.is_empty() {
+        raw_color
+    } else if keep_account {
+        old.map(|o| o.color.as_str())
+            .filter(|c| COLORS.contains(c))
+            .unwrap_or(COLORS[1])
+    } else {
+        ""
+    };
     if name.trim().is_empty()
         || name.encode_utf16().count() > 100
         || !COLORS.contains(&color)
@@ -372,7 +517,14 @@ fn configuration(
         });
     Ok(CloudConfig {
         server,
-        team_key: key.into(),
+        team_key,
+        access_token,
+        refresh_token,
+        expires_at,
+        team_id,
+        team_name,
+        user_id,
+        user_email,
         name: name.trim().into(),
         color: color.into(),
         device_id,
@@ -498,6 +650,9 @@ impl SyncHandle {
     pub async fn leave(&self) -> Result<Value, String> {
         self.call("leave", json!({})).await
     }
+    pub async fn cloud_api(&self, input: Value) -> Result<Value, String> {
+        self.call("cloud_api", input).await
+    }
     pub async fn change(&self, change: Value) -> Result<(), String> {
         self.enqueue_change(change)?
             .await
@@ -548,13 +703,14 @@ impl SyncHandle {
         let Some(config) = read_cloud_config(&self.root).await? else {
             return Ok(None);
         };
-        let server = validate_server(string(&config["server"]))?;
-        let key = config["teamKey"]
-            .as_str()
-            .ok_or("Invalid team configuration")?;
-        let response = client()?
+        let (server, bearer, team_id) = cloud_auth_from_value(&config)?;
+        let mut req = client()?
             .get(format!("{server}/assets/{id}/{name}"))
-            .bearer_auth(key)
+            .bearer_auth(&bearer);
+        if let Some(tid) = team_id {
+            req = req.header("X-Sheet-Team", tid);
+        }
+        let response = req
             .send()
             .await
             .map_err(|_| "Cloud asset could not be reached")?;
@@ -779,8 +935,7 @@ impl Actor {
             .transpose()?;
         if let Some(config) = &config {
             validate_server(&config.server)?;
-            if !valid_id(&config.device_id) || !valid_id(&config.site) || config.team_key.len() < 32
-            {
+            if !valid_id(&config.device_id) || !valid_id(&config.site) || !config.valid_auth() {
                 return Err("Invalid team configuration".into());
             }
         }
@@ -887,7 +1042,20 @@ impl Actor {
         Ok(actor)
     }
     fn team(&self) -> Value {
-        let config=self.config.as_ref().map(|c|json!({"server":c.server,"name":c.name,"color":c.color,"deviceId":c.device_id,"site":c.site}));
+        let config = self.config.as_ref().map(|c| {
+            json!({
+                "server": c.server,
+                "name": c.name,
+                "color": c.color,
+                "deviceId": c.device_id,
+                "site": c.site,
+                "mode": if c.is_account() { "account" } else { "key" },
+                "teamId": if c.team_id.is_empty() { Value::Null } else { json!(c.team_id) },
+                "teamName": if c.team_name.is_empty() { Value::Null } else { json!(c.team_name) },
+                "userId": if c.user_id.is_empty() { Value::Null } else { json!(c.user_id) },
+                "userEmail": if c.user_email.is_empty() { Value::Null } else { json!(c.user_email) },
+            })
+        });
         json!({"config":config,"status":self.status,"peers":self.peers.values().collect::<Vec<_>>(),"downloading":if self.downloads.is_empty(){Value::Null}else{json!({"done":self.download_total.saturating_sub(self.downloads.len()),"total":self.download_total})},"pending":self.outbox.values().map(Vec::len).sum::<usize>(),"rejected":self.rejected,"error":self.error})
     }
     fn publish(&self) {
@@ -1083,7 +1251,10 @@ impl Actor {
                         self.presence_at=None;
                         if let Some(mut presence)=self.presence.take().filter(|_|self.ready) {presence["t"]=json!("presence");if let Err(error)=self.send(presence).await {self.fail(error);}}
                     }
-                    if self.reconnect_at.is_some_and(|at|at<=Instant::now()) {self.connect();}
+                    if self.reconnect_at.is_some_and(|at|at<=Instant::now()) {
+                        let _ = self.maybe_refresh_token(false).await;
+                        self.connect();
+                    }
                 }
             }
         }
@@ -1094,20 +1265,26 @@ impl Actor {
             "configure" => {
                 let next =
                     configuration(&args, self.config.as_ref(), self.state.identity.as_ref())?;
-                let response = self
+                let mut probe = self
                     .client
                     .get(format!(
                         "{}/assets/probe/{}.png",
                         next.server,
                         "0".repeat(24)
                     ))
-                    .bearer_auth(&next.team_key)
-                    .timeout(Duration::from_secs(10))
-                    .send()
-                    .await
-                    .map_err(|_| "Cloud unreachable")?;
+                    .bearer_auth(next.bearer())
+                    .timeout(Duration::from_secs(10));
+                if !next.team_id.is_empty() {
+                    probe = probe.header("X-Sheet-Team", &next.team_id);
+                }
+                let response = probe.send().await.map_err(|_| "Cloud unreachable")?;
                 if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-                    return Err("Incorrect team key".into());
+                    return Err(if next.is_account() {
+                        "Your session expired or you do not have access to this team. Sign in again."
+                    } else {
+                        "Incorrect team key"
+                    }
+                    .into());
                 }
                 if response.status() != reqwest::StatusCode::NOT_FOUND
                     && !response.status().is_success()
@@ -1118,21 +1295,12 @@ impl Actor {
                     ));
                 }
                 self.settle().await?;
-                if self
-                    .config
-                    .as_ref()
-                    .is_some_and(|c| c.server != next.server || c.team_key != next.team_key)
-                {
-                    self.state.seq.clear();
-                    self.state.known.clear();
-                    self.state.uploaded.clear();
-                    self.state.order_catchup.clear();
-                    self.state.full_fetch.clear();
-                    self.orders.clear();
-                    self.remote_fence.clear();
-                    self.snapshot_fence.clear();
-                    self.refetch.clear();
-                    self.reapply.clear();
+                if self.config.as_ref().is_some_and(|c| {
+                    c.server != next.server
+                        || c.team_key != next.team_key
+                        || c.team_id != next.team_id
+                }) {
+                    self.reset_sync_state();
                 }
                 self.state.identity = Some(Identity {
                     device_id: next.device_id.clone(),
@@ -1152,6 +1320,7 @@ impl Actor {
                 self.connect();
                 Ok(self.team())
             }
+            "cloud_api" => self.cloud_api(args).await,
             "leave" => {
                 remove_if_exists(&self.root.join(".sheet/cloud.json")).await?;
                 self.disconnect();
@@ -1216,6 +1385,266 @@ impl Actor {
                 Ok(json!({"ok":true}))
             }
             _ => Err("Unknown team sync command".into()),
+        }
+    }
+    fn reset_sync_state(&mut self) {
+        self.state.seq.clear();
+        self.state.known.clear();
+        self.state.uploaded.clear();
+        self.state.order_catchup.clear();
+        self.state.full_fetch.clear();
+        self.orders.clear();
+        self.remote_fence.clear();
+        self.snapshot_fence.clear();
+        self.refetch.clear();
+        self.reapply.clear();
+    }
+    async fn maybe_refresh_token(&mut self, force: bool) -> Result<(), String> {
+        let Some(cfg) = self.config.clone() else {
+            return Ok(());
+        };
+        if !cfg.is_account() || cfg.refresh_token.is_empty() {
+            return Ok(());
+        }
+        let now = now_epoch_secs();
+        if !force && cfg.expires_at > now.saturating_add(120) {
+            return Ok(());
+        }
+        let response = self
+            .client
+            .post(format!("{}/api/auth/refresh", cfg.server))
+            .json(&json!({"refreshToken": cfg.refresh_token}))
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+            .map_err(|_| "Cloud unreachable")?;
+        if !response.status().is_success() {
+            return Err("Session expired. Sign in again.".into());
+        }
+        let body: Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid refresh response")?;
+        let access = body["accessToken"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("Invalid refresh response")?;
+        let mut updated = cfg;
+        updated.access_token = access.to_owned();
+        if let Some(r) = body["refreshToken"].as_str().filter(|s| !s.is_empty()) {
+            updated.refresh_token = r.to_owned();
+        }
+        if let Some(exp) = body["expiresAt"].as_u64() {
+            updated.expires_at = exp;
+        }
+        atomic(
+            &self.root.join(".sheet/cloud.json"),
+            &serde_json::to_vec(&updated).map_err(|_| "Invalid team configuration")?,
+        )
+        .await?;
+        self.config = Some(updated);
+        Ok(())
+    }
+    async fn cloud_request(
+        &mut self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
+        self.maybe_refresh_token(false).await?;
+        for attempt in 0..2 {
+            let cfg = self
+                .config
+                .clone()
+                .filter(|c| c.is_account())
+                .ok_or("Sign in to a Sheet Cloud account first")?;
+            let mut req = self
+                .client
+                .request(method.clone(), format!("{}{path}", cfg.server))
+                .bearer_auth(&cfg.access_token)
+                .timeout(Duration::from_secs(15));
+            if let Some(b) = &body {
+                req = req.json(b);
+            }
+            let res = req.send().await.map_err(|_| "Cloud unreachable")?;
+            if res.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                self.maybe_refresh_token(true).await?;
+                continue;
+            }
+            let status = res.status();
+            let parsed = res.json::<Value>().await.unwrap_or_else(|_| json!({}));
+            if !status.is_success() {
+                let msg = parsed["error"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("Cloud request failed (HTTP {})", status.as_u16()));
+                return Err(msg);
+            }
+            return Ok(parsed);
+        }
+        Err("Session expired. Sign in again.".into())
+    }
+    async fn switch_active_team(
+        &mut self,
+        team_id: String,
+        team_name: String,
+    ) -> Result<Value, String> {
+        self.settle().await?;
+        let mut cfg = self
+            .config
+            .clone()
+            .filter(|c| c.is_account())
+            .ok_or("Sign in to a Sheet Cloud account first")?;
+        if cfg.team_id != team_id {
+            self.reset_sync_state();
+            cfg.team_id = team_id;
+            cfg.team_name = team_name;
+            self.save().await?;
+            atomic(
+                &self.root.join(".sheet/cloud.json"),
+                &serde_json::to_vec(&cfg).map_err(|_| "Invalid team configuration")?,
+            )
+            .await?;
+            self.config = Some(cfg);
+            self.error = None;
+            self.backoff = Duration::from_secs(1);
+            self.connect();
+        }
+        Ok(self.team())
+    }
+    async fn cloud_api(&mut self, args: Value) -> Result<Value, String> {
+        let op = string(&args["op"]);
+        match op {
+            "account" => {
+                let me = self
+                    .cloud_request(reqwest::Method::GET, "/api/cloud/me", None)
+                    .await?;
+                let active_id = self
+                    .config
+                    .as_ref()
+                    .map(|c| c.team_id.clone())
+                    .unwrap_or_default();
+                let details = if !active_id.is_empty() {
+                    self.cloud_request(
+                        reqwest::Method::GET,
+                        &format!("/api/cloud/teams/{active_id}/members"),
+                        None,
+                    )
+                    .await
+                    .ok()
+                } else {
+                    None
+                };
+                Ok(json!({
+                    "user": me["user"],
+                    "teams": me["teams"],
+                    "activeTeamId": active_id,
+                    "role": details.as_ref().map(|d| d["role"].clone()).unwrap_or(Value::Null),
+                    "members": details.as_ref().map(|d| d["members"].clone()).unwrap_or_else(|| json!([])),
+                    "invites": details.as_ref().map(|d| d["invites"].clone()).unwrap_or_else(|| json!([])),
+                }))
+            }
+            "create_team" => {
+                let created = self
+                    .cloud_request(
+                        reqwest::Method::POST,
+                        "/api/cloud/teams",
+                        Some(json!({"name": string(&args["name"])})),
+                    )
+                    .await?;
+                let team = &created["team"];
+                let id = string(&team["id"]).to_owned();
+                let name = string(&team["name"]).to_owned();
+                let status = self.switch_active_team(id, name).await?;
+                Ok(json!({"team": team, "status": status}))
+            }
+            "switch_team" => {
+                let target_id = string(&args["teamId"]).to_owned();
+                if target_id.is_empty() || target_id.chars().any(char::is_control) {
+                    return Err("Select a valid team".into());
+                }
+                let details = self
+                    .cloud_request(
+                        reqwest::Method::GET,
+                        &format!("/api/cloud/teams/{target_id}/members"),
+                        None,
+                    )
+                    .await?;
+                let name = string(&details["team"]["name"]).to_owned();
+                let status = self.switch_active_team(target_id, name).await?;
+                Ok(json!({"team": details["team"], "status": status}))
+            }
+            "invite" => {
+                let team_id = self
+                    .config
+                    .as_ref()
+                    .filter(|c| c.is_account())
+                    .map(|c| c.team_id.clone())
+                    .ok_or("Sign in to a Sheet Cloud account first")?;
+                let email = args["email"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let role = args["role"].as_str().unwrap_or("member");
+                self.cloud_request(
+                    reqwest::Method::POST,
+                    &format!("/api/cloud/teams/{team_id}/invites"),
+                    Some(json!({"email": email, "role": role})),
+                )
+                .await
+            }
+            "accept_invite" => {
+                let accepted = self
+                    .cloud_request(
+                        reqwest::Method::POST,
+                        "/api/cloud/invites/accept",
+                        Some(json!({"token": string(&args["token"])})),
+                    )
+                    .await?;
+                let team = &accepted["team"];
+                let id = string(&team["id"]).to_owned();
+                let name = string(&team["name"]).to_owned();
+                let status = self.switch_active_team(id, name).await?;
+                Ok(json!({"team": team, "status": status}))
+            }
+            "revoke_invite" => {
+                let team_id = self
+                    .config
+                    .as_ref()
+                    .filter(|c| c.is_account())
+                    .map(|c| c.team_id.clone())
+                    .ok_or("Sign in to a Sheet Cloud account first")?;
+                let invite_id = string(&args["inviteId"]);
+                if invite_id.is_empty() || invite_id.chars().any(char::is_control) {
+                    return Err("Invalid invite ID".into());
+                }
+                self.cloud_request(
+                    reqwest::Method::DELETE,
+                    &format!("/api/cloud/teams/{team_id}/invites/{invite_id}"),
+                    None,
+                )
+                .await
+            }
+            "remove_member" => {
+                let team_id = self
+                    .config
+                    .as_ref()
+                    .filter(|c| c.is_account())
+                    .map(|c| c.team_id.clone())
+                    .ok_or("Sign in to a Sheet Cloud account first")?;
+                let user_id = string(&args["userId"]);
+                if user_id.is_empty() || user_id.chars().any(char::is_control) {
+                    return Err("Invalid user ID".into());
+                }
+                self.cloud_request(
+                    reqwest::Method::DELETE,
+                    &format!("/api/cloud/teams/{team_id}/members/{user_id}"),
+                    None,
+                )
+                .await
+            }
+            _ => Err("Unknown team cloud action".into()),
         }
     }
     async fn append(&mut self, id: &str, entry: Value) -> Result<(), String> {
@@ -1353,12 +1782,16 @@ impl Actor {
             if bytes.len() > MAX_ASSET || !asset_hash_matches(&name, &bytes) {
                 return Err("Asset content did not match its name".into());
             }
-            let response = self
+            let mut req = self
                 .client
                 .put(format!("{}/assets/{id}/{name}", config.server))
-                .bearer_auth(&config.team_key)
+                .bearer_auth(config.bearer())
                 .header("Content-Type", asset_type(&name))
-                .body(bytes)
+                .body(bytes);
+            if !config.team_id.is_empty() {
+                req = req.header("X-Sheet-Team", &config.team_id);
+            }
+            let response = req
                 .send()
                 .await
                 .map_err(|_| "Cloud asset upload could not be reached")?;
@@ -1984,10 +2417,19 @@ async fn transport(
         .map_err(|_| "Invalid team server")?;
     request.headers_mut().insert(
         "Authorization",
-        format!("Bearer {}", config.team_key)
+        format!("Bearer {}", config.bearer())
             .parse()
             .map_err(|_| "Invalid team key")?,
     );
+    if !config.team_id.is_empty() {
+        request.headers_mut().insert(
+            "X-Sheet-Team",
+            config
+                .team_id
+                .parse()
+                .map_err(|_| "Invalid team ID")?,
+        );
+    }
     let limits = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE))
         .max_frame_size(Some(MAX_MESSAGE));

@@ -159,7 +159,7 @@ export async function createPresentationRoutes({ dataDir, authorized, logger = (
         if (!stillAvailable(item)) throw fail('not_found', 'This presentation is unavailable.', 404);
         res.writeHead(200, { ...publicHeaders, 'Content-Type': 'image/png', 'Content-Length': bytes.length }); res.end(bytes); return true;
       }
-      if (!authorized(req)) throw fail('unauthorized', 'Team authorization is required.', 401);
+      if (!(await authorized(req))) throw fail('unauthorized', 'Team authorization is required.', 401);
       if (rawPath === '/presentations/capabilities' && req.method === 'GET') { json(res, 200, { version: 1 }); return true; }
       if (rawPath === '/presentations' && req.method === 'GET') {
         const fileId = url.searchParams.get('fileId');
