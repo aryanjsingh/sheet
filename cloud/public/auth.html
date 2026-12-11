@@ -7,61 +7,140 @@
   <link rel="stylesheet" href="/auth/auth.css">
 </head>
 <body>
-  <main class="card">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">S</div>
-      <div>
-        <h1>Sheet Cloud</h1>
-        <p class="subtitle" id="subtitle">Sign in to sync and collaborate with your team.</p>
-      </div>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <svg class="brand-mark" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="8" height="18" rx="2" fill="currentColor"></rect>
+        <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.35"></rect>
+        <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor"></rect>
+      </svg>
+      <span class="brand-name">Sheet</span>
+      <span class="brand-tag">Cloud</span>
     </div>
+    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle theme">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+      </svg>
+    </button>
+  </header>
 
-    <div id="invite-banner" class="banner hidden"></div>
-    <div id="error" class="error hidden" role="alert"></div>
-    <div id="notice" class="notice hidden"></div>
-
-    <section id="view-auth">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab active" id="tab-login" role="tab" aria-selected="true">Sign in</button>
-        <button type="button" class="tab" id="tab-signup" role="tab" aria-selected="false">Create account</button>
-      </div>
-      <form id="auth-form">
-        <label id="name-wrap" class="hidden">
-          Your name
-          <input id="input-name" type="text" maxlength="100" autocomplete="name" placeholder="Aryan Singh">
-        </label>
-        <label>
-          Email
-          <input id="input-email" type="email" required autocomplete="email" placeholder="you@example.com">
-        </label>
-        <label>
-          Password
-          <input id="input-password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters">
-        </label>
-        <button type="submit" class="btn primary" id="auth-submit">Sign in</button>
-      </form>
-    </section>
-
-    <section id="view-teams" class="hidden">
-      <p class="whoami" id="whoami"></p>
-      <div id="teams-list" class="teams-list"></div>
-      <form id="create-team-form" class="create-team">
-        <label>
-          Create a new team
-          <div class="row">
-            <input id="input-team-name" type="text" maxlength="80" placeholder="Design Team" required>
-            <button type="submit" class="btn primary" id="create-team-btn">Create</button>
+  <main class="stage">
+    <div class="tray">
+      <section class="surface">
+        <div class="surface-head">
+          <div class="meta-row">
+            <span class="mono-kicker" id="kicker">AUTH · WORKSPACE</span>
+            <span class="status-pill" id="status-pill"><span class="dot"></span><span id="status-text">Ready</span></span>
           </div>
-        </label>
-      </form>
-      <button type="button" class="btn ghost" id="signout-btn">Use a different account</button>
-    </section>
+          <h1 id="heading">Sign in to Sheet</h1>
+          <p class="subtitle" id="subtitle">Sync designs, live cursors, and team files across every device.</p>
+        </div>
 
-    <section id="view-done" class="hidden">
-      <p class="done-text" id="done-text"></p>
-      <div class="done-actions" id="done-actions"></div>
-    </section>
+        <div id="invite-banner" class="banner hidden"></div>
+        <div id="error" class="alert error hidden" role="alert"></div>
+        <div id="notice" class="alert notice hidden"></div>
+
+        <!-- View 1: Authentication (Email OTP or Password) -->
+        <div id="view-auth">
+          <div class="segmented" role="tablist" aria-label="Sign-in method">
+            <button type="button" class="seg active" id="method-otp" role="tab" aria-selected="true">Email code</button>
+            <button type="button" class="seg" id="method-password" role="tab" aria-selected="false">Password</button>
+          </div>
+
+          <!-- Email OTP Step 1: Enter email -->
+          <form id="otp-request-form" class="stack">
+            <label class="field">
+              <span class="field-label">Email address</span>
+              <input id="otp-email" type="email" required autocomplete="email" placeholder="you@company.com">
+            </label>
+            <button type="submit" class="btn primary" id="otp-send-btn">
+              <span>Send 6-digit code</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+            <p class="hint">We'll email a one-time 6-digit verification code. No password needed.</p>
+          </form>
+
+          <!-- Email OTP Step 2: Enter 6-digit code -->
+          <form id="otp-verify-form" class="stack hidden">
+            <div class="otp-header">
+              <span class="field-label">Verification code</span>
+              <button type="button" class="link-btn" id="otp-change-email">Change email</button>
+            </div>
+            <p class="otp-sent-to" id="otp-sent-to"></p>
+            <div class="otp-boxes" id="otp-boxes" role="group" aria-label="6-digit verification code">
+              <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1">
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+            </div>
+            <button type="submit" class="btn primary" id="otp-verify-btn">
+              <span>Verify &amp; continue</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+            <div class="inline-footer">
+              <span class="hint">Didn't receive it?</span>
+              <button type="button" class="link-btn" id="otp-resend-btn">Resend code</button>
+            </div>
+          </form>
+
+          <!-- Password Sign In / Create Account -->
+          <form id="password-form" class="stack hidden">
+            <label class="field hidden" id="pw-name-wrap">
+              <span class="field-label">Your name</span>
+              <input id="pw-name" type="text" maxlength="100" autocomplete="name" placeholder="Aryan Singh">
+            </label>
+            <label class="field">
+              <span class="field-label">Email address</span>
+              <input id="pw-email" type="email" required autocomplete="email" placeholder="you@company.com">
+            </label>
+            <label class="field">
+              <span class="field-label">Password</span>
+              <input id="pw-password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters">
+            </label>
+            <button type="submit" class="btn primary" id="pw-submit">
+              <span id="pw-submit-label">Sign in</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+            <div class="inline-footer">
+              <span class="hint" id="pw-toggle-hint">New to Sheet?</span>
+              <button type="button" class="link-btn" id="pw-toggle-mode">Create an account</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- View 2: Team selection / creation -->
+        <div id="view-teams" class="stack hidden">
+          <div class="account-chip" id="whoami"></div>
+          <div id="teams-list" class="teams-list"></div>
+          <form id="create-team-form" class="stack">
+            <label class="field">
+              <span class="field-label">Create a new team</span>
+              <div class="input-row">
+                <input id="input-team-name" type="text" maxlength="80" placeholder="Design Team" required>
+                <button type="submit" class="btn primary compact" id="create-team-btn">Create</button>
+              </div>
+            </label>
+          </form>
+          <div class="divider"></div>
+          <button type="button" class="btn secondary" id="signout-btn">Use a different account</button>
+        </div>
+
+        <!-- View 3: Done (no desktop callback) -->
+        <div id="view-done" class="stack hidden">
+          <p class="done-text" id="done-text"></p>
+          <div class="stack" id="done-actions"></div>
+        </div>
+      </section>
+
+      <footer class="tray-foot">
+        <span class="tray-label" id="tray-label">Sheet Cloud</span>
+        <span class="tray-meta">End-to-end team sync</span>
+      </footer>
+    </div>
   </main>
+
   <script type="module" src="/auth/auth.mjs"></script>
 </body>
 </html>

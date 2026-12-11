@@ -17,6 +17,7 @@ function createMockSupabase() {
   const invites = new Map();     // token -> { id, teamId, email, token, role, createdAt, expiresAt, acceptedAt }
   const objects = new Map();     // storage key -> Buffer
 
+  const otps = new Map();        // email -> code
   const issue = user => {
     const accessToken = `tok_${randomUUID().replace(/-/g, '')}`;
     const refreshToken = `ref_${randomUUID().replace(/-/g, '')}`;
@@ -39,6 +40,19 @@ function createMockSupabase() {
       const u = users.get(email.trim().toLowerCase());
       if (!u || u.password !== password) throw Object.assign(Error('Incorrect email or password'), { status: 401 });
       return issue(u);
+    },
+    async sendEmailOtp(email) {
+      const e = email.trim().toLowerCase();
+      otps.set(e, '123456');
+      return { sent: true, email: e };
+    },
+    async verifyEmailOtp(email, token) {
+      const e = email.trim().toLowerCase();
+      if (otps.get(e) !== token) throw Object.assign(Error('Invalid code'), { status: 401 });
+      otps.delete(e);
+      let user = users.get(e);
+      if (!user) { user = { id: randomUUID(), email: e, password: '', name: e.split('@')[0] }; users.set(e, user); }
+      return issue(user);
     },
     async refreshSession(ref) {
       const u = refreshes.get(ref);
@@ -169,6 +183,15 @@ test('Supabase multi-tenant auth, team invites, isolation, member removal, and s
   assert.equal(ex1.data.team.id, teamAlpha.id);
   const ex2 = await jsonApi(base, '/api/auth/exchange', { method: 'POST', body: { code: codeRes.code } });
   assert.equal(ex2.status, 401, 'exchange code must be single-use');
+
+  // 1b. Email OTP send + verify works end-to-end.
+  const otpSent = await jsonApi(base, '/api/auth/otp/send', { method: 'POST', body: { email: 'carol@example.com' } });
+  assert.equal(otpSent.status, 200);
+  const otpBad = await jsonApi(base, '/api/auth/otp/verify', { method: 'POST', body: { email: 'carol@example.com', token: '000000' } });
+  assert.equal(otpBad.status, 401);
+  const otpOk = await jsonApi(base, '/api/auth/otp/verify', { method: 'POST', body: { email: 'carol@example.com', token: '123456' } });
+  assert.equal(otpOk.status, 200);
+  assert.equal(otpOk.data.user.email, 'carol@example.com');
 
   // 2. Bob signs up and creates his own Team Beta (cannot access Team Alpha).
   const bob = (await jsonApi(base, '/api/auth/signup', { method: 'POST', body: { email: 'bob@example.com', password: 'password123', name: 'Bob' } })).data;

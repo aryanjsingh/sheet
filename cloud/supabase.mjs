@@ -168,6 +168,54 @@ export function createSupabase({
     return signInWithPassword(cleanEmail, password);
   }
 
+  async function sendEmailOtp(email, name) {
+    if (!validEmail(email)) throw fail('Enter a valid email address', 400);
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : undefined;
+    const res = await fetchImpl(`${base}/auth/v1/otp`, {
+      method: 'POST',
+      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: cleanEmail,
+        create_user: true,
+        ...(cleanName ? { data: { name: cleanName } } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const msg = await readErrorMessage(res, 'Could not send verification code');
+      const status = res.status === 429 ? 429 : res.status >= 400 && res.status < 500 ? res.status : 502;
+      throw fail(
+        status === 429
+          ? 'Email rate limit reached. Connect custom SMTP (e.g. Resend) in Supabase or sign in with password.'
+          : msg,
+        status
+      );
+    }
+    return { sent: true, email: cleanEmail };
+  }
+
+  async function verifyEmailOtp(email, token) {
+    if (!validEmail(email)) throw fail('Enter a valid email address', 400);
+    const code = String(token || '').replace(/\s+/g, '');
+    if (!/^\d{6,8}$/.test(code)) throw fail('Enter the 6-digit code from your email', 400);
+    const res = await fetchImpl(`${base}/auth/v1/verify`, {
+      method: 'POST',
+      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+        token: code,
+        type: 'email',
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const msg = await readErrorMessage(res, 'Invalid or expired verification code');
+      throw fail(msg, res.status === 400 || res.status === 401 || res.status === 403 ? 401 : res.status);
+    }
+    return normalizeSession(await res.json());
+  }
+
   async function refreshSession(refreshToken) {
     if (typeof refreshToken !== 'string' || refreshToken.length < 8) throw fail('Invalid refresh token', 401);
     const res = await fetchImpl(`${base}/auth/v1/token?grant_type=refresh_token`, {
@@ -476,6 +524,8 @@ export function createSupabase({
     getUser,
     signUp,
     signInWithPassword,
+    sendEmailOtp,
+    verifyEmailOtp,
     refreshSession,
     listUserTeams,
     getMembership,
