@@ -1,19 +1,26 @@
-# Sheet 2.1.0
+## Sheet 2.1.0
 
-**Smaller machines stay cool, and the public repo is ready to build on.**
+The dashboard now opens directly into your files. Search, sorting and view controls share one row, leaving more room for previews. In the editor, the layer tree and inspector use the same spacing, and the tool dock stays below the artwork when you fit a page to the window.
 
-- **One render at a time on small machines.** Every render (screenshots, exports, video, Dashboard previews) is a full headless browser. Sheet now allows one at a time on machines with four cores or fewer, and keeps the previous two on larger ones. Set `SHEET_RENDER_SLOTS=1..4` to choose yourself.
-- **Updates come only from the same developer.** On macOS, an update that would replace a Developer ID-signed Sheet must carry the same Team ID, so a valid-but-foreign signature cannot install itself. Ad-hoc builds keep working as before.
-- **A rename no longer leaves the old design behind on Windows.** The old design file was kept when the filesystem reported inode 0 for every file, which Windows does. Only a case-only rename keeps the old name now.
-- **Dependency fixes.** The PDF library used to merge exports was updated past a stack-overflow advisory, the `ws` WebSocket library on the team server was updated past an unbounded-pong advisory, and npm and cargo dependencies were refreshed. CI now runs `npm audit` and `cargo audit` so a known advisory fails the build.
+### Editing
 
-## Install
+- Keep the selected artboard name visible when zooming out. Sheet hides neighboring labels when there is too little room to read them.
+- Use all eight tools in a compact bottom dock on narrow windows. The Insert menu opens above the dock.
+- Find shortcuts alongside the commands in the context menu. Presentation frames now sit in the center of the window.
 
-- **Mac:** download the arm64 zip for Apple silicon or x64 for an Intel Mac. Unzip, move Sheet.app to Applications, then right-click → Open the first time.
-- **Windows:** unzip the Windows x64 download and run Sheet.exe inside the extracted folder. If SmartScreen appears, choose More info → Run anyway. Keep the extracted files together.
+### Teams and local files
 
-**Install update** in Sheet 1.1.5 or later replaces the old app with this one in place. Designs, team settings and open files carry over.
+- Sign in with GitHub to use Sheet Cloud. Team owners and admins can issue single-use passcodes for new members.
+- A missing image no longer stops the rest of a team sync.
+- Windows now removes the previous design file after a rename.
+- On machines with four or fewer CPU cores, Sheet runs one render at a time to reduce load during previews and exports.
 
-## Join a team
+### Downloads
 
-The team server now uses WebSocket and HTTPS on port 443 only; it never opens SSH, SCP, FTP or UDP to your computer. Open **Sheet → Team…** on Mac, or click the team status pill at the bottom of the left panel, and enter the server address and shared team key.
+| Platform | Archive |
+| --- | --- |
+| macOS · Apple silicon | [Sheet-2.1.0-mac-arm64.zip](https://github.com/aryanjsingh/sheet/releases/download/v2.1.0/Sheet-2.1.0-mac-arm64.zip) |
+| macOS · Intel | [Sheet-2.1.0-mac-x64.zip](https://github.com/aryanjsingh/sheet/releases/download/v2.1.0/Sheet-2.1.0-mac-x64.zip) |
+| Windows · x64 | [Sheet-2.1.0-win-x64.zip](https://github.com/aryanjsingh/sheet/releases/download/v2.1.0/Sheet-2.1.0-win-x64.zip) |
+
+Quit Sheet before replacing the app. On macOS, move the extracted app to Applications. On Windows, extract the entire archive and run **Sheet.exe** from that folder. Your designs stay in `~/Sheet`.
