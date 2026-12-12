@@ -852,6 +852,9 @@ struct Actor {
     events: mpsc::UnboundedSender<SyncEvent>,
     client: reqwest::Client,
     outbox: BTreeMap<String, Vec<Value>>,
+    // Assets a design references but that are missing or unreadable locally.
+    // They are skipped so one lost font cannot keep the whole team offline.
+    asset_warnings: BTreeSet<String>,
     // Outbox entries waiting to be sent a few at a time, so a large backlog
     // never blocks the actor from reading acks and heartbeats.
     replay: std::collections::VecDeque<Value>,
@@ -952,6 +955,7 @@ impl Actor {
             events,
             client: client()?,
             outbox: BTreeMap::new(),
+            asset_warnings: BTreeSet::new(),
             replay: std::collections::VecDeque::new(),
             dirty: BTreeSet::new(),
             state_dirty: false,
@@ -1056,7 +1060,7 @@ impl Actor {
                 "userEmail": if c.user_email.is_empty() { Value::Null } else { json!(c.user_email) },
             })
         });
-        json!({"config":config,"status":self.status,"peers":self.peers.values().collect::<Vec<_>>(),"downloading":if self.downloads.is_empty(){Value::Null}else{json!({"done":self.download_total.saturating_sub(self.downloads.len()),"total":self.download_total})},"pending":self.outbox.values().map(Vec::len).sum::<usize>(),"rejected":self.rejected,"error":self.error})
+        json!({"config":config,"status":self.status,"peers":self.peers.values().collect::<Vec<_>>(),"downloading":if self.downloads.is_empty(){Value::Null}else{json!({"done":self.download_total.saturating_sub(self.downloads.len()),"total":self.download_total})},"pending":self.outbox.values().map(Vec::len).sum::<usize>(),"rejected":self.rejected,"missingAssets":self.asset_warnings.iter().collect::<Vec<_>>(),"error":self.error})
     }
     fn publish(&self) {
         let _ = self.events.send(SyncEvent::Team(self.team()));
@@ -1803,18 +1807,14 @@ impl Actor {
                 continue;
             }
             let path = self.root.join("Assets").join(&id).join(&name);
-            let meta = tokio::fs::metadata(&path)
-                .await
-                .map_err(|_| format!("Missing local asset {name}"))?;
-            if meta.len() > MAX_ASSET as u64 {
-                return Err("Asset too large".into());
-            }
-            let bytes = tokio::fs::read(path)
-                .await
-                .map_err(|_| format!("Missing local asset {name}"))?;
-            if bytes.len() > MAX_ASSET || !asset_hash_matches(&name, &bytes) {
-                return Err("Asset content did not match its name".into());
-            }
+            let bytes = match tokio::fs::read(&path).await {
+                Ok(bytes) if bytes.len() <= MAX_ASSET && asset_hash_matches(&name, &bytes) => bytes,
+                _ => {
+                    // Keep syncing the document; only this asset is left out.
+                    self.asset_warnings.insert(name.clone());
+                    continue;
+                }
+            };
             let mut req = self
                 .client
                 .put(format!("{}/assets/{id}/{name}", config.server))
@@ -2966,6 +2966,15 @@ mod tests {
         assert!(create < patch);
         assert_eq!(messages[create]["file"]["name"], "Pending");
         assert!(!h.actor.state.seq.contains_key("file"));
+    }
+    #[tokio::test]
+    async fn a_missing_asset_is_reported_without_blocking_sync() {
+        let mut h = harness().await;
+        let name = format!("{}.woff2", "a".repeat(24));
+        let value = json!({"styles":{"font":format!("url(http://127.0.0.1:4317/file-assets/file/{name})")}});
+        h.actor.upload(&value).await.unwrap();
+        assert!(h.actor.asset_warnings.contains(&name));
+        assert_eq!(h.actor.team()["missingAssets"], json!([name]));
     }
     #[tokio::test]
     async fn rejected_edit_is_retained_before_outbox_removal_and_refetch_survives_restart() {
