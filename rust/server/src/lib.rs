@@ -749,12 +749,40 @@ async fn dispatch(state: Arc<AppState>, request: Request) -> Response {
                     .replace('>', "&gt;")
                     .replace('"', "&quot;")
             };
+            // Same look as the Sheet Cloud sign-in page: a quiet tray around a
+            // raised card. Self-contained, because this page allows no external
+            // resources.
+            let (state, label, hint) = if ok {
+                ("ok", "Signed in", "Return to Sheet to keep working.")
+            } else {
+                ("err", "Failed", "Start sign-in again from Sheet.")
+            };
             let html = format!(
-                "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#111214;color:#f3f4f6;font:14px/1.5 -apple-system,sans-serif}}.c{{max-width:400px;background:#191b1f;border:1px solid #2a2d34;border-radius:14px;padding:24px;text-align:center}}h1{{margin:0 0 8px;font-size:18px;color:{}}}p{{margin:0;color:#9aa0aa}}</style></head><body><div class=c><h1>{}</h1><p>{}</p></div></body></html>",
-                esc(title),
-                if ok { "#14AE5C" } else { "#F24822" },
-                esc(title),
-                esc(msg)
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>
+:root{{color-scheme:dark}}
+*{{box-sizing:border-box}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0c0c0e;color:#fafafa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}}
+.tray{{width:min(440px,100%);padding:10px;border-radius:22px;background:#141417;border:1px solid rgba(255,255,255,.07)}}
+.surface{{padding:26px;border-radius:14px;background:#18181b;border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 32px -8px rgba(0,0,0,.6)}}
+.brand{{display:flex;align-items:center;gap:8px;margin-bottom:22px}}
+.brand svg{{color:#fafafa;flex-shrink:0}}
+.brand-name{{font-size:14px;font-weight:600;letter-spacing:-.02em}}
+.brand-tag{{font-size:10px;font-weight:500;color:#a1a1aa;border:1px solid #27272a;border-radius:999px;padding:1px 7px}}
+.meta{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}}
+.kicker{{font:10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;color:#71717a}}
+.pill{{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#27272a;font-size:11px;font-weight:500;color:#d4d4d8;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}}
+.dot{{width:6px;height:6px;border-radius:50%}}
+.ok .dot{{background:#14ae5c;box-shadow:0 0 0 3px rgba(20,174,92,.15)}}
+.err .dot{{background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.15)}}
+h1{{margin:0 0 8px;font-size:22px;line-height:1.25;letter-spacing:-.02em;font-weight:600}}
+p{{margin:0;color:#a1a1aa}}
+.hint{{margin-top:18px;font-size:12px;color:#71717a}}
+</style></head><body><main><div class="tray"><section class="surface"><div class="brand"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="18" rx="2" fill="currentColor"></rect><rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.35"></rect><rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor"></rect></svg><span class="brand-name">Sheet</span><span class="brand-tag">Cloud</span></div><div class="meta"><span class="kicker">AUTH · CALLBACK</span><span class="pill {state}"><span class="dot"></span>{label}</span></div><h1>{title}</h1><p>{msg}</p><p class="hint">{hint}</p></section></div></main></body></html>"#,
+                title = esc(title),
+                msg = esc(msg),
+                state = state,
+                label = label,
+                hint = hint,
             );
             let mut r = binary(
                 if ok { 200 } else { 400 },
