@@ -762,6 +762,7 @@ async fn dispatch(state: Arc<AppState>, request: Request) -> Response {
 :root{{color-scheme:dark}}
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0c0c0e;color:#fafafa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}}
+main{{width:100%;display:grid;place-items:center}}
 .tray{{width:min(440px,100%);padding:10px;border-radius:22px;background:#141417;border:1px solid rgba(255,255,255,.07)}}
 .surface{{padding:26px;border-radius:14px;background:#18181b;border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 32px -8px rgba(0,0,0,.6)}}
 .brand{{display:flex;align-items:center;gap:8px;margin-bottom:22px}}

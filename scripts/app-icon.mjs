@@ -6,19 +6,15 @@ import { execFileSync } from 'node:child_process';
 const iconSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C3C3C"/><stop offset="1" stop-color="#1E1E1E"/></linearGradient>
-    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F7F7"/><stop offset="1" stop-color="#E2E2E2"/></linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000" flood-opacity="0.45"/></filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#000" flood-opacity="0.4"/></filter>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
   <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
-  <g filter="url(#shadow)">
-    <path d="M330 250h270l150 150v334a40 40 0 0 1-40 40H330a40 40 0 0 1-40-40V290a40 40 0 0 1 40-40Z" fill="url(#sheet)"/>
-    <path d="M600 250v110a40 40 0 0 0 40 40h110Z" fill="#B8B8B8"/>
+  <g filter="url(#shadow)" fill="#F7F7F7">
+    <rect x="300" y="300" width="190" height="424" rx="48"/>
+    <rect x="520" y="300" width="190" height="190" rx="48" opacity="0.35"/>
+    <rect x="520" y="534" width="190" height="190" rx="48"/>
   </g>
-  <rect x="360" y="470" width="220" height="30" rx="15" fill="#2A2A2A"/>
-  <rect x="360" y="535" width="300" height="22" rx="11" fill="#9A9A9A"/>
-  <rect x="360" y="585" width="260" height="22" rx="11" fill="#9A9A9A"/>
-  <rect x="360" y="635" width="170" height="22" rx="11" fill="#9A9A9A"/>
 </svg>`;
 
 // ICO entries may store PNGs directly; 0 in the size byte means 256 pixels.

@@ -75,8 +75,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Spectrum Tree Nav: small rail, quiet selected row, softly eased hover. */
 .file-header { height: 57px; padding: 0 12px; border-bottom: 0; }
 .file-title { font-size: 13px; font-weight: 550; padding-left: 0; gap: 9px; }
-.logo { width: 21px; height: 25px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--panel-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .04); position: relative; }
-.logo::after { content: ''; position: absolute; left: 5px; top: 7px; width: 9px; height: 1px; background: var(--faint); box-shadow: 0 4px var(--faint); }
+.logo { color: var(--text); }
 .segmented { margin: 0 12px 16px; height: 34px; padding: 3px; gap: 3px; border-radius: 9px; background: var(--field); }
 .segmented button { height: 28px; border-radius: 7px; font-size: 11px; font-weight: 500; }
 .segmented button.active { background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / .09), 0 0 0 1px rgb(0 0 0 / .025); }
