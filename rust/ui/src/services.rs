@@ -621,10 +621,6 @@ pub async fn reload() -> Result<(), String> {
     if BUSY.with(|b| b.replace(true)) {
         return Ok(());
     }
-    if let Some(b) = el("strip-reload") {
-        let _ = b.set_attribute("disabled", "");
-        let _ = b.set_attribute("aria-busy", "true");
-    }
     let result = async {
         commands::flush_editors().await?;
         if native() {
@@ -636,10 +632,6 @@ pub async fn reload() -> Result<(), String> {
     }
     .await;
     BUSY.with(|b| b.set(false));
-    if let Some(b) = el("strip-reload") {
-        let _ = b.remove_attribute("disabled");
-        let _ = b.set_attribute("aria-busy", "false");
-    }
     result
 }
 pub async fn updates() -> Result<(), String> {
@@ -672,17 +664,6 @@ pub async fn updates() -> Result<(), String> {
         return Ok(());
     }
     let available = UPDATE.with(|u| u.borrow()["available"] == true);
-    if let Some(b) = el("strip-update") {
-        let _ = b.set_attribute("disabled", "");
-        let _ = b.set_attribute("aria-busy", "true");
-        if let Ok(Some(l)) = b.query_selector(".update-label") {
-            l.set_text_content(Some(if available {
-                "Installing update…"
-            } else {
-                "Checking…"
-            }));
-        }
-    }
     let result = async {
         if available && native() {
             let body = document().body();
@@ -782,27 +763,5 @@ pub async fn updates() -> Result<(), String> {
     }
     .await;
     BUSY.with(|b| b.set(false));
-    if let Some(b) = el("strip-update") {
-        let _ = b.remove_attribute("disabled");
-        let _ = b.set_attribute("aria-busy", "false");
-        let has_update = UPDATE.with(|u| u.borrow()["available"] == true);
-        let latest = UPDATE.with(|u| string(&u.borrow()["latestVersion"]));
-        let _ = b.class_list().toggle_with_force("available", has_update);
-        let label = if has_update {
-            "Install update"
-        } else {
-            "Check for updates"
-        };
-        let tip = if has_update && !latest.is_empty() {
-            format!("Install Sheet {latest} and restart")
-        } else {
-            label.to_string()
-        };
-        let _ = b.set_attribute("aria-label", label);
-        let _ = b.set_attribute("title", &tip);
-        if let Ok(Some(l)) = b.query_selector(".update-label") {
-            l.set_text_content(Some(label));
-        }
-    }
     result
 }

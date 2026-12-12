@@ -80,15 +80,7 @@ kbd { font-family: var(--ui); font-size: 11px; padding: 1px 5px; border-radius: 
 #win-controls .restore, .window-maximized #win-controls .maximize { display: none; }
 .window-maximized #win-controls .restore { display: block; }
 #strip-files, #strip-new, #strip .strip-sep { flex-shrink: 0; }
-#strip #strip-update, #strip #strip-reload { flex-shrink: 0; white-space: nowrap; border: 1px solid var(--line); color: var(--text-2); }
-#strip #strip-reload { margin-left: auto; }
-#strip-update .update-icon, #strip-reload .reload-icon { display: flex; }
-#strip #strip-update.available { color: var(--text); background: var(--field); }
-#strip #strip-update:disabled, #strip #strip-reload:disabled { cursor: progress; opacity: .7; }
-#strip-update[aria-busy="true"] .update-icon svg, #strip-reload[aria-busy="true"] .reload-icon svg { animation: update-spin 1s linear infinite; }
 .sheet-reloading #app { pointer-events: none; }
-@keyframes update-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #strip-update[aria-busy="true"] .update-icon svg, #strip-reload[aria-busy="true"] .reload-icon svg { animation: none; } }
 #strip-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 #strip-tabs::-webkit-scrollbar { display: none; }
 /* Tabs fit their names (up to 240px) and shrink evenly when the strip runs out of room. */

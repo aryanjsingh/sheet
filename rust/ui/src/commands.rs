@@ -68,8 +68,6 @@ pub fn init() {
         ("connection", "team", ""),
         ("files-team-status", "team", ""),
         ("command-button", "search", ""),
-        ("strip-reload", "reload", ""),
-        ("strip-update", "updates", ""),
     ] {
         if let Some(b) = el(id) {
             let _ = b.set_attribute("data-action", act);

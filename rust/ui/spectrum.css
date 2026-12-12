@@ -71,11 +71,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 #strip #command-button { margin-left: auto; min-width: 178px; gap: 8px; background: var(--field); color: var(--muted); border: 1px solid var(--line); }
 #command-button kbd { margin-left: auto; height: 20px; font-size: 9px; }
 .command-icon { display: inline-flex; } .command-icon svg { width: 14px !important; height: 14px !important; }
-#strip #strip-reload { margin-left: 0; border: 0; width: 30px; justify-content: center; padding: 0; }
-#strip #strip-update { position: relative; border: 0; width: 30px; justify-content: center; padding: 0; }
-#strip #strip-update.available { color: var(--text); background: var(--field); }
-#strip #strip-update.available::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 1.5px var(--panel); }
-#strip .reload-label, #strip .update-label { display: none; }
 #strip .mobile-panel-toggle, #strip .mobile-inspector-toggle { display: none; }
 /* Spectrum Tree Nav: small rail, quiet selected row, softly eased hover. */
 .file-header { height: 57px; padding: 0 12px; border-bottom: 0; }
@@ -262,7 +257,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   #strip .mobile-inspector-toggle { display: flex; justify-content: center; width: 30px; padding: 0; }
   #strip { gap: 3px; padding: 0 7px; }
   #strip .strip-sep { margin: 0 2px; }
-  #strip #strip-update, #strip #strip-reload { display: none; }
   #strip .file-tab { min-width: 60px; max-width: 130px; gap: 4px; }
   #strip .file-tab > svg { display: none; }
   #strip #strip-files { font-size: 0; gap: 0; padding: 0 8px; }
