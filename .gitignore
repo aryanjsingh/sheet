@@ -14,9 +14,6 @@ test-results/
 .DS_Store
 *.log
 *.bak
-.env
-.env.*
-!.env.example
 .sync-stress-*/
 .claude/
 .codex/
@@ -30,4 +27,37 @@ rust/ui/pkg/
 rust/ui/dist/
 rust/.tools/
 rust/verify/results/
+
+# secrets: environment files (examples stay tracked), credentials and signing material
+.env
+.env.*
+*.env
+.envrc
+.dev.vars
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.template
+.npmrc
+.netrc
+.pgpass
+credentials.json
+*-credentials.json
+service-account*.json
+secrets.json
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+
+# Supabase CLI local state (migrations stay tracked)
 supabase/.temp/
+supabase/.branches/
+supabase/signing_keys.json
