@@ -1,0 +1,88 @@
+/* Sheet design tokens: the only place the interface's colours, sizes and type scale are defined. */
+:root {
+  color-scheme: dark;
+
+  /* Graphite surfaces, darkest to lightest. */
+  --canvas: #111214;
+  --panel: #18191b;
+  --panel-raised: #1e1f22;
+  --menu-bg: #1e1f22;
+  --code-bg: #111214;
+  --field: #242529;
+  --field-hover: #2b2d31;
+  --hover: #222327;
+  --active: #393b41;
+  --line: #2a2c30;
+  --line-strong: #4a4d54;
+
+  /* Text. Faint is the lightest weight that still passes AA on panels and fields. */
+  --text: #f5f5f6;
+  --text-2: #d3d4d8;
+  --muted: #a3a5ac;
+  --faint: #93959c;
+
+  /* White carries the primary action; blue is only selection and focus. */
+  --primary: #fafafa;
+  --primary-hover: #dfe0e3;
+  --primary-ink: #17181a;
+  --accent: #5795ff;
+  --accent-hover: #75a8ff;
+  --accent-soft: rgb(87 149 255 / .16);
+  --accent-ink: #9cc0ff;
+  --row-selected: #22304a;
+  --row-selected-hover: #293a59;
+  --row-in-selection: #1c222d;
+
+  --agent: #7970cf;
+  --agent-ink: #b5aaf0;
+  --danger: #fb8b96;
+  --success: #4bc58a;
+  --warning: #d9a650;
+  --mark: #e03e1a;
+
+  /* 4px rhythm. Compact controls fill panels; regular ones fill pages, dialogs and the strip. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control: 32px;
+  --icon-sm: 14px;
+  --icon: 16px;
+  --icon-lg: 18px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  --ui: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+
+  --float-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 28px -6px rgb(0 0 0 / .55);
+  --dialog-shadow: 0 2px 6px rgb(0 0 0 / .3), 0 24px 80px rgb(0 0 0 / .55);
+  --focus-ring: 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --fast: 120ms;
+
+  /* The macOS traffic lights are centred on this strip by desktop/src/main.rs. */
+  --strip: 52px;
+  --panel-header: 48px;
+  --left-width: 240px;
+  --right-width: 288px;
+
+  --chev: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  --select-chev: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="%23a3a5ac" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+}
+@media (max-width: 1060px) { :root { --left-width: 216px; --right-width: 272px; } }
+@media (max-width: 800px) { :root { --left-width: 0px; --right-width: 264px; } }
+@media (max-width: 640px) { :root { --right-width: 0px; } }

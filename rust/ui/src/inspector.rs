@@ -1085,14 +1085,24 @@ fn row(fields: Vec<String>) -> String {
         match fields.len() {
             1 => " one",
             3 => " three",
-            4 => " four",
             _ => "",
         },
         fields.join("")
     )
 }
+/// A field's label cell. `icon:name` draws a glyph; one- and two-letter labels use a narrow column.
+fn label_cell(label: &str) -> (&'static str, String) {
+    if let Some(name) = label.strip_prefix("icon:") {
+        ("short", dom::icon(name))
+    } else if !label.is_empty() && label.chars().count() <= 2 {
+        ("short", dom::esc(label))
+    } else {
+        ("", dom::esc(label))
+    }
+}
 fn field(key: &str, label: &str, value: Option<String>, disabled: bool) -> String {
-    format!("<label class=\"p-field {}\" title=\"{}\"><span class=\"p-label\" data-inspector-scrub=\"{}\">{}</span><input {} value=\"{}\" placeholder=\"{}\" aria-label=\"{}\" spellcheck=\"false\" {}></label>",if disabled{"disabled"}else{""},dom::esc(key),dom::esc(key),dom::esc(label),action_attrs("field",key),dom::esc(value.as_deref().unwrap_or("")),if value.is_none(){"Mixed"}else{""},dom::esc(key),if disabled{"disabled"}else{""})
+    let (size, label) = label_cell(label);
+    format!("<label class=\"p-field {}\" title=\"{}\"><span class=\"p-label {size}\" data-inspector-scrub=\"{}\">{}</span><input {} value=\"{}\" placeholder=\"{}\" aria-label=\"{}\" spellcheck=\"false\" {}></label>",if disabled{"disabled"}else{""},dom::esc(key),dom::esc(key),label,action_attrs("field",key),dom::esc(value.as_deref().unwrap_or("")),if value.is_none(){"Mixed"}else{""},dom::esc(key),if disabled{"disabled"}else{""})
 }
 fn style_field(nodes: &[Value], key: &str, label: &str) -> String {
     field(key, label, same(nodes, key), false)
@@ -1129,7 +1139,8 @@ fn select_field(
             dom::esc(l)
         );
     }
-    format!("<label class=\"p-field select\" title=\"{}\"><span class=\"p-label\">{}</span><select {} aria-label=\"{}\">{options}</select></label>",dom::esc(key),dom::esc(label),action_attrs(action,key),dom::esc(key))
+    let (size, label) = label_cell(label);
+    format!("<label class=\"p-field select\" title=\"{}\"><span class=\"p-label {size}\">{}</span><select {} aria-label=\"{}\">{options}</select></label>",dom::esc(key),label,action_attrs(action,key),dom::esc(key))
 }
 fn choice(nodes: &[Value], key: &str, label: &str, choices: &[(&str, &str)]) -> String {
     select_field("field", key, label, same(nodes, key), choices)
@@ -1346,7 +1357,6 @@ fn layout_section(nodes: &[Value]) -> String {
     let mut body = row(vec![
         field("left", "X", x, !free),
         field("top", "Y", y, !free),
-        style_field(nodes, "rotate", "∠"),
     ]);
     for (axis, key, label) in [("x", "width", "W"), ("y", "height", "H")] {
         let value = common_computed(nodes, |n| {
@@ -1370,9 +1380,13 @@ fn layout_section(nodes: &[Value]) -> String {
         ]);
     }
     body += &row(vec![
-        button("Rotate 90°", "rotate90", ""),
-        button("Flip X", "flip", "x"),
-        button("Flip Y", "flip", "y"),
+        style_field(nodes, "rotate", "icon:rotate"),
+        format!(
+            "<div class=\"p-seg transform\">{}{}{}</div>",
+            icon_button("rotate90", "Rotate 90°", "rotate90", "", false),
+            icon_button("flipH", "Flip horizontally", "flip", "x", false),
+            icon_button("flipV", "Flip vertically", "flip", "y", false),
+        ),
     ]);
     body += &row(vec![
         style_field(nodes, "minWidth", "Min W"),
@@ -1475,7 +1489,7 @@ fn layout_flow(nodes: &[Value]) -> String {
         body += &choice(
             nodes,
             "justifyContent",
-            "",
+            "Justify",
             &[
                 ("", "Start"),
                 ("start", "Start"),
@@ -1489,7 +1503,7 @@ fn layout_flow(nodes: &[Value]) -> String {
         body += &choice(
             nodes,
             "alignItems",
-            "",
+            "Align",
             &[
                 ("", "Stretch"),
                 ("stretch", "Stretch"),
@@ -1502,7 +1516,7 @@ fn layout_flow(nodes: &[Value]) -> String {
         body += &choice(
             nodes,
             "alignContent",
-            "",
+            "Content",
             &[
                 ("", "Normal"),
                 ("start", "Start"),
@@ -1608,7 +1622,7 @@ fn spacing_section(nodes: &[Value]) -> String {
     body += &choice(
         nodes,
         "alignSelf",
-        "",
+        "Self",
         &[
             ("", "Auto"),
             ("auto", "Auto"),
@@ -1641,7 +1655,7 @@ fn radius_section(nodes: &[Value]) -> String {
                     .map(|i| {
                         field(
                             &format!("border{}Radius", CORNERS[*i]),
-                            ["⌜", "⌝", "⌟", "⌞"][*i],
+                            ["TL", "TR", "BR", "BL"][*i],
                             common_computed(nodes, |n| radius_values(n)[*i].clone()),
                             false,
                         )
@@ -1679,7 +1693,7 @@ fn blending_section(nodes: &[Value]) -> String {
     });
     let choices = BLENDS.iter().map(|v| (*v, *v)).collect::<Vec<_>>();
     let body = row(vec![
-        field("opacity", "α", opacity, false),
+        field("opacity", "icon:opacity", opacity, false),
         select_field(
             "field",
             "mixBlendMode",
@@ -1781,7 +1795,7 @@ fn fill_section(nodes: &[Value]) -> String {
         body += &choice(
             nodes,
             "backgroundRepeat",
-            "",
+            "Repeat",
             &[
                 ("", "Default"),
                 ("no-repeat", "No repeat"),
@@ -1825,7 +1839,10 @@ fn text_section(nodes: &[Value]) -> String {
     body += &row(vec![
         style_field(nodes, "fontSize", "Size"),
         style_field(nodes, "lineHeight", "Line"),
+    ]);
+    body += &row(vec![
         style_field(nodes, "letterSpacing", "Track"),
+        style_field(nodes, "wordSpacing", "Word"),
     ]);
     body += &row(vec![
         choice(
@@ -1857,7 +1874,7 @@ fn text_section(nodes: &[Value]) -> String {
     body += &choice(
         nodes,
         "textTransform",
-        "",
+        "Case",
         &[
             ("", "As typed"),
             ("uppercase", "UPPERCASE"),
@@ -1868,7 +1885,7 @@ fn text_section(nodes: &[Value]) -> String {
     body += &choice(
         nodes,
         "whiteSpace",
-        "",
+        "Wrap",
         &[
             ("", "Default wrapping"),
             ("normal", "Normal"),
@@ -1887,7 +1904,7 @@ fn text_section(nodes: &[Value]) -> String {
     body += &choice(
         nodes,
         "textDecorationLine",
-        "",
+        "Decor",
         &[
             ("", "No decoration"),
             ("underline", "Underline"),
@@ -1897,13 +1914,13 @@ fn text_section(nodes: &[Value]) -> String {
         ],
     );
     body += &row(vec![
-        style_field(nodes, "textDecorationThickness", "Line"),
+        style_field(nodes, "textDecorationThickness", "Thick"),
         style_field(nodes, "textUnderlineOffset", "Offset"),
     ]);
     body += &choice(
         nodes,
         "textDecorationStyle",
-        "",
+        "Style",
         &[
             ("", "Solid"),
             ("solid", "Solid"),
@@ -1914,11 +1931,8 @@ fn text_section(nodes: &[Value]) -> String {
         ],
     );
     body += &color_row("textDecorationColor", same(nodes, "textDecorationColor"));
-    body += &row(vec![
-        style_field(nodes, "wordSpacing", "Word"),
-        style_field(nodes, "textIndent", "Indent"),
-    ]);
-    body += &style_field(nodes, "fontFeatureSettings", "Features");
+    body += &style_field(nodes, "textIndent", "Indent");
+    body += &style_field(nodes, "fontFeatureSettings", "Feature");
     body += &style_field(nodes, "fontVariationSettings", "Axes");
     section("text", "Typography", body, String::new())
 }
@@ -1981,7 +1995,7 @@ fn outline_section(nodes: &[Value]) -> String {
     ]) + &choice(
         nodes,
         "outlineStyle",
-        "",
+        "Style",
         &[
             ("", "Default"),
             ("solid", "Solid"),

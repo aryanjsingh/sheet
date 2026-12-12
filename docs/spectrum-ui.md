@@ -11,6 +11,21 @@ The visual adaptation is implemented in `public/spectrum.css`,
 `public/dashboard.css`, and `public/spectrum-surfaces.css`, with interface behavior
 in `public/app/spectrum.mjs` and the existing application modules.
 
+The shipped Rust editor has its own stylesheets in `rust/ui`. Each selector has one
+owning file, so a control's size never depends on load order:
+
+| File | Owns |
+| --- | --- |
+| `tokens.css` | Every colour, control height, radius, icon size, type size and panel width |
+| `styles.css` | Document defaults, the app grid, canvas mechanics and artboard labels |
+| `spectrum.css` | Shared controls, window strip, sidebar, tool dock and inspector |
+| `dashboard.css` | The file dashboard |
+| `spectrum-surfaces.css` | Menus, dialogs, command search, tooltips and toasts |
+| `presentation.css`, `presentation-share.css` | Presentation mode and its share dialog |
+
+Controls are 28px in panels (`--control-sm`) and 32px elsewhere (`--control`), on a 4px
+rhythm. White marks the primary action; blue is reserved for selection and focus.
+
 ## Source record
 
 Sources were inspected on 2026-10-23. Upstream GitHub `main` resolved to

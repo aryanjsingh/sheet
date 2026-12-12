@@ -4,18 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  
   <title>Sheet</title>
-  
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/api/fonts.css?family=Inter">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/presentation.css">
-  <link rel="stylesheet" href="/presentation-share.css">
   <link rel="stylesheet" href="/spectrum.css">
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/spectrum-surfaces.css">
-<link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/presentation.css">
+  <link rel="stylesheet" href="/presentation-share.css">
+  <link rel="stylesheet" href="/ui.css">
 </head>
 <body>
   <div id="app">
@@ -24,16 +23,18 @@
       <button id="strip-files" title="Dashboard"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Dashboard</button>
       <span class="strip-sep"></span>
       <div id="strip-tabs" role="tablist" aria-label="Open files"></div>
-      <button id="strip-new" title="New file  ⌘T" aria-label="New file">+</button>
+      <button id="strip-new" title="New file  ⌘T" aria-label="New file"></button>
       <button id="command-button" title="Search commands  ⌘K" aria-label="Search commands"><span class="command-icon" aria-hidden="true"></span><span class="command-label">Search anything…</span><kbd>⌘ K</kbd></button>
       <button id="inspector-toggle" class="icon-button mobile-inspector-toggle" aria-label="Toggle properties panel" aria-expanded="false"></button>
     </header>
     <section id="files-view" hidden aria-label="Dashboard">
       <div class="files-shell">
-        <div class="files-breadcrumb"><span class="files-workspace-mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M6.5 2.5v11M6.5 6.5h7"/></svg></span><span id="files-workspace-label">Personal workspace</span><button id="files-team-status" class="files-local-badge" type="button" aria-haspopup="dialog" aria-label="Team settings: Local only" title="Team settings"><span class="files-status-dot" aria-hidden="true"></span><span id="files-team-status-label">Local only</span></button></div>
         <div class="files-header">
-          <div><h1>Your workspace<span class="files-heading-dot">.</span></h1><p>Everything you’re making, all in one place.</p></div>
-          <button id="files-new" class="button"><span aria-hidden="true">+</span>New file</button>
+          <div class="files-heading">
+            <h1 id="files-workspace-label">Personal workspace</h1>
+            <button id="files-team-status" class="files-local-badge" type="button" aria-haspopup="dialog" aria-label="Team settings: Local only" title="Team settings"><span class="files-status-dot" aria-hidden="true"></span><span id="files-team-status-label">Local only</span></button>
+          </div>
+          <button id="files-new" class="button primary" title="New file  ⌘T"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New file</button>
         </div>
         <div class="files-toolbar">
           <div class="files-filter-tabs" role="group" aria-label="Filter files">
@@ -51,7 +52,6 @@
         </div>
         <div id="files-results" class="sr-only" role="status" aria-live="polite"></div>
         <div id="files-list" aria-label="Design files"></div>
-        <div class="files-footer"><span>Good things start with a blank canvas.</span><span class="files-shortcut-hint">New file <kbd>⌘</kbd><kbd>T</kbd></span></div>
       </div>
     </section>
     <aside id="left" class="panel">
@@ -68,12 +68,12 @@
       </div>
       <section id="design-tab" class="left-body">
         <div class="section-head collapsible" id="pages-head">
-          <button class="disclosure" aria-expanded="true" id="pages-toggle"><span class="chev"></span>Pages</button>
+          <button class="disclosure" aria-expanded="true" id="pages-toggle"><span class="chev" aria-hidden="true"></span><span>Pages</span></button>
           <button id="add-page" class="icon-button small" title="Add page" aria-label="Add page"></button>
         </div>
         <div id="pages" role="listbox" aria-label="Pages"></div>
         <div class="rule"></div>
-        <div class="layers-heading"><span>Layers</span><span class="layers-caption">Your canvas, in order</span></div>
+        <div class="layers-heading"><span>Layers</span></div>
         <div id="layers" role="tree" aria-label="Layers"></div>
       </section>
       <section id="theme-tab" class="left-body" hidden></section>
@@ -97,10 +97,8 @@
       </div>
       <button id="restore-ui" class="restore-ui-button" type="button" title="Show panels  ⌘\" aria-label="Show panels" aria-expanded="false"></button>
       <div id="empty" hidden>
-        <div class="empty-illustration" aria-hidden="true"><span></span><span></span><span></span><i>+</i></div>
-        <span class="eyebrow">A little space for your next big idea</span>
-        <p class="empty-title">Make something great.</p>
-        <p class="empty-copy">Start with an artboard, paste a design, or let your AI agent take the first step.</p>
+        <p class="empty-title">Start designing</p>
+        <p class="empty-copy">Add an artboard, paste a design, or connect your AI agent to build here.</p>
         <div class="empty-actions">
           <button class="button primary" id="empty-artboard">New artboard</button>
           <button class="button" id="empty-connect">Connect your agent</button>
@@ -116,10 +114,9 @@
           <button id="export-button" class="icon-button" title="Export design" aria-label="Export design"></button>
           <button id="zoom-button" class="zoom-button" aria-haspopup="menu">100%</button>
           <button id="present-button" class="icon-button" title="Present boards  ⌘Enter" aria-label="Present boards" disabled></button>
-          <button id="share-button" class="button" title="Create or copy a presentation link" aria-label="Share presentation" disabled>Share</button>
+          <button id="share-button" class="button primary" title="Create or copy a presentation link" aria-label="Share presentation" disabled>Share</button>
         </div>
       </header>
-      <div class="inspector-heading"><span>Properties</span><span class="inspector-hint">Design</span></div>
       <div id="inspector"></div>
     </aside>
   </div>

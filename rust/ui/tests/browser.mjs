@@ -119,10 +119,10 @@ try{
   const fileId=await card.getAttribute('data-file-id');await card.locator('.files-pin').click();await until(async()=>(await snapshot()).pinnedFileIds.includes(fileId),'pin save');await page.locator('#files-filter-pinned').click();
   await page.locator('#files-search').fill(TEST_NAME);await until(async()=>await page.locator('.files-row').count()===1,'dashboard filtered result');
   await page.locator('#files-list-toggle').click();assert.match(await page.locator('#files-list').getAttribute('class'),/list-view/);
-  await card.locator('.files-open').click();await page.waitForSelector('#files-view[hidden]');
+  await card.locator('.files-open').click();await page.waitForSelector('#files-view[hidden]',{state:'attached'});
  });
  await check('Team settings and recoverable connection error',async()=>{
-  await page.locator('#connection').click();await page.waitForSelector('#team-server');
+  await page.locator('#connection').click();await page.locator('#dialog summary').first().click();await page.waitForSelector('#team-server');
   await page.locator('#team-server').fill('not a valid server');await page.locator('[data-service=team-save]').click();
   await until(async()=>Boolean((await page.locator('.dialog-error').textContent()).trim()),'team validation error');
   assert(await page.locator('#dialog').getAttribute('open')!==null);await page.locator('#dialog [data-close-dialog]').first().click();
@@ -130,6 +130,23 @@ try{
  await check('HTML export produces a download',async()=>{
   await page.locator('#export-button').click();await page.locator('#ex-format').selectOption('html');
   const download=page.waitForEvent('download');await page.locator('[data-action=export-go]').click();const d=await download;assert.match(d.suggestedFilename(),/\.html$/);
+ });
+ await check('Tool dock stays clear of fitted artwork in narrow windows',async()=>{
+  for(const width of [1060,820,801,800,640,560]){
+   await page.setViewportSize({width,height:720});
+   await page.locator('#world [data-board]').first().waitFor({state:'attached'});
+   // Earlier checks leave the inspector open, which is a drawer over the canvas at this size.
+   if(width<=640&&await page.locator('#app.inspector-open').count())await page.locator('.mobile-inspector-toggle').click();
+   await page.locator('#canvas').focus();await page.keyboard.press('Control+a');await page.keyboard.press('Shift+1');await page.waitForTimeout(300);
+   const state=await page.evaluate(()=>{
+    const rect=e=>e.getBoundingClientRect(),dock=rect(document.querySelector('#rail')),canvas=rect(document.querySelector('#canvas'));
+    const shown=[...document.querySelectorAll('#world [data-board] [data-id], #selection .size-badge')].map(rect).filter(r=>r.width);
+    const tools=[...document.querySelectorAll('#rail .tool')].filter(t=>{const r=rect(t);return t.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+    return {shown:shown.length,badge:Boolean(document.querySelector('#selection .size-badge')),lowest:Math.max(...shown.map(r=>r.bottom)),dock:dock.top,tools:tools.length,inside:dock.left>=canvas.left&&dock.right<=canvas.right};
+   });
+   assert(state.shown&&state.badge&&state.inside&&state.tools===8&&state.lowest<=state.dock,`${width}px: ${JSON.stringify(state)}`);
+  }
+  await page.setViewportSize({width:1600,height:1000});
  });
  const screenshot=path.join(ui,'tests','editor.png');await page.screenshot({path:screenshot});result.screenshots.push(screenshot);
  assert.deepEqual(errors,[],'Browser runtime errors');

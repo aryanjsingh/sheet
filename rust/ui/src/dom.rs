@@ -146,13 +146,33 @@ pub fn open_dialog(title: &str, body: &str, actions: &str) {
             *p.borrow_mut() = document().active_element().and_then(|x| x.dyn_into().ok())
         });
     }
-    d.set_inner_html(&format!("<header class=dialog-head><h2>{}</h2><button class=icon-button data-close-dialog aria-label=Close>×</button></header><div class=dialog-body>{}</div><p class=\"dialog-error team-error\" role=alert></p><footer class=\"dialog-foot dialog-actions\">{}</footer>",esc(title),body,actions));
+    d.set_inner_html(&format!("<header class=dialog-head><h2>{}</h2><button class=icon-button data-close-dialog aria-label=Close>{}</button></header><div class=dialog-body>{}</div><p class=\"dialog-error team-error\" role=alert></p><footer class=\"dialog-foot dialog-actions\">{}</footer>",esc(title),icon("close"),body,actions));
     if !d.open() {
         let _ = d.show_modal();
     }
-    if let Ok(Some(x)) = d.query_selector("input:not([type=hidden]),textarea,select,button") {
-        if let Some(h) = x.dyn_ref::<HtmlElement>() {
-            let _ = h.focus();
+    // Start on the first visible field, then the main action. Never on Close, which only draws a
+    // focus ring around the way out.
+    for selector in [
+        ".dialog-body :is(input:not([type=hidden]),textarea,select)",
+        ".dialog-foot .button.primary",
+        ".dialog-foot .button",
+    ] {
+        let Ok(found) = d.query_selector_all(selector) else {
+            continue;
+        };
+        // Fields inside a closed disclosure cannot take focus, so check that it arrived.
+        let focused = (0..found.length()).any(|i| {
+            let Some(e) = found
+                .item(i)
+                .and_then(|n| n.dyn_into::<HtmlElement>().ok())
+            else {
+                return false;
+            };
+            let _ = e.focus();
+            document().active_element().as_ref() == Some(e.as_ref())
+        });
+        if focused {
+            break;
         }
     }
 }

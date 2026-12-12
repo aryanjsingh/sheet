@@ -83,7 +83,7 @@ fn check_assets(dir: &Path) -> Result<()> {
     if !html.contains("sheet_ui.js") || !html.contains("data-theme=\"dark\"") {
         return Err("The editor must load Rust WASM and set dark mode before first paint.".into());
     }
-    for required in ["pkg/sheet_ui.js", "pkg/sheet_ui_bg.wasm", "spectrum.css", "dashboard.css"] {
+    for required in ["pkg/sheet_ui.js", "pkg/sheet_ui_bg.wasm", "tokens.css", "spectrum.css", "dashboard.css"] {
         if !dir.join(required).is_file() { return Err(format!("Missing editor asset: {required}").into()); }
     }
     reject_legacy(dir)?;

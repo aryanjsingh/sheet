@@ -53,6 +53,7 @@ pub fn init() {
     html("files-grid", &icon("grid"));
     html("files-list-toggle", &icon("rows"));
     html("add-page", &icon("plus"));
+    html("strip-new", &icon("plus"));
     LOCAL.with(|s| {
         s.borrow_mut().list = window()
             .local_storage()
@@ -190,7 +191,7 @@ pub fn init() {
             } else {
                 ""
             };
-            menu(m.client_x()as f64,m.client_y()as f64,&format!("<button data-workspace-action=rename-page data-id=\"{}\">Rename</button><button {disabled} data-workspace-action=delete-page data-id=\"{}\">Delete page</button>",esc(&id),esc(&id)));
+            menu(m.client_x()as f64,m.client_y()as f64,&format!("<button data-workspace-action=rename-page data-id=\"{}\">Rename</button><hr><button class=danger {disabled} data-workspace-action=delete-page data-id=\"{}\">Delete page</button>",esc(&id),esc(&id)));
         }
     });
     listen(document().as_ref(), "keydown", |e| {
@@ -351,7 +352,7 @@ pub fn render(reason: &str) {
     for id in &s.open_tabs {
         if let Some(f) = s.files.iter().find(|f| f["id"].as_str() == Some(id)) {
             let active = false;
-            tabs+=&format!("<div class=\"file-tab {}\" role=tab tabindex=0 aria-selected={active} draggable=true data-file-id=\"{}\" data-workspace-action=open data-id=\"{}\" title=\"{}\">{}<span class=tab-name>{}</span><button class=tab-close aria-label=\"Close tab\" data-workspace-action=close-tab data-id=\"{}\">×</button></div>",if active{"active"}else{""},esc(id),esc(id),esc(&string(&f["name"])),icon("page"),esc(&string(&f["name"])),esc(id));
+            tabs+=&format!("<div class=\"file-tab {}\" role=tab tabindex=0 aria-selected={active} draggable=true data-file-id=\"{}\" data-workspace-action=open data-id=\"{}\" title=\"{}\"><span class=tab-name>{}</span><button class=tab-close aria-label=\"Close tab\" data-workspace-action=close-tab data-id=\"{}\">{}</button></div>",if active{"active"}else{""},esc(id),esc(id),esc(&string(&f["name"])),esc(&string(&f["name"])),esc(id),icon("close"));
         }
     }
     html("strip-tabs", &tabs);
@@ -466,18 +467,10 @@ fn render_files() {
         ),
     );
     let mut markup = String::new();
-    let mut group = None;
     for f in files {
         let id = string(&f["id"]);
         let name = string(&f["name"]);
         let pinned = s.pinned_file_ids.contains(&id);
-        if group != Some(pinned) {
-            markup += &format!(
-                "<h2 class=files-section>{}</h2>",
-                if pinned { "Pinned" } else { "Recent" }
-            );
-            group = Some(pinned);
-        }
         let key = preview_key(f);
         let preview = LOCAL.with(|s| {
             s.borrow()
@@ -486,11 +479,36 @@ fn render_files() {
                 .filter(|p| p.0 == key)
                 .map(|p| p.1.clone())
         });
-        let image=match preview{Some(url)if !url.is_empty()=>format!("<img alt=\"\" src=\"{}\">",esc(&url)),Some(_)=>format!("<span class=files-preview-placeholder>{}<span>Preview unavailable</span><span>Open file to view design</span></span>",icon("artboard")),None=>format!("<span class=files-preview-placeholder>{}<span>Loading preview…</span></span>",icon("artboard"))};
-        markup+=&format!("<div class=files-row data-file-id=\"{}\"><button class=files-open data-workspace-action=open data-id=\"{}\"><span class=files-meta><span class=files-document-icon>{}</span><span class=files-meta-text><span class=files-name>{}</span><span class=files-edited>{}</span></span></span><span class=files-preview aria-hidden=true>{}</span></button><button class=\"files-pin icon-button\" data-workspace-action=pin data-id=\"{}\" aria-pressed={} aria-label=\"{} {}\">{}</button></div>",esc(&id),esc(&id),icon("artboard"),esc(&name),esc(&format_edited(&string(&f["updatedAt"]))),image,esc(&id),pinned,if pinned{"Unpin"}else{"Pin"},esc(&name),icon("pin"));
+        let image=match preview{Some(url)if !url.is_empty()=>format!("<img alt=\"\" src=\"{}\">",esc(&url)),Some(_)=>format!("<span class=files-preview-placeholder>{}<span>Preview unavailable</span></span>",icon("artboard")),None=>format!("<span class=files-preview-placeholder>{}</span>",icon("artboard"))};
+        let pages = f["pageCount"].as_u64().unwrap_or(1);
+        let details = format!(
+            "{}{}",
+            format_edited(&string(&f["updatedAt"])),
+            if pages > 1 {
+                format!(" · {pages} pages")
+            } else {
+                String::new()
+            }
+        );
+        markup+=&format!("<div class=files-row data-file-id=\"{}\"><button class=files-open data-workspace-action=open data-id=\"{}\" title=\"{}\"><span class=files-preview aria-hidden=true>{}</span><span class=files-meta><span class=files-name>{}</span><span class=files-edited>{}</span></span></button><button class=\"files-pin icon-button\" data-workspace-action=pin data-id=\"{}\" aria-pressed={} aria-label=\"{} {}\">{}</button></div>",esc(&id),esc(&id),esc(&name),image,esc(&name),esc(&details),esc(&id),pinned,if pinned{"Unpin"}else{"Pin"},esc(&name),icon("pin"));
     }
     if markup.is_empty() {
-        markup=format!("<div class=files-empty><div class=files-empty-art aria-hidden=true><span></span><span></span><span>{}</span></div><h2>{}</h2><p>{}</p><button class=button data-workspace-action=new-file>New file</button></div>",icon("page"),if !q.is_empty(){"No matching files"}else if pinned_only{"No pinned files"}else{"Your next idea starts here"},if !q.is_empty(){"Try another name or clear the search."}else if pinned_only{"Pin a file to keep it close."}else{"Create a file to start designing."});
+        let (title, hint) = if !q.is_empty() {
+            ("No matching files", "Try another name or clear the search.")
+        } else if pinned_only {
+            ("No pinned files", "Pin a file to keep it at the top of your workspace.")
+        } else {
+            ("No files yet", "Create a file to start designing.")
+        };
+        let create = if q.is_empty() && !pinned_only {
+            "<button class=button data-workspace-action=new-file>New file</button>"
+        } else {
+            ""
+        };
+        markup = format!(
+            "<div class=files-empty>{}<h2>{title}</h2><p>{hint}</p>{create}</div>",
+            icon(if q.is_empty() { "page" } else { "search" })
+        );
     }
     html("files-list", &markup);
     load_previews();
@@ -620,7 +638,7 @@ fn layer(
     let hidden = n["hidden"] == true;
     let locked = n["locked"] == true;
     let is_artboard = n["type"] == "artboard";
-    out.push_str(&format!("<div class=\"layer {} {} {} {} {}\" data-layer=\"{}\" tabindex=0 role=treeitem aria-level={} aria-selected={} {} draggable=true style=\"padding-left:{}px;--indent:{}px\"><button class=twisty tabindex=-1 aria-label=\"Toggle children\">{}</button><span class=icon>{}</span><span class=name>{}</span><span class=actions><button class=\"lock {}\" aria-label=\"{}\">{}</button><button class=\"eye {}\" aria-label=\"{}\">{}</button></span></div>",if selected{"selected"}else{""},if is_artboard{"artboard"}else{""},if hidden{"hidden-layer"}else{""},if locked{"locked"}else{""},if open{""}else{"collapsed"},esc(&id),depth+1,selected,if kids.is_empty(){String::new()}else{format!("aria-expanded={open}")},6+depth*14,22+depth*14,if kids.is_empty(){""}else{"<span class=chev></span>"},icon(n["type"].as_str().unwrap_or("frame")),esc(&string(&n["name"])),if locked{"on"}else{""},if locked{"Unlock"}else{"Lock"},icon(if locked{"lock"}else{"unlock"}),if hidden{"on"}else{""},if hidden{"Show"}else{"Hide"},icon(if hidden{"eyeOff"}else{"eye"})));
+    out.push_str(&format!("<div class=\"layer {} {} {} {} {}\" data-layer=\"{}\" tabindex=0 role=treeitem aria-level={} aria-selected={} {} draggable=true style=\"padding-left:{}px;--indent:{}px\"><button class=twisty tabindex=-1 aria-label=\"Toggle children\">{}</button><span class=icon>{}</span><span class=name>{}</span><span class=actions><button class=\"lock {}\" aria-label=\"{}\">{}</button><button class=\"eye {}\" aria-label=\"{}\">{}</button></span></div>",if selected{"selected"}else{""},if is_artboard{"artboard"}else{""},if hidden{"hidden-layer"}else{""},if locked{"locked"}else{""},if open{""}else{"collapsed"},esc(&id),depth+1,selected,if kids.is_empty(){String::new()}else{format!("aria-expanded={open}")},depth*16,24+depth*16,if kids.is_empty(){""}else{"<span class=chev></span>"},icon(n["type"].as_str().unwrap_or("frame")),esc(&string(&n["name"])),if locked{"on"}else{""},if locked{"Unlock"}else{"Lock"},icon(if locked{"lock"}else{"unlock"}),if hidden{"on"}else{""},if hidden{"Show"}else{"Hide"},icon(if hidden{"eyeOff"}else{"eye"})));
     if open {
         for c in kids {
             layer(c, depth + 1, selection, expanded, out);
@@ -658,5 +676,5 @@ pub fn rename(kind: &str, id: &str) {
 fn file_menu(x: f64, y: f64, id: Option<String>) {
     let s = state::read(Clone::clone);
     let id = id.unwrap_or_else(|| string(&s.file["id"]));
-    menu(x,y,&format!("<div class=menu-heading>Files</div><button data-workspace-action=new-file>New file<kbd>⌘T</kbd></button><button data-workspace-action=clone-file data-id=\"{id}\">Duplicate file</button><button data-workspace-action=rename-file data-id=\"{id}\">Rename…</button><hr><button {} data-workspace-action=delete-file data-id=\"{id}\">Delete file…</button>",if s.files.len()<2{"disabled"}else{""},id=esc(&id)));
+    menu(x,y,&format!("<button data-workspace-action=new-file>New file<span class=shortcut>⌘T</span></button><button data-workspace-action=clone-file data-id=\"{id}\">Duplicate file</button><button data-workspace-action=rename-file data-id=\"{id}\">Rename…</button><hr><button class=danger {} data-workspace-action=delete-file data-id=\"{id}\">Delete file…</button>",if s.files.len()<2{"disabled"}else{""},id=esc(&id)));
 }

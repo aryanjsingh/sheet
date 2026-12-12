@@ -148,16 +148,22 @@ mod geometry {
                 }
             })
     }
-    pub fn fit(bounds: Rect, area: Rect) -> Camera {
+    /// Centres `bounds` in `area`. `dock` is the height the tool dock covers at the bottom; artwork
+    /// tall enough to reach it shrinks and moves up, leaving room for the selection's size badge.
+    pub fn fit(bounds: Rect, area: Rect, dock: f64) -> Camera {
         let pad = 48.0_f64.min(area.w / 4.0).min(area.h / 4.0).max(0.0);
+        let bottom = if dock > 0.0 { pad.max(dock + 36.0) } else { pad };
         let zoom = 1.0_f64
             .min((area.w - pad * 2.0).max(1.0) / bounds.w.max(1.0))
             .min((area.h - pad * 2.0 - 24.0).max(1.0) / bounds.h.max(1.0))
+            .min((area.h - pad - bottom).max(1.0) / bounds.h.max(1.0))
             .max(MIN_ZOOM);
+        let height = bounds.h * zoom;
+        let top = ((area.h - height) / 2.0).min((area.h - bottom - height).max(pad));
         Camera {
             zoom,
             x: (area.w - bounds.w * zoom) / 2.0 - bounds.x * zoom,
-            y: (area.h - bounds.h * zoom) / 2.0 - bounds.y * zoom,
+            y: top - bounds.y * zoom,
         }
     }
     pub fn draw_rect(start: Point, mut end: Point, square: bool, centered: bool) -> Rect {
@@ -380,6 +386,26 @@ mod geometry {
             assert_eq!(c.zoom_at(f64::NAN, p), c);
         }
         #[test]
+        fn board_names_hide_only_when_illegible_or_covering_a_neighbour() {
+            use crate::canvas::label_is_cramped;
+            let board = |x: f64, y: f64, w: f64, h: f64| Rect { x, y, w, h };
+            // 6.4% zoom: a phone board is 25px wide, room for "0…" and nothing else.
+            let phone = [board(0.0, 0.0, 25.0, 54.0)];
+            assert!(label_is_cramped(0, 10, &phone));
+            assert!(!label_is_cramped(0, 2, &phone), "a short name still fits");
+            // Stacked boards: the lower name needs 20px of clear canvas above it.
+            let tight = [board(0.0, 0.0, 90.0, 60.0), board(0.0, 70.0, 90.0, 60.0)];
+            assert!(!label_is_cramped(0, 10, &tight));
+            assert!(label_is_cramped(1, 10, &tight));
+            let roomy = [board(0.0, 0.0, 90.0, 60.0), board(0.0, 80.0, 90.0, 60.0)];
+            assert!(!label_is_cramped(1, 10, &roomy));
+            // Neighbours side by side, and hidden boards, never matter.
+            let side = [board(0.0, 0.0, 90.0, 60.0), board(90.0, 0.0, 90.0, 60.0)];
+            assert!(!label_is_cramped(1, 10, &side));
+            let hidden = [board(0.0, 60.0, 0.0, 0.0), board(0.0, 70.0, 90.0, 60.0)];
+            assert!(!label_is_cramped(1, 10, &hidden));
+        }
+        #[test]
         fn fitting_handles_negative_world_positions_and_label_padding() {
             let bounds = Rect {
                 x: -1900.0,
@@ -392,7 +418,7 @@ mod geometry {
                 h: 700.0,
                 ..Rect::default()
             };
-            let c = fit(bounds, area);
+            let c = fit(bounds, area, 0.0);
             near(c.screen(bounds.center()).x, 450.0);
             near(c.screen(bounds.center()).y, 350.0);
             assert!(bounds.w * c.zoom <= 804.0);
@@ -404,11 +430,32 @@ mod geometry {
                         h: 10.0,
                         ..Rect::default()
                     },
-                    area
+                    area,
+                    0.0
                 )
                 .zoom,
                 1.0
             );
+        }
+        #[test]
+        fn fitting_keeps_tall_artwork_above_the_dock() {
+            let area = Rect {
+                w: 332.0,
+                h: 668.0,
+                ..Rect::default()
+            };
+            let board = |w: f64, h: f64| Rect {
+                w,
+                h,
+                ..Rect::default()
+            };
+            let tall = board(390.0, 3000.0);
+            let c = fit(tall, area, 58.0);
+            near(c.y, 48.0);
+            near(c.y + tall.h * c.zoom, 668.0 - 58.0 - 36.0);
+            // Artwork that never reaches the dock stays centred.
+            let wide = board(1440.0, 900.0);
+            assert_eq!(fit(wide, area, 58.0), fit(wide, area, 0.0));
         }
         #[test]
         fn resized_viewport_keeps_world_center() {
@@ -592,6 +639,7 @@ struct Board {
     label: Element,
     key: String,
     unlabeled: bool,
+    name_chars: usize,
 }
 #[derive(Clone)]
 struct Layer {
@@ -875,6 +923,17 @@ fn area() -> Rect {
         })
         .unwrap_or_default()
 }
+/// How much of the canvas, from its bottom edge, the tool dock covers.
+fn dock_height() -> f64 {
+    let hidden = dom::el("app").is_some_and(|app| app.class_list().contains("ui-hidden"));
+    match (dom::el("canvas"), dom::el("rail")) {
+        (Some(canvas), Some(rail)) if !hidden => {
+            let (canvas, rail) = (canvas.get_bounding_client_rect(), rail.get_bounding_client_rect());
+            (canvas.bottom() - rail.top()).clamp(0.0, canvas.height().max(0.0))
+        }
+        _ => 0.0,
+    }
+}
 fn screen_point(x: f64, y: f64) -> Point {
     let r = dom::el("canvas").map(|c| c.get_bounding_client_rect());
     Point {
@@ -1017,7 +1076,7 @@ pub fn zoom_to_fit(ids: Option<Vec<String>>) {
     }
     if let Some(bounds) = bounds {
         update_view(|v| {
-            v.camera = geometry::fit(bounds, a);
+            v.camera = geometry::fit(bounds, a, dock_height());
             v.fitted = true;
             v.fit_ids = Some(ids);
             v.viewport = a;
@@ -1150,30 +1209,63 @@ fn apply_view() {
     render_pins();
     draw_pen();
 }
+/// Screen space a board name takes above its board: one 14px line and its gap.
+const LABEL_HEIGHT: f64 = 20.0;
+/// Whether a board name should step aside: either the board is too narrow on screen for the name to
+/// say anything ("0…"), or the name would cover another board.
+fn label_is_cramped(index: usize, name_chars: usize, boards: &[Rect]) -> bool {
+    let board = boards[index];
+    let text = name_chars as f64 * 6.5;
+    if board.w < text.min(44.0) {
+        return true;
+    }
+    let (right, top) = (board.x + board.w.min(text), board.y - LABEL_HEIGHT);
+    boards.iter().enumerate().any(|(i, other)| {
+        i != index
+            && other.w > 0.0
+            && other.x < right
+            && other.x + other.w > board.x
+            && other.y < board.y
+            && other.y + other.h > top
+    })
+}
 fn sync_labels() {
     let z = zoom();
-    for (_, b) in active_boards() {
-        let s = css(&b.el);
-        let x = number(&property(&s, "left")).unwrap_or(0.0);
-        let y = number(&property(&s, "top")).unwrap_or(0.0);
-        let width = b
-            .content
-            .first_element_child()
-            .map(|e| e.get_bounding_client_rect().width())
-            .unwrap_or(0.0);
+    // Measure everything before writing anything, so a frame costs one layout however many boards.
+    let boards: Vec<_> = active_boards().into_iter().map(|(_, b)| b).collect();
+    let rects: Vec<Rect> = boards
+        .iter()
+        .map(|b| {
+            let s = css(&b.el);
+            let size = b
+                .content
+                .first_element_child()
+                .map(|e| e.get_bounding_client_rect());
+            Rect {
+                x: number(&property(&s, "left")).unwrap_or(0.0) * z,
+                y: number(&property(&s, "top")).unwrap_or(0.0) * z,
+                w: size.as_ref().map_or(0.0, |r| r.width().max(0.0)),
+                h: size.as_ref().map_or(0.0, |r| r.height().max(0.0)),
+            }
+        })
+        .collect();
+    for (i, b) in boards.iter().enumerate() {
+        let r = rects[i];
         set_css(
             &b.label,
             "transform",
-            &format!("translate({}px,{}px) translateY(-100%)", x * z, y * z),
+            &format!("translate({}px,{}px) translateY(-100%)", r.x, r.y),
         );
-        set_css(&b.label, "max-width", &px(width.max(0.0)));
+        set_css(&b.label, "max-width", &px(r.w));
+        toggle(&b.label, "cramped", label_is_cramped(i, b.name_chars, &rects));
+        // An empty value leaves visibility to the stylesheet's `cramped` rule.
         set_css(
             &b.label,
             "visibility",
-            if b.unlabeled || width < 16.0 {
+            if b.unlabeled || r.w <= 0.0 {
                 "hidden"
             } else {
-                "visible"
+                ""
             },
         );
     }
@@ -1438,6 +1530,7 @@ pub fn render(reason: &str) {
                     label,
                     key: String::new(),
                     unlabeled: false,
+                    name_chars: 0,
                 },
             );
         }
@@ -1455,6 +1548,7 @@ pub fn render(reason: &str) {
             || node["hidden"].as_bool().unwrap_or(false)
             || matches!(style_value(node, "visibility"), "hidden" | "collapse")
             || style_value(node, "display") == "none";
+        b.name_chars = string(node, "name").chars().count();
         if let Some(name) = query_in(&b.label, ".label-text") {
             replace_text(&name, string(node, "name"));
         }
@@ -1915,6 +2009,7 @@ fn draw_overlay() {
         let c = c.borrow();
         (c.hover.clone(), c.gesture.is_some(), c.editing.is_some())
     });
+    let hovered = hover.clone();
     if let Some(hover_box) = dom::el("hover-box") {
         set_css(&hover_box, "display", "none");
         if let Some(id) = hover.filter(|id| !selection.contains(id) && !busy && !editing) {
@@ -1925,10 +2020,20 @@ fn draw_overlay() {
             }
         }
     }
+    // Boards holding the selection or the pointer keep their name visible at any zoom.
+    let context: HashSet<String> = selection
+        .iter()
+        .chain(hovered.iter())
+        .filter_map(|id| {
+            let board = element_for(id)?.closest("[data-board]").ok().flatten()?;
+            board.get_attribute("data-board")
+        })
+        .collect();
     for (id, b) in active_boards() {
         let selected = selection.contains(&id);
         toggle(&b.el, "selected", selected);
         toggle(&b.label, "selected", selected);
+        toggle(&b.label, "context", context.contains(&id));
     }
     if editing {
         return;

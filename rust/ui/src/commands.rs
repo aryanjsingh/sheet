@@ -92,10 +92,10 @@ pub fn init() {
     for (tool, label, key, ico) in [
         ("select", "Move", "V", "select"),
         ("hand", "Hand", "H", "hand"),
-        ("frame", "Frame", "F", "frameTool"),
+        ("frame", "Frame", "F", "frame"),
         ("rectangle", "Rectangle", "R", "rectangle"),
         ("pen", "Pen", "P", "pen"),
-        ("text", "Text", "T", "textTool"),
+        ("text", "Text", "T", "text"),
         ("insert", "Insert", "", "insert"),
         ("comment", "Comment", "C", "comment"),
     ] {
@@ -113,8 +113,8 @@ pub fn init() {
             if tool == "insert" {
                 let r = t.get_bounding_client_rect();
                 menu(
-                    r.right() + 8.,
-                    r.top(),
+                    r.left(),
+                    r.top() - 136.,
                     &format!(
                         "{}{}{}{}",
                         menu_item("image", "Image…", "⇧⌘K"),
@@ -737,32 +737,40 @@ async fn export() -> Result<(), String> {
 }
 pub fn context_menu(x: f64, y: f64) {
     let has = !ids().is_empty();
+    // An empty action is a divider between groups.
     let items = [
-        ("copy", "Copy"),
-        ("copy-link", "Copy link"),
-        ("cut", "Cut"),
-        ("html", "Paste HTML…"),
-        ("duplicate", "Duplicate"),
-        ("delete", "Delete"),
-        ("group", "Group"),
-        ("ungroup", "Ungroup"),
-        ("wrap-flex", "Wrap in auto layout"),
-        ("forward", "Bring forward"),
-        ("backward", "Send backward"),
-        ("hide", "Hide / Show"),
-        ("lock", "Lock / Unlock"),
-        ("copy-jsx", "Copy JSX, inline styles"),
-        ("copy-tailwind", "Copy React, Tailwind"),
-        ("zoom-selection", "Zoom to selection"),
+        ("copy", "Copy", "⌘C"),
+        ("cut", "Cut", "⌘X"),
+        ("duplicate", "Duplicate", "⌘D"),
+        ("html", "Paste HTML…", ""),
+        ("copy-link", "Copy link", ""),
+        ("copy-jsx", "Copy JSX, inline styles", ""),
+        ("copy-tailwind", "Copy React, Tailwind", ""),
+        ("", "", ""),
+        ("group", "Group", "⌘G"),
+        ("ungroup", "Ungroup", "⇧⌘G"),
+        ("wrap-flex", "Wrap in auto layout", "⇧A"),
+        ("", "", ""),
+        ("forward", "Bring forward", "⌘]"),
+        ("backward", "Send backward", "⌘["),
+        ("hide", "Hide / Show", "⇧⌘H"),
+        ("lock", "Lock / Unlock", "⇧⌘L"),
+        ("zoom-selection", "Zoom to selection", "⇧2"),
+        ("", "", ""),
+        ("delete", "Delete", "⌫"),
     ];
     menu(
         x,
         y,
         &items
             .iter()
-            .map(|(action, label)| {
+            .map(|(action, label, key)| {
+                if action.is_empty() {
+                    return "<hr>".into();
+                }
                 format!(
-                    "<button role=menuitem {} data-action={action}>{label}</button>",
+                    "<button role=menuitem {} {} data-action={action}><span>{label}</span><span class=shortcut>{key}</span></button>",
+                    if *action == "delete" { "class=danger" } else { "" },
                     if !has && *action != "html" {
                         "disabled"
                     } else {
