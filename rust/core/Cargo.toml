@@ -9,7 +9,7 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 uuid.workspace = true
-scraper = { version = "0.25", default-features = false, features = ["errors", "deterministic"] }
+scraper = { version = "0.29", default-features = false, features = ["errors", "deterministic"] }
 cssparser = "0.36"
 selectors = "0.33"
 regex = "1"
